@@ -1,0 +1,503 @@
+extends "res://src/tests/test_base.gd"
+## 原型场景（main.tscn / demo_builder / prototype_view / prototype_hud）冒烟测试。
+## 运行：godot --headless --path . --script res://src/tests/run_tests.gd
+##
+## 覆盖：
+##   - 原型入口文件存在且 project.godot 的 main_scene 指向 res://src/scenes/main.tscn
+##   - DemoBuilder 在 headless 下把全部演示格放进 S1 Grid（get_kind / get_dir / meta 核对）
+##   - SimWorld 连续 step 600 tick 不崩，经济现金变化 / 流水有记录，S10 完成 NIGHT→DAY
+##   - PrototypeView 在真实世界与缺失/畸形系统（S2/S7/S8/S4 缺口）下均能构建与刷新
+##   - PrototypeHUD 构建、按钮回调、日终结算刷新与 null / 畸形数据降级
+##   - main.tscn 真实接线连续推进到日终结算之后仍无异常
+
+const SimWorld = preload("res://src/sim/world.gd")
+const DemoBuilder = preload("res://src/demo/demo_builder.gd")
+const PrototypeView = preload("res://src/view/prototype_view.gd")
+const PrototypeHUD = preload("res://src/ui/prototype_hud.gd")
+const SimClock = preload("res://src/core/sim_clock.gd")
+const Protocol = preload("res://src/core/protocol.gd")
+
+## 演示布局的期望占格（独立于 demo_builder 的 _layout() 写死，防回归）。
+const EXPECTED_KINDS := {
+	Vector2i(0, 1): Protocol.TILE_SOURCE,
+	Vector2i(1, 1): Protocol.TILE_BELT,
+	Vector2i(2, 1): Protocol.TILE_MACHINE,
+	Vector2i(3, 1): Protocol.TILE_BELT,
+	Vector2i(4, 1): Protocol.TILE_MACHINE,
+	Vector2i(5, 1): Protocol.TILE_BELT,
+	Vector2i(6, 1): Protocol.TILE_MACHINE,
+	Vector2i(7, 1): Protocol.TILE_BELT,
+	Vector2i(7, 2): Protocol.TILE_BELT,
+	Vector2i(8, 2): Protocol.TILE_SHELF,
+	Vector2i(9, 2): Protocol.TILE_SHELF,  # 货架第二格（锚点 (8,2) + EAST）
+	Vector2i(4, 3): Protocol.TILE_ENTRANCE,
+	Vector2i(5, 3): Protocol.TILE_WALKWAY,
+	Vector2i(6, 3): Protocol.TILE_WALKWAY,
+	Vector2i(7, 3): Protocol.TILE_WALKWAY,
+	Vector2i(8, 3): Protocol.TILE_WALKWAY,
+	Vector2i(9, 3): Protocol.TILE_WALKWAY,
+	Vector2i(10, 3): Protocol.TILE_CHECKOUT,
+	Vector2i(11, 3): Protocol.TILE_EXIT,
+}
+
+const EXPECTED_MACHINES := {
+	Vector2i(2, 1): "mill",
+	Vector2i(4, 1): "kneader",
+	Vector2i(6, 1): "bread_oven",
+}
+
+# ---------------------------------------------------------------------------
+# 测试桩：模拟并行模块尚未实现 / 返回畸形数据的世界
+# ---------------------------------------------------------------------------
+
+class _FakeWorld:
+	extends RefCounted
+	var tick: int = 0
+	var data = null
+	var events = null
+	var systems: Array = []
+	var _sys: Dictionary = {}
+	func get_system(id: String):
+		return _sys.get(id, null)
+
+class _EmptySystem:
+	extends RefCounted
+	func module_id() -> String:
+		return ""
+
+class _StubBelt:
+	extends RefCounted
+	func module_id() -> String:
+		return "S2_belt"
+	# 故意不实现 iter_ids / get_item（模拟空壳模块）
+
+class _StubRetail:
+	extends RefCounted
+	func module_id() -> String:
+		return "S7_retail"
+	func get_shelf_total(_floor: int, _cell: Vector2i):
+		return "bad"  # 返回非数值：视图必须安全跳过
+
+class _StubCustomer:
+	extends RefCounted
+	func module_id() -> String:
+		return "S8_customer"
+	# 故意不实现 get_customer_positions
+
+class _StubProduction:
+	extends RefCounted
+	func module_id() -> String:
+		return "S4_production"
+	func get_machine_state(_floor: int, _cell: Vector2i):
+		return 42  # 返回非 Dictionary：视图必须安全跳过
+
+class _FakeView:
+	extends RefCounted
+	var _floor: int = 0
+	var _count: int = 2
+	func get_floor() -> int:
+		return _floor
+	func set_floor(f: int) -> void:
+		_floor = clampi(f, 0, _count - 1)
+	func get_floor_count() -> int:
+		return _count
+
+class _BadWorld:
+	extends RefCounted
+	var tick: int = 0
+	func get_system(id: String):
+		if id == "S10_day_cycle":
+			return _BadS10.new()
+		return null
+
+class _BadS10:
+	extends RefCounted
+	func get_day():
+		return "not_a_day"
+	func get_phase():
+		return "day"
+	func get_phase_progress():
+		return "not_a_float"
+	func get_phase_name():
+		return 123
+
+# ---------------------------------------------------------------------------
+# 辅助
+# ---------------------------------------------------------------------------
+
+func _make_world():
+	var world = SimWorld.new(1)
+	world.setup("res://src/data")
+	DemoBuilder.build(world)
+	return world
+
+func _step_collect(world, ticks: int) -> Array:
+	var out: Array = []
+	for _i in range(ticks):
+		world.step()
+		out.append_array(world.drain_events())
+	return out
+
+# ---------------------------------------------------------------------------
+# 测试
+# ---------------------------------------------------------------------------
+
+func test_prototype_files_exist_and_main_scene_configured() -> void:
+	var files := [
+		"res://src/scenes/main.tscn",
+		"res://src/main.gd",
+		"res://src/view/prototype_view.gd",
+		"res://src/demo/demo_builder.gd",
+		"res://src/ui/prototype_hud.gd",
+	]
+	for p in files:
+		ok(FileAccess.file_exists(p), "missing file: " + p)
+	eq(String(ProjectSettings.get_setting("application/run/main_scene", "")), "res://src/scenes/main.tscn", "main_scene setting")
+	var scene = load("res://src/scenes/main.tscn")
+	ok(scene != null and scene is PackedScene, "main.tscn should load as PackedScene")
+	if scene is PackedScene:
+		var inst = (scene as PackedScene).instantiate()
+		ok(inst is Node3D, "main.tscn root should be Node3D")
+		if inst != null:
+			inst.free()
+
+func test_demo_builder_places_all_demo_tiles() -> void:
+	var world = SimWorld.new(1)
+	ok(world.setup("res://src/data"), "world.setup should succeed")
+	var res = DemoBuilder.build(world)
+	ok(res is Dictionary, "DemoBuilder.build should return Dictionary")
+	var placed: Array = res.get("placed", [])
+	var failed: Array = res.get("failed", [])
+	var rejected: Array = res.get("rejected", [])
+	eq(failed.size(), 0, "demo failed list should be empty: " + str(failed))
+	eq(rejected.size(), 0, "demo rejected list should be empty: " + str(rejected))
+	eq(placed.size(), 18, "demo should place 18 layout entries")
+	# 18 条布局项 + 货架第二格 = 19 个非空格
+	eq(EXPECTED_KINDS.size(), 19, "expected cells table size")
+
+	var grid = world.get_system("S1_grid")
+	ok(grid != null and grid.has_method("get_kind"), "S1_grid should exist")
+	if grid == null or not grid.has_method("get_kind"):
+		return
+	for cell in EXPECTED_KINDS.keys():
+		var want: int = int(EXPECTED_KINDS[cell])
+		eq(int(grid.get_kind(0, cell)), want, "tile kind at %s" % str(cell))
+
+	# 方向核对：传送带 / 货架 / 进货口 / 机器
+	eq(int(grid.get_dir(0, Vector2i(0, 1))), Protocol.DIR_EAST, "source dir")
+	eq(int(grid.get_dir(0, Vector2i(1, 1))), Protocol.DIR_EAST, "belt(1,1) dir")
+	eq(int(grid.get_dir(0, Vector2i(3, 1))), Protocol.DIR_EAST, "belt(3,1) dir")
+	eq(int(grid.get_dir(0, Vector2i(5, 1))), Protocol.DIR_EAST, "belt(5,1) dir")
+	eq(int(grid.get_dir(0, Vector2i(7, 1))), Protocol.DIR_SOUTH, "belt(7,1) dir")
+	eq(int(grid.get_dir(0, Vector2i(7, 2))), Protocol.DIR_EAST, "belt(7,2) dir")
+	eq(int(grid.get_dir(0, Vector2i(8, 2))), Protocol.DIR_EAST, "shelf(8,2) dir")
+	eq(int(grid.get_dir(0, Vector2i(10, 3))), Protocol.DIR_NONE, "checkout has no dir")
+
+	# 货架两格同属一个 occupant
+	if grid.has_method("get_occupant"):
+		var occ_a: int = int(grid.get_occupant(0, Vector2i(8, 2)))
+		var occ_b: int = int(grid.get_occupant(0, Vector2i(9, 2)))
+		ok(occ_a > 0, "shelf anchor occupant should be assigned")
+		eq(occ_b, occ_a, "shelf second cell should share occupant")
+
+	# 机器 meta 核对（走脚本覆写的 get_meta(floor, cell)）
+	if grid.has_method("get_meta"):
+		for cell in EXPECTED_MACHINES.keys():
+			var meta = grid.get_meta(0, cell)
+			ok(meta is Dictionary, "machine meta at %s should be Dictionary" % str(cell))
+			if meta is Dictionary:
+				eq(String((meta as Dictionary).get("machine", "")), String(EXPECTED_MACHINES[cell]), "machine id at %s" % str(cell))
+
+	# 系统注册核对：S4 机器、S7 货架/收银台、S6 收银员、S8 动线、S10 演示节奏
+	var prod = world.get_system("S4_production")
+	if prod != null and prod.has_method("has_machine"):
+		ok(bool(prod.has_machine(0, Vector2i(0, 1))), "S4 should register source")
+		ok(bool(prod.has_machine(0, Vector2i(2, 1))), "S4 should register mill")
+		ok(bool(prod.has_machine(0, Vector2i(4, 1))), "S4 should register kneader")
+		ok(bool(prod.has_machine(0, Vector2i(6, 1))), "S4 should register bread_oven")
+	var retail = world.get_system("S7_retail")
+	if retail != null and retail.has_method("get_shelf_capacity"):
+		ok(int(retail.get_shelf_capacity()) > 0, "S7 shelf capacity should be positive")
+	if retail != null and retail.has_method("get_checkout_state"):
+		var cs = retail.get_checkout_state(0, Vector2i(10, 3))
+		ok(cs is Dictionary and bool((cs as Dictionary).get("staffed", false)), "checkout should be staffed by 1 cashier")
+	var wf = world.get_system("S6_workforce")
+	if wf != null and wf.has_method("get_cashier_count"):
+		eq(int(wf.get_cashier_count()), 1, "demo should assign 1 cashier")
+	var cust = world.get_system("S8_customer")
+	if cust != null and cust.has_method("validate_layout"):
+		var problems = cust.validate_layout()
+		ok(problems is Array and (problems as Array).is_empty(), "customer flow layout should be valid: " + str(problems))
+
+	# 演示资金注入与花费
+	var econ = world.get_system("S9_economy")
+	ok(econ != null, "S9_economy should exist")
+	if econ != null:
+		var cash: int = int(econ.get_cash())
+		ok(cash > 0, "cash should be positive after demo build, got %d" % cash)
+		ok(cash < 150 + DemoBuilder.DEMO_CASH, "demo tiles should have spent some cash, got %d" % cash)
+	var s10 = world.get_system("S10_day_cycle")
+	ok(s10 != null, "S10_day_cycle should exist")
+	if s10 != null:
+		eq(int(s10.get_day()), 1, "start day")
+		eq(int(s10.get_phase()), Protocol.PHASE_NIGHT, "start phase should be NIGHT")
+		eq(int(s10.get_phase_ticks_total()), DemoBuilder.DEMO_NIGHT_TICKS, "demo night ticks should be configured")
+
+func test_world_steps_600_ticks_economy_and_customers() -> void:
+	var world = _make_world()
+	var econ = world.get_system("S9_economy")
+	var s10 = world.get_system("S10_day_cycle")
+	ok(econ != null and s10 != null, "economy and day cycle should exist")
+	if econ == null or s10 == null:
+		return
+	var cash0: int = int(econ.get_cash())
+	var counts := {}
+	var saw_night_to_day := false
+	var saw_day_settled := false
+	var produced_bread := false
+	var tick0: int = int(world.tick)
+	world.drain_events()
+	for _i in range(600):
+		world.step()
+		var evs: Array = world.drain_events()
+		for ev in evs:
+			if not (ev is Dictionary):
+				continue
+			var t := String(ev.get("type", ""))
+			counts[t] = int(counts.get(t, 0)) + 1
+			var p = ev.get("payload", {})
+			var payload: Dictionary = p if p is Dictionary else {}
+			if t == String(Protocol.EVT_PHASE_CHANGED):
+				if int(payload.get("prev_phase", -1)) == Protocol.PHASE_NIGHT and int(payload.get("phase", -1)) == Protocol.PHASE_DAY:
+					saw_night_to_day = true
+			elif t == String(Protocol.EVT_DAY_SETTLED):
+				if int(payload.get("report", {}).get("day", 0) if payload.get("report", {}) is Dictionary else 0) == 1:
+					saw_day_settled = true
+			elif t == String(Protocol.EVT_ITEM_PRODUCED):
+				if String(payload.get("item_type", "")) == "bread":
+					produced_bread = true
+	eq(int(world.tick), tick0 + 600, "tick should advance exactly 600")
+	ok(int(counts.get(String(Protocol.EVT_ITEM_PRODUCED), 0)) > 0, "production should emit item_produced")
+	ok(produced_bread, "demo line should produce at least one bread within 600 ticks")
+	ok(int(counts.get(String(Protocol.EVT_CUSTOMER_SPAWNED), 0)) > 0, "customers should spawn during the day phase")
+	ok(saw_night_to_day, "S10 should complete NIGHT -> DAY")
+	ok(saw_day_settled, "S10 should settle day 1 at end of DAY")
+	eq(int(s10.get_day()), 2, "after 300 night + 150 day + 150 night ticks should be day 2")
+	eq(int(s10.get_phase()), Protocol.PHASE_NIGHT, "should be back to NIGHT on day 2")
+
+	# 经济：现金有变化，或当日/历史流水有记录
+	var cash1: int = int(econ.get_cash())
+	var report: Dictionary = econ.get_last_report() if econ.has_method("get_last_report") else {}
+	var ledger: Dictionary = econ.get_daily_ledger() if econ.has_method("get_daily_ledger") else {}
+	var ledger_has_record: bool = int(ledger.get("revenue", 0)) > 0 \
+			or not (ledger.get("costs", {}) as Dictionary).is_empty() \
+			or not (ledger.get("sold", {}) as Dictionary).is_empty()
+	ok(cash1 != cash0 or ledger_has_record or not report.is_empty(),
+			"economy should change cash or record flow (cash %d -> %d)" % [cash0, cash1])
+	ok(not report.is_empty(), "day 1 settlement report should exist after DAY ends")
+	if not report.is_empty():
+		eq(int(report.get("day", 0)), 1, "settlement report day")
+		ok(report.has("revenue") and report.has("cash"), "settlement report should include revenue and cash")
+
+func test_day_cycle_night_to_day_transition() -> void:
+	var world = _make_world()
+	var s10 = world.get_system("S10_day_cycle")
+	ok(s10 != null, "S10_day_cycle should exist")
+	if s10 == null:
+		return
+	world.drain_events()
+	var night_total: int = int(s10.get_phase_ticks_total())
+	eq(night_total, DemoBuilder.DEMO_NIGHT_TICKS, "night total ticks")
+	var evs: Array = _step_collect(world, night_total)
+	eq(int(s10.get_phase()), Protocol.PHASE_DAY, "phase should be DAY after night ticks")
+	eq(int(s10.get_day()), 1, "day should remain 1 after NIGHT -> DAY")
+	var found := false
+	for ev in evs:
+		if ev is Dictionary and ev.get("type", &"") == Protocol.EVT_PHASE_CHANGED:
+			var payload: Dictionary = ev.get("payload", {})
+			if int(payload.get("prev_phase", -1)) == Protocol.PHASE_NIGHT \
+					and int(payload.get("phase", -1)) == Protocol.PHASE_DAY \
+					and int(payload.get("day", -1)) == 1:
+				found = true
+	ok(found, "EVT_PHASE_CHANGED {day:1, phase:DAY, prev_phase:NIGHT} should be emitted once")
+
+	# 白班结束 → 日终结算 → 第 2 天夜班
+	var day_total: int = int(s10.get_phase_ticks_total())
+	eq(day_total, DemoBuilder.DEMO_DAY_TICKS, "day total ticks")
+	var evs2: Array = _step_collect(world, day_total)
+	eq(int(s10.get_phase()), Protocol.PHASE_NIGHT, "phase should be NIGHT after day ticks")
+	eq(int(s10.get_day()), 2, "day should advance to 2")
+	var settled := false
+	for ev in evs2:
+		if ev is Dictionary and ev.get("type", &"") == Protocol.EVT_DAY_SETTLED:
+			settled = true
+	ok(settled, "EVT_DAY_SETTLED should be emitted at day end")
+
+func test_view_builds_renders_and_degrades() -> void:
+	# 1) 真实世界：静态几何体 + 物品 + 机器进度条 + 货架库存 + 顾客对象池
+	var world = _make_world()
+	var view = PrototypeView.new()
+	view.setup(world)
+	ok(view.get_floor_count() == 1, "view floor count should be 1")
+	ok(view.get_floor() == 0, "view initial floor should be 0")
+	ok(view._static_root != null and view._static_root.get_child_count() > 0, "static floor geometry should be built")
+	eq(view._static_shelves.size(), 1, "one demo shelf should be detected")
+	ok(view._static_machines.size() >= 4, "source + 3 machines should be registered as static machines")
+	view.set_floor(9)
+	eq(view.get_floor(), 0, "set_floor should clamp to floor count")
+	view.set_floor(-3)
+	eq(view.get_floor(), 0, "negative floor should clamp to 0")
+
+	# 推进到白班开始后：物品在途、机器进度条、货架有库存
+	_step_collect(world, DemoBuilder.DEMO_NIGHT_TICKS + 2)
+	view.refresh()
+	ok(view._item_visible > 0, "items should be visible on belts/machines, got %d" % view._item_visible)
+	ok(view._bar_visible >= 3, "machine bars should be visible, got %d" % view._bar_visible)
+	ok(view._stock_visible > 0, "shelf stock blocks should be visible, got %d" % view._stock_visible)
+	ok(view._item_nodes.size() > 0, "item pool should be allocated")
+
+	# 再推进 40 tick（白班中，顾客已生成）
+	_step_collect(world, 40)
+	view.refresh()
+	ok(view._cust_visible > 0, "customers should be visible during DAY, got %d" % view._cust_visible)
+	ok(view._cust_nodes.size() > 0, "customer pool should be allocated")
+	view.free()
+
+	# 2) 空世界（无任何系统）：只显示空楼层，不崩溃
+	var fake = _FakeWorld.new()
+	var v_empty = PrototypeView.new()
+	v_empty.setup(fake)
+	v_empty.refresh()
+	eq(v_empty.get_floor_count(), 1, "empty world floor count fallback")
+	eq(v_empty._static_root.get_child_count(), 0, "empty world should build no static geometry")
+	eq(v_empty._item_visible, 0, "empty world item visible")
+	v_empty.set_floor(2)
+	eq(v_empty.get_floor(), 0, "empty world clamp floor")
+	v_empty.free()
+
+	# 3) 真实布局 + 缺失/畸形 S2/S7/S8/S4：静态几何体照常显示，动态部分安全清空
+	var world2 = _make_world()
+	world2.add_system(_StubBelt.new())
+	world2.add_system(_StubRetail.new())
+	world2.add_system(_StubCustomer.new())
+	world2.add_system(_StubProduction.new())
+	var v_stub = PrototypeView.new()
+	v_stub.setup(world2)
+	v_stub.refresh()
+	ok(v_stub._static_root.get_child_count() > 0, "static geometry should still render with stub systems")
+	eq(v_stub._static_shelves.size(), 1, "shelf anchor should still be detected with stub retail")
+	eq(v_stub._item_visible, 0, "stub belt should yield 0 visible items")
+	eq(v_stub._cust_visible, 0, "stub customer should yield 0 visible customers")
+	eq(v_stub._stock_visible, 0, "stub retail returning non-number should yield 0 stock blocks")
+	eq(v_stub._bar_visible, 0, "stub production returning non-Dictionary should yield 0 bars")
+	v_stub.free()
+
+	# 4) setup(null) 不崩溃
+	var v_null = PrototypeView.new()
+	v_null.setup(null)
+	v_null.refresh()
+	eq(v_null.get_floor_count(), 1, "null world floor count fallback")
+	v_null.free()
+
+func test_hud_builds_updates_and_degrades() -> void:
+	# 1) 真实世界 + 模拟 view（2 层，可切层）+ SimClock
+	var world = _make_world()
+	var clock = SimClock.new()
+	var view = _FakeView.new()
+	var hud = PrototypeHUD.new()
+	hud.setup(world, clock, view)
+	var econ = world.get_system("S9_economy")
+	var wf = world.get_system("S6_workforce")
+	eq(hud._day_label.text, "第 1 天 · 夜班", "initial day label")
+	eq(hud._cash_label.text, "现金 %d" % int(econ.get_cash()), "initial cash label")
+	eq(hud._workers_label.text, "工人 %d" % int(wf.get_total_workers()), "initial workers label")
+	eq(hud._floor_label.text, "当前楼层 1F", "initial floor label")
+	eq(hud._floor_button_list.size(), 2, "floor button count should follow view.get_floor_count")
+	ok(hud._speed_buttons[1].button_pressed, "1x speed should be pressed by default")
+	ok(not hud._speed_buttons[0].button_pressed, "pause should not be pressed by default")
+	ok(hud._settle_body.get_child_count() >= 1, "settlement panel should show placeholder initially")
+
+	# 按钮回调：速度与切层
+	hud._on_speed_pressed(2)
+	eq(clock.speed, 2, "speed button should set clock speed")
+	ok(hud._speed_buttons[2].button_pressed, "2x button should be pressed")
+	hud._on_floor_button_pressed(1)
+	eq(view.get_floor(), 1, "floor button should call view.set_floor")
+	eq(hud._floor_label.text, "当前楼层 2F", "floor label should update after switching floor")
+	ok(hud._floor_button_list[1].button_pressed, "floor 2 button should be pressed")
+
+	# 推进 450 tick 并派发事件 → 日终结算摘要应被重建
+	var evs: Array = _step_collect(world, DemoBuilder.DEMO_NIGHT_TICKS + DemoBuilder.DEMO_DAY_TICKS)
+	hud.on_events(evs)
+	var report: Dictionary = hud._read_report()
+	ok(not report.is_empty(), "HUD should read settlement report after DAY settles")
+	ok(hud._settlement_sig != "__placeholder__", "settlement signature should leave placeholder")
+	ok(hud._settle_body.get_child_count() > 1, "settlement rows should be rebuilt, got %d" % hud._settle_body.get_child_count())
+	hud._process(0.25)
+	eq(hud._day_label.text, "第 2 天 · 夜班", "day label after day settles")
+	eq(hud._cash_label.text, "现金 %d" % int(econ.get_cash()), "cash label after refresh")
+	hud.free()
+
+	# 2) 全部缺失（null）：显示占位符，不崩溃
+	var h_null = PrototypeHUD.new()
+	h_null.setup(null, null, null)
+	eq(h_null._day_label.text, "第 1 天 · 夜班", "null world day fallback")
+	eq(h_null._cash_label.text, "现金 —", "null world cash fallback")
+	eq(h_null._workers_label.text, "工人 —", "null world workers fallback")
+	eq(h_null._floor_button_list.size(), 1, "null world floor button fallback")
+	ok(h_null._settle_body.get_child_count() >= 1, "null world settlement placeholder")
+	# 事件载荷缺失 / 类型异常 / 仅回退报告
+	h_null.on_events([{}, {"type": Protocol.EVT_DAY_SETTLED, "payload": {}}, {"type": Protocol.EVT_DAY_SETTLED}])
+	h_null.on_events([{"type": Protocol.EVT_DAY_SETTLED, "payload": {"report": {"day": 1, "revenue": 12, "cost_total": 5, "net_profit": 7, "cash": 100}}}])
+	ok(h_null._settle_body.get_child_count() >= 5, "event fallback report should render settlement rows, got %d" % h_null._settle_body.get_child_count())
+	h_null.free()
+
+	# 3) 畸形 S10 返回值：类型防护回退默认值，不崩溃
+	var bad = _BadWorld.new()
+	var h_bad = PrototypeHUD.new()
+	h_bad.setup(bad, null, null)
+	eq(h_bad._day_label.text, "第 1 天 · 夜班", "bad S10 types should fall back to default day/phase")
+	eq(h_bad._cash_label.text, "现金 —", "bad world without S9 should show dash")
+	ok(not h_bad._speed_buttons[1].button_pressed, "missing clock should leave speed buttons unpressed")
+	ok(h_bad._speed_buttons[1].disabled, "missing clock should disable speed buttons")
+	h_bad.free()
+
+func test_main_scene_wiring_runs_through_day_settlement() -> void:
+	var packed = load("res://src/scenes/main.tscn")
+	ok(packed is PackedScene, "main.tscn should load")
+	if not (packed is PackedScene):
+		return
+	var main = (packed as PackedScene).instantiate()
+	ok(main != null, "main scene should instantiate")
+	if main == null:
+		return
+	# 不在树上直接触发 _ready：验证 main.gd 的真实接线（world + demo + view + hud + clock）
+	main._ready()
+	ok(main.world != null, "main.world should be created")
+	ok(main.view != null, "main.view should be created")
+	ok(main.hud != null, "main.hud should be created (HUD script exists)")
+	eq(int(main.demo_result.get("placed", []).size()), 18, "main should report 18 placed demo tiles")
+	eq(main.demo_result.get("failed", []).size(), 0, "main should report no failed demo tiles")
+	eq(main.demo_result.get("rejected", []).size(), 0, "main should report no rejected demo commands")
+	if main.world == null or main.view == null or main.hud == null:
+		main.free()
+		return
+
+	# 模拟每帧 delta=0.1s（≈1 tick/帧）→ 跨过第 1 天白班结束与日终结算
+	var settle_tick: int = DemoBuilder.DEMO_NIGHT_TICKS + DemoBuilder.DEMO_DAY_TICKS
+	for _i in range(settle_tick + 30):
+		main._process(0.1)
+	var s10 = main.world.get_system("S10_day_cycle")
+	var econ = main.world.get_system("S9_economy")
+	ok(int(main.world.tick) >= settle_tick + 10, "main loop should have advanced past day settle, tick=%d" % int(main.world.tick))
+	eq(int(s10.get_day()), 2, "main loop day should be 2")
+	eq(int(s10.get_phase()), Protocol.PHASE_NIGHT, "main loop phase should be NIGHT")
+	ok(not econ.get_last_report().is_empty(), "main loop economy should have day 1 report")
+	ok(main.view._static_root.get_child_count() > 0, "main view static geometry should be built")
+	ok(main.view._item_visible > 0, "main view should show items in flight, got %d" % main.view._item_visible)
+	ok(main.view._bar_visible >= 3, "main view should show machine bars")
+	main.hud._process(0.25)
+	eq(main.hud._day_label.text, "第 2 天 · 夜班", "main HUD day label after settle")
+	eq(main.hud._cash_label.text, "现金 %d" % int(econ.get_cash()), "main HUD cash label after refresh")
+	ok(main.hud._settle_body.get_child_count() > 1, "main HUD should render settlement summary after day settled")
+	main.free()

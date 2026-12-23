@@ -12,6 +12,7 @@ config_version=5
 
 config/name="摩天工坊"
 config/features=PackedStringArray("4.8", "Mobile")
+run/main_scene="res://src/scenes/main.tscn"
 config/icon="res://icon.svg"
 
 [display]
