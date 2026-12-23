@@ -15,6 +15,8 @@ const PrototypeView = preload("res://src/view/prototype_view.gd")
 const DemoBuilder = preload("res://src/demo/demo_builder.gd")
 
 const HUD_SCRIPT_PATH := "res://src/ui/prototype_hud.gd"
+const BUILD_CONTROLLER_SCRIPT := "res://src/view/build_controller.gd"
+const BUILD_TOOLBAR_PATH := "res://src/ui/build_toolbar.gd"
 const SHOT_MIN_FRAMES := 120
 const SHOT_MIN_TICK := 60
 
@@ -22,6 +24,8 @@ var world = null
 var clock = null
 var view = null
 var hud = null
+var controller = null
+var build_toolbar = null
 var demo_result: Dictionary = {}
 
 var _frame_count: int = 0
@@ -53,14 +57,19 @@ func _ready() -> void:
 	# 4) HUD（可能尚未实现：容忍缺失，只记录日志）。
 	_create_hud()
 
+	# 4.5) 建造控制器 + 建造工具栏（工具栏脚本由并行模块提供，容忍缺失/失败）。
+	_create_build_controller()
+
 	var placed: Array = demo_result.get("placed", [])
 	var failed: Array = demo_result.get("failed", [])
 	var rejected: Array = demo_result.get("rejected", [])
-	print("[main] ready: tick=%d floors=%d placed=%d failed=%d rejected=%d hud=%s shot=%s" % [
+	print("[main] ready: tick=%d floors=%d placed=%d failed=%d rejected=%d hud=%s controller=%s toolbar=%s shot=%s" % [
 		int(world.tick),
 		int(view.get_floor_count()) if view != null and view.has_method("get_floor_count") else 1,
 		placed.size(), failed.size(), rejected.size(),
 		"yes" if hud != null else "no",
+		"yes" if controller != null else "no",
+		"yes" if build_toolbar != null else "no",
 		("yes:" + _shot_path) if _shot_path != "" else "no",
 	])
 	if not failed.is_empty():
@@ -112,6 +121,64 @@ func _create_hud() -> void:
 		hud.setup(world, clock, view)
 	else:
 		push_warning("[main] HUD has no setup(world, clock, view) method")
+
+func _create_build_controller() -> void:
+	if not ResourceLoader.exists(BUILD_CONTROLLER_SCRIPT):
+		push_warning("[main] build controller script missing: " + BUILD_CONTROLLER_SCRIPT)
+		return
+	var script = load(BUILD_CONTROLLER_SCRIPT)
+	if script == null:
+		push_warning("[main] build controller script failed to load: " + BUILD_CONTROLLER_SCRIPT)
+		return
+	if script is Script and not (script as Script).can_instantiate():
+		push_warning("[main] build controller script cannot be instantiated: " + BUILD_CONTROLLER_SCRIPT)
+		return
+	var inst = script.new()
+	if inst == null:
+		return
+	if not (inst is Node):
+		push_warning("[main] build controller root is not a Node")
+		if inst is RefCounted:
+			inst = null
+		return
+	controller = inst
+	controller.name = "BuildController"
+	add_child(controller)
+	if controller.has_method("setup"):
+		controller.setup(world, view)
+	else:
+		push_warning("[main] build controller has no setup(world, view) method")
+		return
+	_create_build_toolbar()
+
+func _create_build_toolbar() -> void:
+	if controller == null:
+		return
+	if not ResourceLoader.exists(BUILD_TOOLBAR_PATH):
+		print("[main] build toolbar script not found yet, running without toolbar: ", BUILD_TOOLBAR_PATH)
+		return
+	var script = load(BUILD_TOOLBAR_PATH)
+	if script == null:
+		push_warning("[main] build toolbar script failed to load: " + BUILD_TOOLBAR_PATH)
+		return
+	if script is Script and not (script as Script).can_instantiate():
+		push_warning("[main] build toolbar script cannot be instantiated: " + BUILD_TOOLBAR_PATH)
+		return
+	var inst = script.new()
+	if inst == null:
+		return
+	if not (inst is Node):
+		push_warning("[main] build toolbar root is not a Node")
+		if inst is RefCounted:
+			inst = null
+		return
+	build_toolbar = inst
+	build_toolbar.name = "BuildToolbar"
+	add_child(build_toolbar)
+	if build_toolbar.has_method("setup"):
+		build_toolbar.setup(controller)
+	else:
+		push_warning("[main] build toolbar has no setup(controller) method")
 
 func _parse_args() -> void:
 	var args: PackedStringArray = PackedStringArray()

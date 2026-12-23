@@ -145,6 +145,11 @@ var _item_root: Node3D = null
 var _cust_root: Node3D = null
 var _bar_root: Node3D = null
 var _stock_root: Node3D = null
+## 建造悬停预览根节点：独立于 _static_root，refresh() 重建静态层时不会消失。
+var _hover_root: Node3D = null
+var _hover_mats: Dictionary = {}
+var _hover_sig: String = ""
+var _hover_shown: bool = false
 
 # ---- 静态层缓存 ----
 var _static_valid: bool = false
@@ -252,6 +257,8 @@ func set_floor(f: int) -> void:
 	var nf: int = clampi(f, 0, _floor_count - 1)
 	if nf == _floor and _static_valid:
 		return
+	if nf != _floor:
+		clear_hover()
 	_floor = nf
 	_static_valid = false
 	if _camera != null:
@@ -356,6 +363,12 @@ func _ensure_scene() -> void:
 	_static_root = Node3D.new()
 	_static_root.name = "StaticFloor"
 	add_child(_static_root)
+
+	# 悬停预览：放在静态层之上（之后加入场景树），静态层重建不影响它。
+	_hover_root = Node3D.new()
+	_hover_root.name = "HoverPreview"
+	_hover_root.visible = false
+	add_child(_hover_root)
 
 	_dynamic_root = Node3D.new()
 	_dynamic_root.name = "DynamicEntities"
@@ -1307,3 +1320,206 @@ func _pan_by_pixels(rel: Vector2) -> void:
 	_cam_focus.z = clampf(_cam_focus.z, -lim_z, lim_z)
 	_cam_focus.y = 0.0
 	_apply_camera()
+
+# ============================================================================
+# 建造交互扩展：屏幕拾取 / 格子↔世界 / 悬停预览
+# ============================================================================
+
+## 当前楼层网格尺寸；grid 缺失或返回异常时回退到已构建静态层尺寸 / 12×8。
+func get_grid_size() -> Vector2i:
+	return _current_grid_size()
+
+func _current_grid_size() -> Vector2i:
+	var grid = _get_grid()
+	if grid != null and grid.has_method("get_floor_size"):
+		var size = grid.get_floor_size(_floor)
+		if size is Vector2i and (size as Vector2i).x > 0 and (size as Vector2i).y > 0:
+			return size
+	if _static_w > 0 and _static_h > 0:
+		return Vector2i(_static_w, _static_h)
+	return Vector2i(12, 8)
+
+## 当前楼层某格中心的世界坐标（与 _cell_world 一致）。
+func cell_to_world(cell: Vector2i) -> Vector3:
+	var sz: Vector2i = _current_grid_size()
+	return _cell_world(cell.x, cell.y, sz.x, sz.y)
+
+## 屏幕坐标 → 当前楼层格子坐标。
+## 用正交相机 project_ray_origin/normal 与 y=0 平面求交，再按 _cell_world 的逆映射换算。
+## 返回 {ok: bool, floor: int, cell: Vector2i}；越界 / 相机不可用时 ok=false。
+func screen_to_cell(screen_pos: Vector2) -> Dictionary:
+	var res := {"ok": false, "floor": _floor, "cell": Vector2i(-1, -1)}
+	if _camera == null or not is_inside_tree() or not _camera.is_inside_tree():
+		return res
+	var origin: Vector3 = _camera.project_ray_origin(screen_pos)
+	var ray_dir: Vector3 = _camera.project_ray_normal(screen_pos)
+	var hit = Plane(Vector3.UP, 0.0).intersects_ray(origin, ray_dir)
+	if hit == null or not (hit is Vector3):
+		return res
+	var world_pos: Vector3 = hit
+	if not world_pos.is_finite():
+		return res
+	var sz: Vector2i = _current_grid_size()
+	var w: int = sz.x
+	var h: int = sz.y
+	if w <= 0 or h <= 0:
+		return res
+	var cx: int = int(round(world_pos.x + float(w) / 2.0 - 0.5))
+	var cy: int = int(round(world_pos.z + float(h) / 2.0 - 0.5))
+	res["cell"] = Vector2i(cx, cy)
+	res["ok"] = cx >= 0 and cy >= 0 and cx < w and cy < h
+	return res
+
+func _ensure_hover_root() -> void:
+	if _camera == null:
+		_ensure_scene()
+	if _hover_root == null:
+		_hover_root = Node3D.new()
+		_hover_root.name = "HoverPreview"
+		_hover_root.visible = false
+		add_child(_hover_root)
+
+## 在当前层 cell 上显示/更新半透明预览方块。
+## valid=true 绿色 / false 红色；kind 区分形状（传送带扁平、机器方块、货架 1×2 长条、垂直带高柱、
+## 动线薄片、kind=-1 拆除红色覆盖）；dir 显示方向箭头。重复调用仅更新，不泄漏节点。
+## show=false 等同 clear_hover()。
+func set_hover_cell(cell: Vector2i, valid: bool, kind: int, dir: int, show: bool = true) -> void:
+	_ensure_hover_root()
+	if _hover_root == null:
+		return
+	if not show:
+		clear_hover()
+		return
+	var sz: Vector2i = _current_grid_size()
+	var sig: String = "%d|%d|%d|%d|%d|%d|%d|%d" % [
+		_floor, cell.x, cell.y, 1 if valid else 0, kind, dir, sz.x, sz.y,
+	]
+	if _hover_shown and sig == _hover_sig:
+		return
+	_hover_sig = sig
+	_hover_shown = true
+	_free_children(_hover_root)
+	_hover_root.visible = true
+	_build_hover(cell, valid, kind, dir, sz)
+
+func clear_hover() -> void:
+	_hover_shown = false
+	_hover_sig = ""
+	if _hover_root != null:
+		_hover_root.visible = false
+		_free_children(_hover_root)
+
+func _hover_mat(valid: bool, accent: bool) -> StandardMaterial3D:
+	var key: String = ("v" if valid else "i") + (":a" if accent else ":b")
+	if _hover_mats.has(key):
+		return _hover_mats[key]
+	var col: Color = Color(0.22, 0.95, 0.42) if valid else Color(1.0, 0.24, 0.22)
+	if accent:
+		col = col.lightened(0.45)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, 0.94 if accent else 0.52)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.render_priority = 1
+	_hover_mats[key] = m
+	return m
+
+func _hover_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	return _add_hover_mesh(parent, _mesh_box, pos, size, mat, rot)
+
+func _hover_cone(parent: Node3D, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO, scl: float = 1.5) -> MeshInstance3D:
+	return _add_hover_mesh(parent, _mesh_cone, pos, Vector3(scl, scl, scl), mat, rot)
+
+func _add_hover_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, scale_v: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.scale = scale_v
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+func _build_hover(cell: Vector2i, valid: bool, kind: int, dir: int, sz: Vector2i) -> void:
+	if _hover_root == null:
+		return
+	var w: int = sz.x
+	var h: int = sz.y
+	var pos: Vector3 = _cell_world(cell.x, cell.y, w, h)
+	var body: StandardMaterial3D = _hover_mat(valid, false)
+	var accent: StandardMaterial3D = _hover_mat(valid, true)
+	var has_2d_dir: bool = dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST
+
+	# 拆除工具（kind=-1）：红色半透明覆盖整格，带亮色顶板（无论 valid 均以红色表达拆除）。
+	if kind < 0:
+		var dem_body: StandardMaterial3D = _hover_mat(false, false)
+		var dem_accent: StandardMaterial3D = _hover_mat(false, true)
+		_hover_box(_hover_root, pos + Vector3(0.0, 0.42, 0.0), Vector3(0.92, 0.84, 0.92), dem_body)
+		_hover_box(_hover_root, pos + Vector3(0.0, 0.87, 0.0), Vector3(0.92, 0.06, 0.92), dem_accent)
+		return
+
+	match kind:
+		Protocol.TILE_BELT, Protocol.TILE_SPLITTER, Protocol.TILE_MERGER:
+			# 扁平带面 + 方向箭头。
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.12, 0.0), Vector3(0.86, 0.12, 0.86), body)
+			if has_2d_dir:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 0.36, 0.0), accent, _dir_rotation(dir))
+		Protocol.TILE_VERTICAL_BELT:
+			# 高柱 + 上/下箭头（dir: VERT_UP=0 / VERT_DOWN=1）。
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.60, 0.0), Vector3(0.34, 1.16, 0.34), body)
+			if dir == Protocol.VERT_DOWN:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 1.26, 0.0), accent, Vector3(PI, 0.0, 0.0))
+			else:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 1.26, 0.0), accent, Vector3.ZERO)
+		Protocol.TILE_MACHINE:
+			# 机器方块 + 顶盖 + 输出方向箭头。
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.40, 0.0), Vector3(0.80, 0.78, 0.80), body)
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.84, 0.0), Vector3(0.52, 0.14, 0.52), accent)
+			if has_2d_dir:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 1.10, 0.0), accent, _dir_rotation(dir))
+		Protocol.TILE_SOURCE:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.35, 0.0), Vector3(0.78, 0.68, 0.78), body)
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.72, 0.0), Vector3(0.48, 0.08, 0.48), accent)
+			if has_2d_dir:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 0.98, 0.0), accent, _dir_rotation(dir))
+		Protocol.TILE_SHELF:
+			# 1×2 长条：锚点 cell + dir 指向第二格。
+			var second: Vector2i = cell
+			if has_2d_dir:
+				second = cell + Protocol.DIR_VECTORS[dir]
+			var second_pos: Vector3 = _cell_world(second.x, second.y, w, h)
+			var center: Vector3 = (pos + second_pos) * 0.5
+			var along_x: bool = dir == Protocol.DIR_EAST or dir == Protocol.DIR_WEST or not has_2d_dir
+			var body_size: Vector3 = Vector3(1.86, 0.52, 0.78) if along_x else Vector3(0.78, 0.52, 1.86)
+			_hover_box(_hover_root, center + Vector3(0.0, 0.30, 0.0), body_size, body)
+			var top_size: Vector3 = Vector3(1.88, 0.08, 0.86) if along_x else Vector3(0.86, 0.08, 1.88)
+			_hover_box(_hover_root, center + Vector3(0.0, 0.60, 0.0), top_size, accent)
+			if has_2d_dir:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 0.86, 0.0), accent, _dir_rotation(dir), 1.2)
+		Protocol.TILE_RECYCLE_SCRAP, Protocol.TILE_RECYCLE_CASH:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.32, 0.0), Vector3(0.76, 0.64, 0.76), body)
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.68, 0.0), Vector3(0.44, 0.10, 0.44), accent)
+			if has_2d_dir:
+				_hover_cone(_hover_root, pos + Vector3(0.0, 0.92, 0.0), accent, _dir_rotation(dir))
+		Protocol.TILE_WALKWAY:
+			# 动线薄片。
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.04, 0.0), Vector3(0.86, 0.08, 0.86), body)
+		Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.05, 0.0), Vector3(0.86, 0.10, 0.86), body)
+			_hover_box(_hover_root, pos + Vector3(-0.34, 0.32, 0.0), Vector3(0.10, 0.52, 0.62), accent)
+			_hover_box(_hover_root, pos + Vector3(0.34, 0.32, 0.0), Vector3(0.10, 0.52, 0.62), accent)
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.60, 0.0), Vector3(0.78, 0.08, 0.14), accent)
+		Protocol.TILE_ESCALATOR:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.25, 0.0), Vector3(0.66, 0.14, 0.98), body, Vector3(deg_to_rad(-20.0), 0.0, 0.0))
+			_hover_box(_hover_root, pos + Vector3(-0.38, 0.32, 0.0), Vector3(0.08, 0.38, 1.0), accent)
+			_hover_box(_hover_root, pos + Vector3(0.38, 0.32, 0.0), Vector3(0.08, 0.38, 1.0), accent)
+		Protocol.TILE_CHECKOUT:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.28, 0.0), Vector3(0.82, 0.54, 0.64), body)
+			_hover_box(_hover_root, pos + Vector3(0.2, 0.64, 0.0), Vector3(0.26, 0.20, 0.28), accent)
+		Protocol.TILE_AUTO_CHECKOUT:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.34, 0.0), Vector3(0.74, 0.66, 0.74), body)
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.74, -0.08), Vector3(0.44, 0.12, 0.36), accent)
+		_:
+			_hover_box(_hover_root, pos + Vector3(0.0, 0.10, 0.0), Vector3(0.86, 0.16, 0.86), body)
