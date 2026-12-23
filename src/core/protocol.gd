@@ -1,0 +1,101 @@
+extends RefCounted
+## 冻结契约：命令 / 事件名、枚举常量。
+## 规则：Wave 0 之后只能由主 agent 修改本文件。
+
+# ---- 昼夜阶段 ----
+const PHASE_NIGHT := 0
+const PHASE_DAY := 1
+const PHASE_NAMES := ["night", "day"]
+
+# ---- 格子类型（TileKind）----
+const TILE_EMPTY := 0
+const TILE_BELT := 1
+const TILE_VERTICAL_BELT := 2
+const TILE_MACHINE := 3
+const TILE_SHELF := 4
+const TILE_SOURCE := 5
+const TILE_SPLITTER := 6
+const TILE_MERGER := 7
+const TILE_RECYCLE_SCRAP := 8
+const TILE_RECYCLE_CASH := 9
+const TILE_WALKWAY := 10
+const TILE_ENTRANCE := 11
+const TILE_EXIT := 12
+const TILE_ESCALATOR := 13
+const TILE_CHECKOUT := 14
+const TILE_AUTO_CHECKOUT := 15
+
+const TILE_KIND_NAMES := {
+	TILE_EMPTY: "empty",
+	TILE_BELT: "belt",
+	TILE_VERTICAL_BELT: "vertical_belt",
+	TILE_MACHINE: "machine",
+	TILE_SHELF: "shelf",
+	TILE_SOURCE: "source",
+	TILE_SPLITTER: "splitter",
+	TILE_MERGER: "merger",
+	TILE_RECYCLE_SCRAP: "recycle_scrap",
+	TILE_RECYCLE_CASH: "recycle_cash",
+	TILE_WALKWAY: "walkway",
+	TILE_ENTRANCE: "entrance",
+	TILE_EXIT: "exit",
+	TILE_ESCALATOR: "escalator",
+	TILE_CHECKOUT: "checkout",
+	TILE_AUTO_CHECKOUT: "auto_checkout",
+}
+
+# ---- 方向（2D 网格）----
+const DIR_NONE := -1
+const DIR_NORTH := 0
+const DIR_EAST := 1
+const DIR_SOUTH := 2
+const DIR_WEST := 3
+const DIR_VECTORS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+# 垂直传送带方向
+const VERT_UP := 0
+const VERT_DOWN := 1
+
+# ---- 实体类型（EntityKind，用于 EntityId 高 4 位）----
+const ENTITY_ITEM := 1
+const ENTITY_MACHINE := 2
+const ENTITY_SHELF := 3
+const ENTITY_CUSTOMER := 4
+const ENTITY_WORKER := 5
+
+# ---- 命令（UI/View -> Sim）----
+const CMD_PLACE_TILE := &"place_tile"
+const CMD_REMOVE_TILE := &"remove_tile"
+const CMD_ROTATE_TILE := &"rotate_tile"
+const CMD_SET_PRICE := &"set_price"
+const CMD_HIRE_WORKER := &"hire_worker"
+const CMD_FIRE_WORKER := &"fire_worker"
+const CMD_SET_STAFFING := &"set_staffing"
+const CMD_SET_MARKETING := &"set_marketing"
+const CMD_SET_SPEED := &"set_speed"
+const CMD_TOGGLE_SOURCE := &"toggle_source"
+const CMD_ADD_FLOOR := &"add_floor"
+const CMD_EXPAND_FLOOR := &"expand_floor"
+const CMD_ACK_SETTLEMENT := &"ack_settlement"
+const CMD_SET_PROMO := &"set_promo"
+
+# ---- 事件（Sim -> View/UI）----
+const EVT_TILE_PLACED := &"tile_placed"
+const EVT_TILE_REMOVED := &"tile_removed"
+const EVT_ITEM_MOVED := &"item_moved"
+const EVT_ITEM_PRODUCED := &"item_produced"
+const EVT_ITEM_EXPIRED := &"item_expired"
+const EVT_ITEM_RECYCLED := &"item_recycled"
+const EVT_MACHINE_STATE := &"machine_state"
+const EVT_SALE_MADE := &"sale_made"
+const EVT_CUSTOMER_SPAWNED := &"customer_spawned"
+const EVT_CUSTOMER_LEFT := &"customer_left"
+const EVT_PHASE_CHANGED := &"phase_changed"
+const EVT_DAY_SETTLED := &"day_settled"
+const EVT_FLOOR_ADDED := &"floor_added"
+const EVT_FLOOR_EXPANDED := &"floor_expanded"
+const EVT_COMMAND_REJECTED := &"command_rejected"
+
+# ---- 固定系统执行顺序（S 编号即模块编号）----
+const SYSTEM_ORDER := ["S10_day_cycle", "S6_workforce", "S4_production", "S3_vertical_belt", "S2_belt", "S7_retail", "S8_customer", "S5_recycle", "S9_economy", "S1_grid"]
+# 说明：S1 Grid 的 step 只做延迟脏集合结算，放在末尾；命令应用阶段在全部 system 的 handle_command 中按序解析。

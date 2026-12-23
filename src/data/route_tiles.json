@@ -1,0 +1,10 @@
+{
+  "route_tiles": [
+    { "id": "walkway", "name": "顾客通道", "cost": 2, "capacity": 0 },
+    { "id": "entrance", "name": "入口", "cost": 30, "capacity": 0 },
+    { "id": "exit", "name": "出口", "cost": 30, "capacity": 0 },
+    { "id": "escalator", "name": "扶梯", "cost": 80, "capacity": 0 },
+    { "id": "checkout", "name": "收银台", "cost": 60, "capacity": 1, "service_seconds": 3.0 },
+    { "id": "auto_checkout", "name": "自动收银机", "cost": 120, "capacity": 0, "per_minute": 15 }
+  ]
+}

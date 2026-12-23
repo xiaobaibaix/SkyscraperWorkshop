@@ -1,0 +1,25 @@
+{
+  "balance": {
+    "tick_rate": 10,
+    "day_seconds": 600,
+    "night_seconds": 600,
+    "starting_cash": 150,
+    "starting_workers": 4,
+    "worker_wage_per_day": 5,
+    "hire_cost": 80,
+    "hire_cost_growth": 10,
+    "demand_growth_per_day": 0.06,
+    "base_demand": { "bread": 12, "cake": 4 },
+    "promo_every_days": 5,
+    "promo_multiplier": 1.8,
+    "marketing_max": 50,
+    "marketing_rate": 0.006,
+    "price_min_mult": 0.7,
+    "price_max_mult": 1.3,
+    "starting_floor_w": 12,
+    "starting_floor_h": 8,
+    "floor_unlock_costs": [500, 1500, 4000],
+    "expand_cost_base": 300,
+    "expand_cost_growth": 0.5
+  }
+}

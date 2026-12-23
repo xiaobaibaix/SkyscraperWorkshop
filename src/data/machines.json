@@ -1,0 +1,14 @@
+{
+  "machines": [
+    { "id": "source", "name": "进货口", "category": "source", "size": [1, 1], "cost": 20, "workers": 0, "recipe": "" },
+    { "id": "mill", "name": "磨粉机", "category": "craft", "size": [1, 1], "cost": 60, "workers": 1, "recipe": "flour" },
+    { "id": "kneader", "name": "和面机", "category": "craft", "size": [1, 1], "cost": 90, "workers": 1, "recipe": "dough" },
+    { "id": "bread_oven", "name": "面包炉", "category": "craft", "size": [1, 1], "cost": 120, "workers": 1, "recipe": "bread" },
+    { "id": "cake_oven", "name": "蛋糕炉", "category": "craft", "size": [1, 1], "cost": 240, "workers": 1, "recipe": "cake" },
+    { "id": "shelf", "name": "货架", "category": "retail", "size": [1, 2], "cost": 40, "workers": 0, "recipe": "", "capacity": 16 },
+    { "id": "scrap_recycler", "name": "废料回收机", "category": "recycle", "size": [1, 1], "cost": 80, "workers": 1, "recipe": "scrap_from_recyclable" },
+    { "id": "cash_recycler", "name": "低价回收机", "category": "recycle", "size": [1, 1], "cost": 60, "workers": 0, "recipe": "cash_from_recyclable" },
+    { "id": "splitter", "name": "分流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
+    { "id": "merger", "name": "合流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" }
+  ]
+}

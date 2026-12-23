@@ -1,0 +1,11 @@
+{
+  "items": [
+    { "id": "wheat", "name": "小麦", "kind": "raw", "price": 0, "cost": 1, "shelf_life_h": 72 },
+    { "id": "flour", "name": "面粉", "kind": "intermediate", "price": 0, "cost": 0, "shelf_life_h": 48 },
+    { "id": "dough", "name": "面团", "kind": "intermediate", "price": 0, "cost": 0, "shelf_life_h": 24 },
+    { "id": "bread", "name": "面包", "kind": "product", "price": 8, "cost": 1, "shelf_life_h": 24, "recyclable": "recyclable" },
+    { "id": "cake", "name": "蛋糕", "kind": "product", "price": 22, "cost": 2, "shelf_life_h": 48, "recyclable": "recyclable" },
+    { "id": "recyclable", "name": "待回收物", "kind": "recyclable", "price": 0, "cost": 0, "shelf_life_h": 999 },
+    { "id": "scrap", "name": "废料", "kind": "scrap", "price": 0, "cost": 0, "shelf_life_h": 999 }
+  ]
+}

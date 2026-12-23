@@ -1,0 +1,10 @@
+{
+  "recipes": [
+    { "id": "flour", "machine": "mill", "kind": "craft", "inputs": { "wheat": 1 }, "outputs": { "flour": 1 }, "duration": 2.0 },
+    { "id": "dough", "machine": "kneader", "kind": "craft", "inputs": { "flour": 1 }, "outputs": { "dough": 1 }, "duration": 3.0 },
+    { "id": "bread", "machine": "bread_oven", "kind": "craft", "inputs": { "dough": 1 }, "outputs": { "bread": 1 }, "duration": 4.0 },
+    { "id": "cake", "machine": "cake_oven", "kind": "craft", "inputs": { "dough": 2 }, "outputs": { "cake": 1 }, "duration": 6.0 },
+    { "id": "scrap_from_recyclable", "machine": "scrap_recycler", "kind": "recycle", "inputs": { "recyclable": 1 }, "outputs": { "scrap": 1 }, "duration": 2.0 },
+    { "id": "cash_from_recyclable", "machine": "cash_recycler", "kind": "recycle_cash", "inputs": { "recyclable": 1 }, "outputs": {}, "duration": 2.0, "cash_fraction": 0.3 }
+  ]
+}
