@@ -1,7 +1,873 @@
 extends "res://src/sim/system_base.gd"
-## S1 GridLayout — 楼层/网格/放置合法性/布局命令（待 Wave 1a 实现）
+## S1 GridLayout — 楼层、网格、放置合法性、布局命令、存档。
+##
+## 数据（floors: Array，每层一个 Dictionary）：
+##   {w, h, kind: PackedByteArray, dir: PackedByteArray, occupant: PackedInt32Array, meta: Dictionary, expansions: int}
+## 格子在线性索引 idx = y * w + x 上存储。
+## - kind:  Protocol.TILE_*（0 = 空）
+## - dir:   2D 方向 0..3 / 垂直带 VERT_UP(0) 或 VERT_DOWN(1)；无方向格存 0，get_dir 返回 DIR_NONE
+## - occupant: 每次放置分配的唯一正整数 ID（0 = 空）；货架 1×2 的两个格共享同一个 occupant
+## - meta: 以锚点格线性索引为键的 Dictionary；货架的 meta 存放在锚点格，占用第二格通过 get_meta 也能取到
+##
+## 货架（TILE_SHELF，1×2）：锚点 = 放置时传入的 cell，第二格 = cell + DIR_VECTORS[dir]（前格）。
+## 事件约定：
+##   EVT_TILE_PLACED   每次放置/旋转发一次，cell 为锚点格
+##   EVT_TILE_REMOVED  每个被释放的格各发一次（货架两格都发）
+##
+## 费用：放置设备/动线格、加层、扩面积在校验通过后通过 S9_economy.spend(cost) 扣款；
+## S9 不存在或没有 spend 方法时视为不扣款成功。拆除不返还。
+
+const Protocol = preload("res://src/core/protocol.gd")
 
 const MODULE_ID := "S1_grid"
+const DEFAULT_FLOOR_W := 12
+const DEFAULT_FLOOR_H := 8
+const EXPAND_BORDER := 2
+const SAVE_VERSION := 1
+
+var floors: Array = []
+var _world = null
+var _next_occupant: int = 1
+var _dirty_floors: Dictionary = {}
 
 func module_id() -> String:
 	return MODULE_ID
+
+func setup(world) -> void:
+	_world = world
+	floors.clear()
+	_dirty_floors.clear()
+	_next_occupant = 1
+	var bal := _balance()
+	var w := int(bal.get("starting_floor_w", DEFAULT_FLOOR_W))
+	var h := int(bal.get("starting_floor_h", DEFAULT_FLOOR_H))
+	if w <= 0:
+		w = DEFAULT_FLOOR_W
+	if h <= 0:
+		h = DEFAULT_FLOOR_H
+	floors.append(_make_floor(w, h))
+
+## S1 的 step：只清算延迟脏集合（布局变更已通过事件即时通知）。
+func step(_tick: int) -> void:
+	_dirty_floors.clear()
+
+# ---------------------------------------------------------------------------
+# 公开查询
+# ---------------------------------------------------------------------------
+
+func get_floor_count() -> int:
+	_ensure_init()
+	return floors.size()
+
+func get_floor_size(floor: int) -> Vector2i:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return Vector2i.ZERO
+	var f: Dictionary = floors[floor]
+	return Vector2i(int(f["w"]), int(f["h"]))
+
+func in_bounds(floor: int, cell: Vector2i) -> bool:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return false
+	var f: Dictionary = floors[floor]
+	var w := int(f["w"])
+	var h := int(f["h"])
+	return cell.x >= 0 and cell.y >= 0 and cell.x < w and cell.y < h
+
+func get_kind(floor: int, cell: Vector2i) -> int:
+	if not in_bounds(floor, cell):
+		return Protocol.TILE_EMPTY
+	var f: Dictionary = floors[floor]
+	return int(f["kind"][_index(floor, cell)])
+
+func get_dir(floor: int, cell: Vector2i) -> int:
+	if not in_bounds(floor, cell):
+		return Protocol.DIR_NONE
+	var k := get_kind(floor, cell)
+	if not _kind_has_dir(k):
+		return Protocol.DIR_NONE
+	var f: Dictionary = floors[floor]
+	return int(f["dir"][_index(floor, cell)])
+
+func get_occupant(floor: int, cell: Vector2i) -> int:
+	if not in_bounds(floor, cell):
+		return 0
+	var f: Dictionary = floors[floor]
+	return int(f["occupant"][_index(floor, cell)])
+
+## 注意：本方法在语义上就是 get_meta(floor: int, cell: Vector2i) -> Dictionary。
+## GDScript 的 Object 自带原生 get_meta(StringName, Variant)，无法同名重载不同签名；
+## 这里用与之兼容的宽签名 + warning_ignore 实现脚本覆写，调用 get_meta(floor, cell) 会进入本方法。
+@warning_ignore("native_method_override")
+func get_meta(key: Variant, default: Variant = null) -> Dictionary:
+	if not (key is int or key is float):
+		return {}
+	var cell_raw = _to_cell(default)
+	if cell_raw == null:
+		return {}
+	return _get_meta_impl(int(key), cell_raw)
+
+func _get_meta_impl(floor: int, cell: Vector2i) -> Dictionary:
+	if not in_bounds(floor, cell):
+		return {}
+	if get_kind(floor, cell) == Protocol.TILE_EMPTY:
+		return {}
+	var anchor := get_anchor(floor, cell)
+	return _stored_meta(floor, anchor).duplicate(true)
+
+## 货架锚点格（非货架/空格返回 cell 本身）。
+func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
+	if not in_bounds(floor, cell):
+		return cell
+	if get_kind(floor, cell) != Protocol.TILE_SHELF:
+		return cell
+	var d := get_dir(floor, cell)
+	if d < 0 or d > 3:
+		return cell
+	var prev: Vector2i = cell - Protocol.DIR_VECTORS[d]
+	if in_bounds(floor, prev) and get_kind(floor, prev) == Protocol.TILE_SHELF \
+			and get_dir(floor, prev) == d and get_occupant(floor, prev) == get_occupant(floor, cell):
+		return prev
+	return cell
+
+## 该格所属放置对象占用的全部格（货架两格，其余一格）。
+func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not in_bounds(floor, cell):
+		return out
+	var k := get_kind(floor, cell)
+	if k == Protocol.TILE_EMPTY:
+		return out
+	var anchor := get_anchor(floor, cell)
+	out.append(anchor)
+	if k == Protocol.TILE_SHELF:
+		var d := get_dir(floor, anchor)
+		if d >= 0 and d <= 3:
+			var second: Vector2i = anchor + Protocol.DIR_VECTORS[d]
+			if in_bounds(floor, second) and get_kind(floor, second) == Protocol.TILE_SHELF \
+					and get_occupant(floor, second) == get_occupant(floor, anchor):
+				out.append(second)
+	return out
+
+func is_floor_dirty(floor: int) -> bool:
+	return _dirty_floors.has(floor)
+
+## 取出并清空自上次调用以来的脏楼层列表（升序）。
+func consume_dirty_floors() -> Array[int]:
+	var out: Array[int] = []
+	for k in _dirty_floors.keys():
+		out.append(int(k))
+	out.sort()
+	_dirty_floors.clear()
+	return out
+
+# ---------------------------------------------------------------------------
+# 费用查询
+# ---------------------------------------------------------------------------
+
+func get_add_floor_cost() -> int:
+	_ensure_init()
+	var costs = _balance().get("floor_unlock_costs", [])
+	if not (costs is Array) or costs.is_empty():
+		return 0
+	var i := floors.size() - 1  # 当前 n 层 → 解锁第 n+1 层取 costs[n-1]
+	if i < costs.size():
+		return int(costs[i])
+	var extra: int = i - costs.size() + 1
+	return int(round(float(costs[costs.size() - 1]) * pow(2.0, float(extra))))
+
+func get_expand_cost(floor: int) -> int:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return -1
+	var bal := _balance()
+	var base := float(bal.get("expand_cost_base", 300))
+	var growth := float(bal.get("expand_cost_growth", 0.5))
+	var n := int(floors[floor].get("expansions", 0))
+	return int(round(base * pow(1.0 + growth, n)))
+
+## 计算放置某格需要花费的金额（不扣款）。未知机器等非法组合返回 0，由 can_place 拒绝。
+func get_tile_cost(kind: int, meta: Dictionary = {}) -> int:
+	return _tile_cost(kind, meta)
+
+# ---------------------------------------------------------------------------
+# 放置合法性
+# ---------------------------------------------------------------------------
+
+func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary = {}) -> Dictionary:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return {"ok": false, "reason": "invalid_floor"}
+	if not _is_valid_tile_kind(kind):
+		return {"ok": false, "reason": "invalid_kind"}
+	if _needs_2d_dir(kind):
+		if dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST:
+			return {"ok": false, "reason": "invalid_direction"}
+	elif kind == Protocol.TILE_VERTICAL_BELT:
+		if dir != Protocol.VERT_UP and dir != Protocol.VERT_DOWN:
+			return {"ok": false, "reason": "invalid_direction"}
+	if not in_bounds(floor, cell):
+		return {"ok": false, "reason": "out_of_bounds"}
+	# 动线格与物流格不能混放：所有非空格（无论哪类）都占用该格。
+	if get_kind(floor, cell) != Protocol.TILE_EMPTY:
+		return {"ok": false, "reason": "occupied"}
+
+	if kind == Protocol.TILE_SHELF:
+		var second: Vector2i = cell + Protocol.DIR_VECTORS[dir]
+		if not in_bounds(floor, second):
+			return {"ok": false, "reason": "out_of_bounds"}
+		if get_kind(floor, second) != Protocol.TILE_EMPTY:
+			return {"ok": false, "reason": "occupied"}
+	elif kind == Protocol.TILE_VERTICAL_BELT:
+		var adj := floor + (1 if dir == Protocol.VERT_UP else -1)
+		if not _valid_floor(adj):
+			return {"ok": false, "reason": "no_adjacent_floor"}
+		if not in_bounds(adj, cell):
+			return {"ok": false, "reason": "no_adjacent_floor"}
+	elif kind == Protocol.TILE_MACHINE:
+		var mid := _machine_id_from_meta(meta)
+		if mid == "" or mid == "shelf":
+			return {"ok": false, "reason": "unknown_machine"}
+		if _data() != null and _data().get_machine(mid).is_empty():
+			return {"ok": false, "reason": "unknown_machine"}
+	return {"ok": true, "reason": ""}
+
+# ---------------------------------------------------------------------------
+# 布局修改
+# ---------------------------------------------------------------------------
+
+func place(floor: int, cell: Vector2i, kind: int, dir: int = Protocol.DIR_NONE, meta: Dictionary = {}) -> bool:
+	var reason := _place_checked(floor, cell, kind, dir, meta)
+	if reason == "":
+		return true
+	if reason == "no_cash":
+		_emit_rejected(Protocol.CMD_PLACE_TILE, reason)
+	return false
+
+func remove(floor: int, cell: Vector2i) -> bool:
+	return _remove_checked(floor, cell) == ""
+
+func rotate(floor: int, cell: Vector2i) -> bool:
+	return _rotate_checked(floor, cell) == ""
+
+func add_floor() -> bool:
+	var reason := _add_floor_checked()
+	if reason == "":
+		return true
+	if reason == "no_cash":
+		_emit_rejected(Protocol.CMD_ADD_FLOOR, reason)
+	return false
+
+func expand_floor(floor: int) -> bool:
+	var reason := _expand_floor_checked(floor)
+	if reason == "":
+		return true
+	if reason == "no_cash":
+		_emit_rejected(Protocol.CMD_EXPAND_FLOOR, reason)
+	return false
+
+# ---------------------------------------------------------------------------
+# 命令处理
+# ---------------------------------------------------------------------------
+
+func handle_command(type: StringName, payload: Dictionary) -> bool:
+	if type == Protocol.CMD_PLACE_TILE:
+		var p_floor := int(payload.get("floor", 0))
+		var p_cell = _to_cell(payload.get("cell", null))
+		if p_cell == null:
+			_emit_rejected(type, "invalid_cell")
+			return true
+		var p_kind := int(payload.get("kind", -1))
+		var p_dir := int(payload.get("dir", Protocol.DIR_NONE))
+		var p_meta_raw = payload.get("meta", {})
+		var p_meta: Dictionary = p_meta_raw if p_meta_raw is Dictionary else {}
+		var p_reason := _place_checked(p_floor, p_cell, p_kind, p_dir, p_meta)
+		if p_reason != "":
+			_emit_rejected(type, p_reason)
+		return true
+	if type == Protocol.CMD_REMOVE_TILE:
+		var r_floor := int(payload.get("floor", 0))
+		var r_cell = _to_cell(payload.get("cell", null))
+		if r_cell == null:
+			_emit_rejected(type, "invalid_cell")
+			return true
+		var r_reason := _remove_checked(r_floor, r_cell)
+		if r_reason != "":
+			_emit_rejected(type, r_reason)
+		return true
+	if type == Protocol.CMD_ROTATE_TILE:
+		var t_floor := int(payload.get("floor", 0))
+		var t_cell = _to_cell(payload.get("cell", null))
+		if t_cell == null:
+			_emit_rejected(type, "invalid_cell")
+			return true
+		var t_reason := _rotate_checked(t_floor, t_cell)
+		if t_reason != "":
+			_emit_rejected(type, t_reason)
+		return true
+	if type == Protocol.CMD_ADD_FLOOR:
+		var a_reason := _add_floor_checked()
+		if a_reason != "":
+			_emit_rejected(type, a_reason)
+		return true
+	if type == Protocol.CMD_EXPAND_FLOOR:
+		var e_reason := _expand_floor_checked(int(payload.get("floor", 0)))
+		if e_reason != "":
+			_emit_rejected(type, e_reason)
+		return true
+	return false
+
+# ---------------------------------------------------------------------------
+# 存档
+# ---------------------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	_ensure_init()
+	var out_floors: Array = []
+	for f_var in floors:
+		var f: Dictionary = f_var
+		var w := int(f["w"])
+		var h := int(f["h"])
+		var n := w * h
+		var kind_arr: Array = []
+		kind_arr.resize(n)
+		var dir_arr: Array = []
+		dir_arr.resize(n)
+		var occ_arr: Array = []
+		occ_arr.resize(n)
+		var kind_p: PackedByteArray = f["kind"]
+		var dir_p: PackedByteArray = f["dir"]
+		var occ_p: PackedInt32Array = f["occupant"]
+		for i in n:
+			kind_arr[i] = int(kind_p[i])
+			dir_arr[i] = int(dir_p[i])
+			occ_arr[i] = int(occ_p[i])
+		var meta_out: Dictionary = {}
+		var meta_in: Dictionary = f["meta"]
+		for key in meta_in.keys():
+			var val = meta_in[key]
+			if val is Dictionary and not (val as Dictionary).is_empty():
+				meta_out[str(int(key))] = (val as Dictionary).duplicate(true)
+		out_floors.append({
+			"w": w,
+			"h": h,
+			"kind": kind_arr,
+			"dir": dir_arr,
+			"occupant": occ_arr,
+			"meta": meta_out,
+			"expansions": int(f.get("expansions", 0)),
+		})
+	return {
+		"version": SAVE_VERSION,
+		"next_occupant": _next_occupant,
+		"floors": out_floors,
+	}
+
+func from_dict(d: Dictionary) -> bool:
+	if not (d is Dictionary) or not d.has("floors") or not (d["floors"] is Array):
+		return false
+	var raw_floors: Array = d["floors"]
+	if raw_floors.is_empty():
+		return false
+	var parsed_floors: Array = []
+	var max_occ := 0
+	for fd_var in raw_floors:
+		if not (fd_var is Dictionary):
+			return false
+		var fd: Dictionary = fd_var
+		for req in ["w", "h", "kind", "dir", "occupant"]:
+			if not fd.has(req):
+				return false
+		var w := int(fd["w"])
+		var h := int(fd["h"])
+		if w <= 0 or h <= 0:
+			return false
+		var n := w * h
+		var kind_list = _to_int_list(fd["kind"])
+		var dir_list = _to_int_list(fd["dir"])
+		var occ_list = _to_int_list(fd["occupant"])
+		if kind_list == null or dir_list == null or occ_list == null:
+			return false
+		if (kind_list as Array).size() != n or (dir_list as Array).size() != n or (occ_list as Array).size() != n:
+			return false
+		var kind_p := PackedByteArray()
+		kind_p.resize(n)
+		var dir_p := PackedByteArray()
+		dir_p.resize(n)
+		var occ_p := PackedInt32Array()
+		occ_p.resize(n)
+		for i in n:
+			var kv := int(kind_list[i])
+			var dv := int(dir_list[i])
+			var ov := int(occ_list[i])
+			if kv < 0 or kv > 255 or dv < 0 or dv > 255 or ov < 0:
+				return false
+			kind_p[i] = kv
+			dir_p[i] = dv
+			occ_p[i] = ov
+			if ov > max_occ:
+				max_occ = ov
+		var meta_out: Dictionary = {}
+		var meta_raw = fd.get("meta", {})
+		if not (meta_raw is Dictionary):
+			return false
+		for key in (meta_raw as Dictionary).keys():
+			var idx := -1
+			if key is int or key is float:
+				idx = int(key)
+			elif key is String:
+				var ks: String = key
+				if not ks.is_valid_int():
+					return false
+				idx = ks.to_int()
+			else:
+				return false
+			if idx < 0 or idx >= n:
+				return false
+			var mv = (meta_raw as Dictionary)[key]
+			if not (mv is Dictionary):
+				return false
+			meta_out[idx] = (mv as Dictionary).duplicate(true)
+		var exp := int(fd.get("expansions", 0))
+		if exp < 0:
+			return false
+		parsed_floors.append({
+			"w": w,
+			"h": h,
+			"kind": kind_p,
+			"dir": dir_p,
+			"occupant": occ_p,
+			"meta": meta_out,
+			"expansions": exp,
+		})
+	var next_occ := int(d.get("next_occupant", max_occ + 1))
+	if next_occ <= max_occ:
+		next_occ = max_occ + 1
+	# 全部校验通过后才替换状态
+	floors = parsed_floors
+	_next_occupant = next_occ
+	_dirty_floors.clear()
+	return true
+
+# ---------------------------------------------------------------------------
+# 内部：放置 / 拆除 / 旋转 / 加层 / 扩面积（返回 "" 表示成功，否则为拒绝原因）
+# ---------------------------------------------------------------------------
+
+func _place_checked(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary) -> String:
+	_ensure_init()
+	var chk := can_place(floor, cell, kind, dir, meta)
+	if not bool(chk.get("ok", false)):
+		return String(chk.get("reason", "invalid"))
+	var cost := _tile_cost(kind, meta)
+	if not _spend(cost):
+		return "no_cash"
+	_apply_place(floor, cell, kind, dir, meta)
+	return ""
+
+func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary) -> void:
+	var f: Dictionary = floors[floor]
+	var w := int(f["w"])
+	var kind_p: PackedByteArray = f["kind"]
+	var dir_p: PackedByteArray = f["dir"]
+	var occ_p: PackedInt32Array = f["occupant"]
+	var meta_dict: Dictionary = f["meta"]
+	var stored_dir := _normalize_dir(kind, dir)
+	var occ := _next_occupant
+	_next_occupant += 1
+	var cells: Array[Vector2i] = [cell]
+	if kind == Protocol.TILE_SHELF:
+		cells.append(cell + Protocol.DIR_VECTORS[stored_dir])
+	for c in cells:
+		var i := c.y * w + c.x
+		kind_p[i] = kind
+		dir_p[i] = stored_dir
+		occ_p[i] = occ
+	f["kind"] = kind_p
+	f["dir"] = dir_p
+	f["occupant"] = occ_p
+	if not meta.is_empty():
+		meta_dict[_index(floor, cell)] = meta.duplicate(true)
+	_mark_dirty(floor)
+	_emit(Protocol.EVT_TILE_PLACED, {
+		"floor": floor,
+		"cell": cell,
+		"kind": kind,
+		"dir": stored_dir,
+		"meta": meta.duplicate(true),
+	})
+
+func _remove_checked(floor: int, cell: Vector2i) -> String:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return "invalid_floor"
+	if not in_bounds(floor, cell):
+		return "out_of_bounds"
+	var k := get_kind(floor, cell)
+	if k == Protocol.TILE_EMPTY:
+		return "empty"
+	var cells := get_cells(floor, cell)
+	var anchor := cells[0]
+	var f: Dictionary = floors[floor]
+	var w := int(f["w"])
+	var kind_p: PackedByteArray = f["kind"]
+	var dir_p: PackedByteArray = f["dir"]
+	var occ_p: PackedInt32Array = f["occupant"]
+	var meta_dict: Dictionary = f["meta"]
+	for c in cells:
+		var i := c.y * w + c.x
+		kind_p[i] = Protocol.TILE_EMPTY
+		dir_p[i] = 0
+		occ_p[i] = 0
+	f["kind"] = kind_p
+	f["dir"] = dir_p
+	f["occupant"] = occ_p
+	meta_dict.erase(anchor.y * w + anchor.x)
+	_mark_dirty(floor)
+	for c in cells:
+		_emit(Protocol.EVT_TILE_REMOVED, {"floor": floor, "cell": c, "kind": k})
+	return ""
+
+func _rotate_checked(floor: int, cell: Vector2i) -> String:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return "invalid_floor"
+	if not in_bounds(floor, cell):
+		return "out_of_bounds"
+	var k := get_kind(floor, cell)
+	if k == Protocol.TILE_EMPTY:
+		return "empty"
+	if not _is_rotatable(k):
+		return "not_rotatable"
+	var f: Dictionary = floors[floor]
+	var w := int(f["w"])
+	var dir_p: PackedByteArray = f["dir"]
+	if k == Protocol.TILE_VERTICAL_BELT:
+		var cur := int(dir_p[cell.y * w + cell.x])
+		var nd := Protocol.VERT_DOWN if cur == Protocol.VERT_UP else Protocol.VERT_UP
+		var adj := floor + (1 if nd == Protocol.VERT_UP else -1)
+		if not _valid_floor(adj) or not in_bounds(adj, cell):
+			return "no_adjacent_floor"
+		dir_p[cell.y * w + cell.x] = nd
+		f["dir"] = dir_p
+		_mark_dirty(floor)
+		var anchor := get_anchor(floor, cell)
+		_emit(Protocol.EVT_TILE_PLACED, {
+			"floor": floor,
+			"cell": anchor,
+			"kind": k,
+			"dir": nd,
+			"meta": _stored_meta(floor, anchor).duplicate(true),
+		})
+		return ""
+	var cur2d := get_dir(floor, cell)
+	if cur2d < 0:
+		cur2d = Protocol.DIR_NORTH
+	var nd2d := (cur2d + 1) % 4
+	if k == Protocol.TILE_SHELF:
+		var anchor := get_anchor(floor, cell)
+		var new_second: Vector2i = anchor + Protocol.DIR_VECTORS[nd2d]
+		if not in_bounds(floor, new_second):
+			return "out_of_bounds"
+		if get_kind(floor, new_second) != Protocol.TILE_EMPTY:
+			return "occupied"
+		var old_second: Vector2i = anchor + Protocol.DIR_VECTORS[cur2d]
+		var kind_p: PackedByteArray = f["kind"]
+		var occ_p: PackedInt32Array = f["occupant"]
+		var occ := int(occ_p[anchor.y * w + anchor.x])
+		# 清除旧两格
+		var ai := anchor.y * w + anchor.x
+		kind_p[ai] = Protocol.TILE_EMPTY
+		dir_p[ai] = 0
+		occ_p[ai] = 0
+		if in_bounds(floor, old_second):
+			var oi := old_second.y * w + old_second.x
+			if kind_p[oi] == Protocol.TILE_SHELF and occ_p[oi] == occ:
+				kind_p[oi] = Protocol.TILE_EMPTY
+				dir_p[oi] = 0
+				occ_p[oi] = 0
+		# 写入新两格
+		kind_p[ai] = Protocol.TILE_SHELF
+		dir_p[ai] = nd2d
+		occ_p[ai] = occ
+		var ni := new_second.y * w + new_second.x
+		kind_p[ni] = Protocol.TILE_SHELF
+		dir_p[ni] = nd2d
+		occ_p[ni] = occ
+		f["kind"] = kind_p
+		f["dir"] = dir_p
+		f["occupant"] = occ_p
+		_mark_dirty(floor)
+		_emit(Protocol.EVT_TILE_PLACED, {
+			"floor": floor,
+			"cell": anchor,
+			"kind": k,
+			"dir": nd2d,
+			"meta": _stored_meta(floor, anchor).duplicate(true),
+		})
+		return ""
+	dir_p[cell.y * w + cell.x] = nd2d
+	f["dir"] = dir_p
+	_mark_dirty(floor)
+	_emit(Protocol.EVT_TILE_PLACED, {
+		"floor": floor,
+		"cell": cell,
+		"kind": k,
+		"dir": nd2d,
+		"meta": _stored_meta(floor, cell).duplicate(true),
+	})
+	return ""
+
+func _add_floor_checked() -> String:
+	_ensure_init()
+	var cost := get_add_floor_cost()
+	if not _spend(cost):
+		return "no_cash"
+	var base: Dictionary = floors[0]
+	var nf := _make_floor(int(base["w"]), int(base["h"]))
+	floors.append(nf)
+	var idx := floors.size() - 1
+	_mark_dirty(idx)
+	_emit(Protocol.EVT_FLOOR_ADDED, {"floor": idx})
+	return ""
+
+func _expand_floor_checked(floor: int) -> String:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return "invalid_floor"
+	var cost := get_expand_cost(floor)
+	if not _spend(cost):
+		return "no_cash"
+	var old: Dictionary = floors[floor]
+	var ow := int(old["w"])
+	var oh := int(old["h"])
+	var nw := ow + EXPAND_BORDER * 2
+	var nh := oh + EXPAND_BORDER * 2
+	var nf := _make_floor(nw, nh)
+	var okind: PackedByteArray = old["kind"]
+	var odir: PackedByteArray = old["dir"]
+	var oocc: PackedInt32Array = old["occupant"]
+	var nkind: PackedByteArray = nf["kind"]
+	var ndir: PackedByteArray = nf["dir"]
+	var nocc: PackedInt32Array = nf["occupant"]
+	for y in oh:
+		for x in ow:
+			var oi := y * ow + x
+			var ni := (y + EXPAND_BORDER) * nw + (x + EXPAND_BORDER)
+			nkind[ni] = okind[oi]
+			ndir[ni] = odir[oi]
+			nocc[ni] = oocc[oi]
+	var nmeta: Dictionary = nf["meta"]
+	var ometa: Dictionary = old["meta"]
+	for key in ometa.keys():
+		var oi2 := int(key)
+		@warning_ignore("integer_division")
+		var ox := oi2 % ow
+		@warning_ignore("integer_division")
+		var oy := oi2 / ow
+		nmeta[(oy + EXPAND_BORDER) * nw + (ox + EXPAND_BORDER)] = ometa[key]
+	nf["kind"] = nkind
+	nf["dir"] = ndir
+	nf["occupant"] = nocc
+	nf["meta"] = nmeta
+	nf["expansions"] = int(old.get("expansions", 0)) + 1
+	floors[floor] = nf
+	_mark_dirty(floor)
+	_emit(Protocol.EVT_FLOOR_EXPANDED, {"floor": floor, "w": nw, "h": nh})
+	return ""
+
+# ---------------------------------------------------------------------------
+# 内部工具
+# ---------------------------------------------------------------------------
+
+func _ensure_init() -> void:
+	if floors.is_empty():
+		var bal := _balance()
+		var w := int(bal.get("starting_floor_w", DEFAULT_FLOOR_W))
+		var h := int(bal.get("starting_floor_h", DEFAULT_FLOOR_H))
+		if w <= 0:
+			w = DEFAULT_FLOOR_W
+		if h <= 0:
+			h = DEFAULT_FLOOR_H
+		floors.append(_make_floor(w, h))
+
+func _make_floor(w: int, h: int) -> Dictionary:
+	var n := w * h
+	var k := PackedByteArray()
+	k.resize(n)
+	var d := PackedByteArray()
+	d.resize(n)
+	var o := PackedInt32Array()
+	o.resize(n)
+	return {
+		"w": w,
+		"h": h,
+		"kind": k,
+		"dir": d,
+		"occupant": o,
+		"meta": {},
+		"expansions": 0,
+	}
+
+func _valid_floor(floor: int) -> bool:
+	return floor >= 0 and floor < floors.size()
+
+func _index(floor: int, cell: Vector2i) -> int:
+	var f: Dictionary = floors[floor]
+	return cell.y * int(f["w"]) + cell.x
+
+func _stored_meta(floor: int, anchor: Vector2i) -> Dictionary:
+	if not in_bounds(floor, anchor):
+		return {}
+	var f: Dictionary = floors[floor]
+	var meta_dict: Dictionary = f["meta"]
+	var idx := anchor.y * int(f["w"]) + anchor.x
+	var m = meta_dict.get(idx, null)
+	if m is Dictionary:
+		return m
+	return {}
+
+func _mark_dirty(floor: int) -> void:
+	_dirty_floors[floor] = true
+
+func _balance() -> Dictionary:
+	var data = _data()
+	if data == null:
+		return {}
+	var b = data.get_balance()
+	return b if b is Dictionary else {}
+
+func _data():
+	if _world == null:
+		return null
+	var d = _world.data
+	return d
+
+func _tile_cost(kind: int, meta: Dictionary) -> int:
+	var data = _data()
+	if data == null:
+		return 0
+	match kind:
+		Protocol.TILE_MACHINE:
+			var mid := _machine_id_from_meta(meta)
+			if mid == "" or mid == "shelf":
+				return 0
+			var m: Dictionary = data.get_machine(mid)
+			return int(m.get("cost", 0))
+		Protocol.TILE_SHELF:
+			return int(data.get_machine("shelf").get("cost", 0))
+		Protocol.TILE_SOURCE:
+			return int(data.get_machine("source").get("cost", 0))
+		Protocol.TILE_SPLITTER:
+			return int(data.get_machine("splitter").get("cost", 0))
+		Protocol.TILE_MERGER:
+			return int(data.get_machine("merger").get("cost", 0))
+		Protocol.TILE_RECYCLE_SCRAP:
+			return int(data.get_machine("scrap_recycler").get("cost", 0))
+		Protocol.TILE_RECYCLE_CASH:
+			return int(data.get_machine("cash_recycler").get("cost", 0))
+		Protocol.TILE_WALKWAY, Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT, \
+				Protocol.TILE_ESCALATOR, Protocol.TILE_CHECKOUT, Protocol.TILE_AUTO_CHECKOUT:
+			var rt_name := String(Protocol.TILE_KIND_NAMES.get(kind, ""))
+			if rt_name == "":
+				return 0
+			return int(data.get_route_tile(rt_name).get("cost", 0))
+	return 0
+
+func _spend(cost: int) -> bool:
+	if cost <= 0:
+		return true
+	if _world == null:
+		return true
+	var econ = _world.get_system("S9_economy")
+	if econ == null:
+		return true
+	if not econ.has_method("spend"):
+		return true
+	var result = econ.spend(cost)
+	if result == null:
+		return true
+	return bool(result)
+
+func _machine_id_from_meta(meta: Dictionary) -> String:
+	if meta == null or meta.is_empty():
+		return ""
+	for key in ["machine", "machine_id", "machine_type", "id", "type"]:
+		if meta.has(key) and meta[key] != null:
+			var s := String(meta[key])
+			if s != "":
+				return s
+	return ""
+
+func _is_valid_tile_kind(kind: int) -> bool:
+	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_AUTO_CHECKOUT
+
+func _needs_2d_dir(kind: int) -> bool:
+	match kind:
+		Protocol.TILE_BELT, Protocol.TILE_MACHINE, Protocol.TILE_SHELF, Protocol.TILE_SOURCE, \
+				Protocol.TILE_SPLITTER, Protocol.TILE_MERGER, Protocol.TILE_RECYCLE_SCRAP, \
+				Protocol.TILE_RECYCLE_CASH:
+			return true
+	return false
+
+func _kind_has_dir(kind: int) -> bool:
+	return _needs_2d_dir(kind) or kind == Protocol.TILE_VERTICAL_BELT
+
+func _is_rotatable(kind: int) -> bool:
+	return _kind_has_dir(kind)
+
+func _normalize_dir(kind: int, dir: int) -> int:
+	if _kind_has_dir(kind):
+		return dir
+	return Protocol.DIR_NONE
+
+func _to_cell(v):
+	if v is Vector2i:
+		return v
+	if v is Vector2:
+		return Vector2i(int(round(v.x)), int(round(v.y)))
+	if v is Array and (v as Array).size() >= 2:
+		return Vector2i(int(v[0]), int(v[1]))
+	if v is PackedInt32Array and (v as PackedInt32Array).size() >= 2:
+		return Vector2i(int(v[0]), int(v[1]))
+	if v is Dictionary and (v as Dictionary).has("x") and (v as Dictionary).has("y"):
+		return Vector2i(int(v["x"]), int(v["y"]))
+	return null
+
+func _to_int_list(v):
+	if v is Array:
+		var out: Array = []
+		out.resize((v as Array).size())
+		for i in (v as Array).size():
+			var e = v[i]
+			if e is int or e is float or e is bool:
+				out[i] = int(e)
+			else:
+				return null
+		return out
+	if v is PackedByteArray:
+		var out2: Array = []
+		out2.resize((v as PackedByteArray).size())
+		for i in (v as PackedByteArray).size():
+			out2[i] = int(v[i])
+		return out2
+	if v is PackedInt32Array:
+		var out3: Array = []
+		out3.resize((v as PackedInt32Array).size())
+		for i in (v as PackedInt32Array).size():
+			out3[i] = int(v[i])
+		return out3
+	if v is PackedInt64Array:
+		var out4: Array = []
+		out4.resize((v as PackedInt64Array).size())
+		for i in (v as PackedInt64Array).size():
+			out4[i] = int(v[i])
+		return out4
+	return null
+
+func _emit(type: StringName, payload: Dictionary) -> void:
+	if _world != null and _world.events != null:
+		_world.events.emit(type, payload)
+
+func _emit_rejected(type: StringName, reason: String) -> void:
+	_emit(Protocol.EVT_COMMAND_REJECTED, {"type": type, "reason": reason})

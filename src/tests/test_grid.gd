@@ -1,0 +1,702 @@
+extends "res://src/tests/test_base.gd"
+## S1 GridLayout 单元测试。
+
+const Protocol = preload("res://src/core/protocol.gd")
+const SimWorld = preload("res://src/sim/world.gd")
+
+class StubEconomy extends "res://src/sim/system_base.gd":
+	var cash: int = 100000
+	var spent: Array[int] = []
+
+	func module_id() -> String:
+		return "S9_economy"
+
+	func spend(amount: int) -> bool:
+		if amount <= 0:
+			return true
+		if amount > cash:
+			return false
+		cash -= amount
+		spent.append(amount)
+		return true
+
+	func get_cash() -> int:
+		return cash
+
+class StubNoSpendEconomy extends "res://src/sim/system_base.gd":
+	func module_id() -> String:
+		return "S9_economy"
+
+## cash < 0：注入无 spend 的 S9 桩（测试不扣款路径，且不依赖其它模块实现）；
+## cash >= 0：注入带现金的记账桩。
+func _make_world(cash: int = -1) -> SimWorld:
+	var w = SimWorld.new(1)
+	ok(w.setup("res://src/data"), "world setup failed")
+	if cash >= 0:
+		var econ := StubEconomy.new()
+		econ.cash = cash
+		w.add_system(econ)
+	else:
+		w.add_system(StubNoSpendEconomy.new())
+	return w
+
+func _grid(w: SimWorld):
+	return w.get_system("S1_grid")
+
+func _econ(w: SimWorld) -> StubEconomy:
+	return w.get_system("S9_economy")
+
+func _events_of(evs: Array[Dictionary], type: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e in evs:
+		if e["type"] == type:
+			out.append(e)
+	return out
+
+func _first_event(evs: Array[Dictionary], type: StringName) -> Dictionary:
+	for e in evs:
+		if e["type"] == type:
+			return e
+	return {}
+
+# ---------------------------------------------------------------------------
+
+func test_initial_floor_state() -> void:
+	var w := _make_world()
+	var g = _grid(w)
+	eq(g.module_id(), "S1_grid")
+	eq(g.get_floor_count(), 1)
+	eq(g.get_floor_size(0), Vector2i(12, 8))
+	eq(g.get_floor_size(-1), Vector2i.ZERO)
+	eq(g.get_floor_size(1), Vector2i.ZERO)
+	ok(g.in_bounds(0, Vector2i(0, 0)))
+	ok(g.in_bounds(0, Vector2i(11, 7)))
+	not_ok(g.in_bounds(0, Vector2i(12, 0)))
+	not_ok(g.in_bounds(0, Vector2i(0, 8)))
+	not_ok(g.in_bounds(0, Vector2i(-1, 0)))
+	not_ok(g.in_bounds(1, Vector2i(0, 0)))
+	eq(g.get_kind(0, Vector2i(0, 0)), Protocol.TILE_EMPTY)
+	eq(g.get_dir(0, Vector2i(0, 0)), Protocol.DIR_NONE)
+	eq(g.get_occupant(0, Vector2i(0, 0)), 0)
+	eq(g.get_meta(0, Vector2i(0, 0)), {})
+	# 初始层数据字段齐全
+	var f: Dictionary = g.floors[0]
+	ok(f.has("w") and f.has("h") and f.has("kind") and f.has("dir") and f.has("occupant") and f.has("meta"))
+	eq(int(f["w"]), 12)
+	eq(int(f["h"]), 8)
+	eq(f["kind"].size(), 96)
+	eq(f["occupant"].size(), 96)
+
+func test_place_remove_and_events() -> void:
+	var w := _make_world()
+	var g = _grid(w)
+	w.drain_events()
+	var c := Vector2i(3, 4)
+	ok(g.place(0, c, Protocol.TILE_BELT, Protocol.DIR_EAST), "place belt")
+	eq(g.get_kind(0, c), Protocol.TILE_BELT)
+	eq(g.get_dir(0, c), Protocol.DIR_EAST)
+	var occ: int = g.get_occupant(0, c)
+	ok(occ > 0, "occupant must be non-zero")
+	var evs: Array[Dictionary] = w.drain_events()
+	var placed := _events_of(evs, Protocol.EVT_TILE_PLACED)
+	eq(placed.size(), 1)
+	eq(placed[0]["payload"]["floor"], 0)
+	eq(placed[0]["payload"]["cell"], c)
+	eq(placed[0]["payload"]["kind"], Protocol.TILE_BELT)
+	eq(placed[0]["payload"]["dir"], Protocol.DIR_EAST)
+	eq(placed[0]["payload"]["meta"], {})
+
+	# 占用拒绝
+	var chk: Dictionary = g.can_place(0, c, Protocol.TILE_BELT, Protocol.DIR_NORTH)
+	eq(chk["ok"], false)
+	eq(chk["reason"], "occupied")
+	not_ok(g.place(0, c, Protocol.TILE_WALKWAY, Protocol.DIR_NONE))
+	eq(w.drain_events().size(), 0, "direct failed place emits no rejection")
+
+	# 拆除
+	ok(g.remove(0, c))
+	eq(g.get_kind(0, c), Protocol.TILE_EMPTY)
+	eq(g.get_dir(0, c), Protocol.DIR_NONE)
+	eq(g.get_occupant(0, c), 0)
+	evs = w.drain_events()
+	var removed := _events_of(evs, Protocol.EVT_TILE_REMOVED)
+	eq(removed.size(), 1)
+	eq(removed[0]["payload"]["floor"], 0)
+	eq(removed[0]["payload"]["cell"], c)
+	eq(removed[0]["payload"]["kind"], Protocol.TILE_BELT)
+	not_ok(g.remove(0, c), "cannot remove empty")
+	not_ok(g.rotate(0, c), "cannot rotate empty")
+
+	# 旋转循环（1×1 传送带）
+	ok(g.place(0, c, Protocol.TILE_BELT, Protocol.DIR_NORTH))
+	w.drain_events()
+	ok(g.rotate(0, c))
+	eq(g.get_dir(0, c), Protocol.DIR_EAST)
+	ok(g.rotate(0, c))
+	eq(g.get_dir(0, c), Protocol.DIR_SOUTH)
+	ok(g.rotate(0, c))
+	eq(g.get_dir(0, c), Protocol.DIR_WEST)
+	ok(g.rotate(0, c))
+	eq(g.get_dir(0, c), Protocol.DIR_NORTH)
+	evs = w.drain_events()
+	eq(_events_of(evs, Protocol.EVT_TILE_PLACED).size(), 4, "rotate notifies via TilePlaced")
+	# 新放置的对象获得新 occupant
+	var occ_a: int = g.get_occupant(0, Vector2i(1, 1))
+	ok(g.place(0, Vector2i(1, 1), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	ne(g.get_occupant(0, Vector2i(1, 1)), occ_a)
+	eq(occ_a, 0)
+
+func test_out_of_bounds_and_invalid_kinds() -> void:
+	var w := _make_world()
+	var g = _grid(w)
+	eq(g.can_place(-1, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "invalid_floor")
+	eq(g.can_place(1, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "invalid_floor")
+	eq(g.can_place(0, Vector2i(12, 0), Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "out_of_bounds")
+	eq(g.can_place(0, Vector2i(0, 8), Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "out_of_bounds")
+	eq(g.can_place(0, Vector2i(-1, 0), Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "out_of_bounds")
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_EMPTY, Protocol.DIR_NORTH)["reason"], "invalid_kind")
+	eq(g.can_place(0, Vector2i(0, 0), 999, Protocol.DIR_NORTH)["reason"], "invalid_kind")
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_NONE)["reason"], "invalid_direction")
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_BELT, 4)["reason"], "invalid_direction")
+	not_ok(g.place(0, Vector2i(12, 0), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	not_ok(g.place(0, Vector2i(0, 0), Protocol.TILE_EMPTY, Protocol.DIR_NORTH))
+	# 机器必须给出有效机器 id
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_MACHINE, Protocol.DIR_NORTH, {})["reason"], "unknown_machine")
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_MACHINE, Protocol.DIR_NORTH, {"machine": "nope"})["reason"], "unknown_machine")
+	eq(g.can_place(0, Vector2i(0, 0), Protocol.TILE_MACHINE, Protocol.DIR_NORTH, {"machine": "shelf"})["reason"], "unknown_machine")
+	ok(g.can_place(0, Vector2i(0, 0), Protocol.TILE_MACHINE, Protocol.DIR_NORTH, {"machine": "mill"})["ok"])
+
+func test_shelf_one_by_two() -> void:
+	var w := _make_world(10000)
+	var g = _grid(w)
+	w.drain_events()
+	var a := Vector2i(2, 2)
+	var meta := {"tag": "shelf_a", "capacity": 16}
+	ok(g.place(0, a, Protocol.TILE_SHELF, Protocol.DIR_EAST, meta), "place shelf")
+	var second := Vector2i(3, 2)
+	eq(g.get_kind(0, a), Protocol.TILE_SHELF)
+	eq(g.get_kind(0, second), Protocol.TILE_SHELF)
+	eq(g.get_dir(0, a), Protocol.DIR_EAST)
+	eq(g.get_dir(0, second), Protocol.DIR_EAST)
+	var occ: int = g.get_occupant(0, a)
+	ok(occ > 0)
+	eq(g.get_occupant(0, second), occ, "shelf cells share occupant")
+	eq(g.get_meta(0, a), meta)
+	eq(g.get_meta(0, second), meta, "meta accessible from second cell")
+	eq(g.get_anchor(0, a), a)
+	eq(g.get_anchor(0, second), a)
+	eq(g.get_cells(0, second).size(), 2)
+	eq(g.get_cells(0, second)[0], a)
+	eq(g.get_cells(0, second)[1], second)
+	eq(g.get_kind(0, Vector2i(2, 3)), Protocol.TILE_EMPTY)
+	# 放置事件只有一条，cell 为锚点
+	var evs: Array[Dictionary] = w.drain_events()
+	var placed := _events_of(evs, Protocol.EVT_TILE_PLACED)
+	eq(placed.size(), 1)
+	eq(placed[0]["payload"]["cell"], a)
+	eq(placed[0]["payload"]["meta"], meta)
+	# 占用校验：两格都不能再放
+	eq(g.can_place(0, second, Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "occupied")
+	eq(g.can_place(0, second, Protocol.TILE_SHELF, Protocol.DIR_EAST)["reason"], "occupied")
+	# 货架第二格越界
+	eq(g.can_place(0, Vector2i(11, 0), Protocol.TILE_SHELF, Protocol.DIR_EAST)["reason"], "out_of_bounds")
+	eq(g.can_place(0, Vector2i(2, 7), Protocol.TILE_SHELF, Protocol.DIR_SOUTH)["reason"], "out_of_bounds")
+	not_ok(g.place(0, Vector2i(11, 0), Protocol.TILE_SHELF, Protocol.DIR_EAST))
+
+	# 旋转：EAST -> SOUTH，旧第二格清空，meta 保留
+	w.drain_events()
+	ok(g.rotate(0, a), "rotate shelf")
+	eq(g.get_dir(0, a), Protocol.DIR_SOUTH)
+	eq(g.get_dir(0, Vector2i(2, 3)), Protocol.DIR_SOUTH)
+	eq(g.get_kind(0, Vector2i(2, 3)), Protocol.TILE_SHELF)
+	eq(g.get_kind(0, second), Protocol.TILE_EMPTY)
+	eq(g.get_occupant(0, second), 0)
+	eq(g.get_occupant(0, Vector2i(2, 3)), occ)
+	eq(g.get_meta(0, Vector2i(2, 3)), meta)
+	eq(g.get_meta(0, a), meta)
+	evs = w.drain_events()
+	placed = _events_of(evs, Protocol.EVT_TILE_PLACED)
+	eq(placed.size(), 1)
+	eq(placed[0]["payload"]["cell"], a)
+	eq(placed[0]["payload"]["dir"], Protocol.DIR_SOUTH)
+	eq(placed[0]["payload"]["meta"], meta)
+
+	# 通过第二格旋转：SOUTH -> WEST，锚点不变（第二格变为 (1,2)）
+	ok(g.rotate(0, Vector2i(2, 3)))
+	eq(g.get_dir(0, a), Protocol.DIR_WEST)
+	eq(g.get_kind(0, Vector2i(1, 2)), Protocol.TILE_SHELF)
+	eq(g.get_kind(0, Vector2i(2, 3)), Protocol.TILE_EMPTY)
+	eq(g.get_anchor(0, Vector2i(1, 2)), a)
+
+	# 旋转目标被占用时拒绝，状态不变
+	ok(g.place(0, Vector2i(2, 1), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	not_ok(g.rotate(0, a), "blocked rotation must fail")
+	eq(g.get_dir(0, a), Protocol.DIR_WEST)
+	eq(g.get_kind(0, Vector2i(1, 2)), Protocol.TILE_SHELF)
+	ok(g.remove(0, Vector2i(2, 1)))
+
+	# 从第二格拆除：两格都释放，各发一条 TileRemoved
+	w.drain_events()
+	ok(g.remove(0, Vector2i(1, 2)))
+	eq(g.get_kind(0, a), Protocol.TILE_EMPTY)
+	eq(g.get_kind(0, Vector2i(1, 2)), Protocol.TILE_EMPTY)
+	eq(g.get_occupant(0, a), 0)
+	eq(g.get_meta(0, a), {})
+	evs = w.drain_events()
+	var removed := _events_of(evs, Protocol.EVT_TILE_REMOVED)
+	eq(removed.size(), 2)
+	var removed_cells: Array = [removed[0]["payload"]["cell"], removed[1]["payload"]["cell"]]
+	ok(removed_cells.has(a), "anchor removal event")
+	ok(removed_cells.has(Vector2i(1, 2)), "second cell removal event")
+
+func test_vertical_belt_requires_adjacent_floor() -> void:
+	var w := _make_world()
+	var g = _grid(w)
+	var c := Vector2i(5, 5)
+	# 单层时上下都不存在
+	var chk: Dictionary = g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP)
+	eq(chk["ok"], false)
+	eq(chk["reason"], "no_adjacent_floor")
+	eq(g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)["reason"], "no_adjacent_floor")
+	not_ok(g.place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
+	# 非法方向（垂直带只接受 0/1）
+	eq(g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, 2)["reason"], "invalid_direction")
+	eq(g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.DIR_NONE)["reason"], "invalid_direction")
+
+	# 加层后：0F 可向上（到 1F），不可向下；1F 可向下，不可向上
+	ok(g.add_floor())
+	eq(g.get_floor_count(), 2)
+	eq(g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)["reason"], "no_adjacent_floor")
+	ok(g.can_place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP)["ok"])
+	ok(g.place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
+	eq(g.get_kind(0, c), Protocol.TILE_VERTICAL_BELT)
+	eq(g.get_dir(0, c), Protocol.VERT_UP)
+	ok(g.can_place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)["ok"])
+	eq(g.can_place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP)["reason"], "no_adjacent_floor")
+	ok(g.place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
+	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
+	# 旋转：0F 切到 DOWN 缺下层 -> 失败且方向不变；1F 切到 UP 缺上层 -> 失败
+	not_ok(g.rotate(0, c), "no lower floor")
+	eq(g.get_dir(0, c), Protocol.VERT_UP)
+	not_ok(g.rotate(1, c), "no upper floor")
+	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
+	# 加到 3 层后 1F 可切到 UP
+	ok(g.add_floor())
+	eq(g.get_floor_count(), 3)
+	ok(g.rotate(1, c))
+	eq(g.get_dir(1, c), Protocol.VERT_UP)
+	ok(g.rotate(1, c))
+	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
+
+func test_direction_and_tile_rules() -> void:
+	var w := _make_world(10000)
+	var g = _grid(w)
+	# 动线格无方向，不可旋转
+	var wc := Vector2i(0, 0)
+	ok(g.place(0, wc, Protocol.TILE_WALKWAY, Protocol.DIR_NONE))
+	eq(g.get_kind(0, wc), Protocol.TILE_WALKWAY)
+	eq(g.get_dir(0, wc), Protocol.DIR_NONE)
+	not_ok(g.rotate(0, wc), "walkway not rotatable")
+	# 同格不能混放物流格（占用）
+	eq(g.can_place(0, wc, Protocol.TILE_BELT, Protocol.DIR_EAST)["reason"], "occupied")
+	# 入口/出口/扶梯/收银台 可放
+	ok(g.place(0, Vector2i(1, 0), Protocol.TILE_ENTRANCE, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(2, 0), Protocol.TILE_EXIT, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(3, 0), Protocol.TILE_ESCALATOR, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(4, 0), Protocol.TILE_CHECKOUT, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(5, 0), Protocol.TILE_AUTO_CHECKOUT, Protocol.DIR_NONE))
+	for x in range(1, 6):
+		eq(g.get_dir(0, Vector2i(x, 0)), Protocol.DIR_NONE)
+		not_ok(g.rotate(0, Vector2i(x, 0)))
+
+	# 机器与 meta
+	var mc := Vector2i(2, 2)
+	var mmeta := {"machine": "mill", "note": "m1"}
+	ok(g.place(0, mc, Protocol.TILE_MACHINE, Protocol.DIR_SOUTH, mmeta))
+	eq(g.get_kind(0, mc), Protocol.TILE_MACHINE)
+	eq(g.get_dir(0, mc), Protocol.DIR_SOUTH)
+	eq(g.get_meta(0, mc), mmeta)
+	# get_meta 返回副本，外部修改不影响内部
+	var mm: Dictionary = g.get_meta(0, mc)
+	mm["note"] = "hacked"
+	eq(g.get_meta(0, mc)["note"], "m1")
+	# 货源（无 meta 也可放）
+	ok(g.place(0, Vector2i(3, 2), Protocol.TILE_SOURCE, Protocol.DIR_WEST, {"goods": "wheat"}))
+	eq(g.get_dir(0, Vector2i(3, 2)), Protocol.DIR_WEST)
+	eq(g.get_meta(0, Vector2i(3, 2)), {"goods": "wheat"})
+	# 分流/合流
+	ok(g.place(0, Vector2i(4, 2), Protocol.TILE_SPLITTER, Protocol.DIR_EAST))
+	ok(g.place(0, Vector2i(5, 2), Protocol.TILE_MERGER, Protocol.DIR_EAST))
+	ok(g.rotate(0, Vector2i(4, 2)))
+	eq(g.get_dir(0, Vector2i(4, 2)), Protocol.DIR_SOUTH)
+	# 回收设施
+	ok(g.place(0, Vector2i(6, 2), Protocol.TILE_RECYCLE_SCRAP, Protocol.DIR_NORTH))
+	ok(g.place(0, Vector2i(7, 2), Protocol.TILE_RECYCLE_CASH, Protocol.DIR_NORTH))
+
+func test_add_floor_cost_and_state() -> void:
+	var w := _make_world(10000)
+	var g = _grid(w)
+	var econ := _econ(w)
+	w.drain_events()
+	eq(g.get_add_floor_cost(), 500)
+	ok(g.add_floor(), "add 2F")
+	eq(g.get_floor_count(), 2)
+	eq(econ.cash, 9500)
+	eq(econ.spent, [500])
+	eq(g.get_floor_size(1), Vector2i(12, 8))
+	ok(g.in_bounds(1, Vector2i(11, 7)))
+	ok(g.in_bounds(1, Vector2i(0, 0)))
+	eq(g.get_kind(1, Vector2i(0, 0)), Protocol.TILE_EMPTY)
+	# 新层与 1F 独立
+	ok(g.place(1, Vector2i(1, 1), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	eq(g.get_kind(1, Vector2i(1, 1)), Protocol.TILE_BELT)
+	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_EMPTY)
+	var evs: Array[Dictionary] = w.drain_events()
+	var added := _events_of(evs, Protocol.EVT_FLOOR_ADDED)
+	eq(added.size(), 1)
+	eq(added[0]["payload"]["floor"], 1)
+
+	eq(g.get_add_floor_cost(), 1500)
+	ok(g.add_floor())
+	eq(econ.cash, 8000)
+	eq(g.get_add_floor_cost(), 4000)
+	ok(g.add_floor())
+	eq(econ.cash, 4000)
+	eq(g.get_floor_count(), 4)
+	eq(econ.spent, [500, 1500, 4000])
+
+func test_add_floor_no_cash_and_no_economy() -> void:
+	# 钱不够：拒绝且不改变状态
+	var w := _make_world(499)
+	var g = _grid(w)
+	var econ := _econ(w)
+	w.drain_events()
+	not_ok(g.add_floor(), "insufficient cash")
+	eq(g.get_floor_count(), 1)
+	eq(econ.cash, 499)
+	eq(econ.spent.size(), 0)
+	var evs: Array[Dictionary] = w.drain_events()
+	var rejected := _events_of(evs, Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_ADD_FLOOR)
+	eq(rejected[0]["payload"]["reason"], "no_cash")
+
+	# S9 不存在/未实现（无 spend 方法）：视为不扣款成功
+	var w2 := _make_world()
+	w2.add_system(StubNoSpendEconomy.new())
+	var g2 = _grid(w2)
+	ok(g2.add_floor(), "no economy should still allow add_floor")
+	eq(g2.get_floor_count(), 2)
+
+func test_expand_floor_cost_and_state() -> void:
+	var w := _make_world(10000)
+	var g = _grid(w)
+	var econ := _econ(w)
+	var mc := Vector2i(0, 0)
+	ok(g.place(0, mc, Protocol.TILE_MACHINE, Protocol.DIR_NORTH, {"machine": "mill"}))
+	var mill_occ: int = g.get_occupant(0, mc)
+	var sa := Vector2i(4, 4)
+	ok(g.place(0, sa, Protocol.TILE_SHELF, Protocol.DIR_EAST, {"tag": "s"}))
+	var bc := Vector2i(11, 7)
+	ok(g.place(0, bc, Protocol.TILE_BELT, Protocol.DIR_WEST))
+	# mill 60 + shelf 40 + belt 0 = 100
+	eq(econ.cash, 9900)
+	w.drain_events()
+
+	eq(g.get_expand_cost(0), 300)
+	ok(g.expand_floor(0), "first expand")
+	eq(g.get_floor_size(0), Vector2i(16, 12))
+	eq(econ.cash, 9600)
+	eq(econ.spent[econ.spent.size() - 1], 300)
+	# 旧格整体平移 (+2,+2)，旧坐标清空
+	eq(g.get_kind(0, Vector2i(0, 0)), Protocol.TILE_EMPTY)
+	var m2 := Vector2i(2, 2)
+	eq(g.get_kind(0, m2), Protocol.TILE_MACHINE)
+	eq(g.get_dir(0, m2), Protocol.DIR_NORTH)
+	eq(g.get_occupant(0, m2), mill_occ)
+	eq(g.get_meta(0, m2), {"machine": "mill"})
+	eq(g.get_kind(0, Vector2i(6, 6)), Protocol.TILE_SHELF)
+	eq(g.get_kind(0, Vector2i(7, 6)), Protocol.TILE_SHELF)
+	eq(g.get_meta(0, Vector2i(7, 6)), {"tag": "s"})
+	eq(g.get_kind(0, Vector2i(13, 9)), Protocol.TILE_BELT)
+	eq(g.get_dir(0, Vector2i(13, 9)), Protocol.DIR_WEST)
+	# 新边界可用
+	ok(g.in_bounds(0, Vector2i(15, 11)))
+	ok(g.place(0, Vector2i(15, 11), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	eq(g.get_kind(0, Vector2i(15, 11)), Protocol.TILE_BELT)
+	var evs: Array[Dictionary] = w.drain_events()
+	var expanded := _events_of(evs, Protocol.EVT_FLOOR_EXPANDED)
+	eq(expanded.size(), 1)
+	eq(expanded[0]["payload"]["floor"], 0)
+	eq(expanded[0]["payload"]["w"], 16)
+	eq(expanded[0]["payload"]["h"], 12)
+
+	# 第二档：300 * 1.5 = 450
+	eq(g.get_expand_cost(0), 450)
+	var cash_before: int = econ.cash
+	ok(g.expand_floor(0), "second expand")
+	eq(g.get_floor_size(0), Vector2i(20, 16))
+	eq(econ.cash, cash_before - 450)
+	eq(g.get_kind(0, Vector2i(4, 4)), Protocol.TILE_MACHINE)
+	eq(g.get_meta(0, Vector2i(9, 8)), {"tag": "s"})
+	eq(g.get_kind(0, Vector2i(15, 11)), Protocol.TILE_BELT)
+	eq(g.get_kind(0, Vector2i(17, 13)), Protocol.TILE_BELT)
+
+	# 无效楼层
+	var cash2: int = econ.cash
+	not_ok(g.expand_floor(3))
+	not_ok(g.expand_floor(-1))
+	eq(econ.cash, cash2)
+	# 扩面积不影响其它层
+	ok(g.add_floor())
+	eq(g.get_floor_size(1), Vector2i(20, 16), "new floor matches base floor 0 size")
+
+func test_expand_floor_no_cash() -> void:
+	var w := _make_world(299)
+	var g = _grid(w)
+	var econ := _econ(w)
+	w.drain_events()
+	not_ok(g.expand_floor(0))
+	eq(g.get_floor_size(0), Vector2i(12, 8))
+	eq(econ.cash, 299)
+	eq(econ.spent.size(), 0)
+	var rejected := _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_EXPAND_FLOOR)
+	eq(rejected[0]["payload"]["reason"], "no_cash")
+	# 无效楼层通过命令拒绝（原因 invalid_floor）
+	w.queue_command(Protocol.CMD_EXPAND_FLOOR, {"floor": 2})
+	w.step()
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["reason"], "invalid_floor")
+	# 直接调用无效楼层返回 false 且状态不变
+	not_ok(g.expand_floor(2))
+	eq(g.get_floor_size(0), Vector2i(12, 8))
+
+func test_tile_costs_and_no_refund() -> void:
+	var w := _make_world(1000)
+	var g = _grid(w)
+	var econ := _econ(w)
+	w.drain_events()
+	# 平面带免费
+	ok(g.place(0, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	eq(econ.cash, 1000)
+	eq(econ.spent.size(), 0)
+	# 动线格价格来自 route_tiles.json
+	ok(g.place(0, Vector2i(1, 0), Protocol.TILE_WALKWAY, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(2, 0), Protocol.TILE_ENTRANCE, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(3, 0), Protocol.TILE_EXIT, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(4, 0), Protocol.TILE_ESCALATOR, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(5, 0), Protocol.TILE_CHECKOUT, Protocol.DIR_NONE))
+	ok(g.place(0, Vector2i(6, 0), Protocol.TILE_AUTO_CHECKOUT, Protocol.DIR_NONE))
+	# 2 + 30 + 30 + 80 + 60 + 120 = 322
+	eq(econ.cash, 1000 - 322)
+	# 设备价格来自 machines.json
+	ok(g.place(0, Vector2i(0, 1), Protocol.TILE_SOURCE, Protocol.DIR_EAST))  # 20
+	ok(g.place(0, Vector2i(1, 1), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "mill"}))  # 60
+	ok(g.place(0, Vector2i(2, 1), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "bread_oven"}))  # 120
+	ok(g.place(0, Vector2i(3, 1), Protocol.TILE_SHELF, Protocol.DIR_EAST))  # 40
+	ok(g.place(0, Vector2i(5, 1), Protocol.TILE_SPLITTER, Protocol.DIR_EAST))  # 15
+	ok(g.place(0, Vector2i(6, 1), Protocol.TILE_MERGER, Protocol.DIR_EAST))  # 15
+	ok(g.place(0, Vector2i(7, 1), Protocol.TILE_RECYCLE_SCRAP, Protocol.DIR_EAST))  # 80
+	ok(g.place(0, Vector2i(8, 1), Protocol.TILE_RECYCLE_CASH, Protocol.DIR_EAST))  # 60
+	# 20+60+120+40+15+15+80+60 = 410
+	eq(econ.cash, 1000 - 322 - 410)
+
+	# 校验失败/钱不够时不扣款
+	var cash_before: int = econ.cash
+	not_ok(g.place(0, Vector2i(0, 0), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "cake_oven"}))
+	eq(econ.cash, cash_before, "occupied failure must not spend")
+	# 拆除不返还
+	ok(g.remove(0, Vector2i(2, 1)))
+	eq(econ.cash, cash_before, "remove must not refund")
+	# can_place 不扣款
+	var chk: Dictionary = g.can_place(0, Vector2i(10, 5), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "cake_oven"})
+	ok(chk["ok"])
+	eq(econ.cash, cash_before)
+
+	# 钱不够：拒绝放置并发出 CommandRejected{reason: "no_cash"}
+	econ.cash = 10
+	w.drain_events()
+	not_ok(g.place(0, Vector2i(10, 5), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "cake_oven"}))
+	eq(g.get_kind(0, Vector2i(10, 5)), Protocol.TILE_EMPTY)
+	eq(econ.cash, 10)
+	var rejected := _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["reason"], "no_cash")
+
+func test_commands_emit_events_and_rejections() -> void:
+	var w := _make_world(1000)
+	var g = _grid(w)
+	var econ := _econ(w)
+	w.drain_events()
+
+	# 放置成功（cell 可用 Vector2i / 数组 / 字典）
+	w.queue_command(Protocol.CMD_PLACE_TILE, {"floor": 0, "cell": Vector2i(1, 1), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_SOUTH, "meta": {}})
+	# 同格再放 -> 拒绝 occupied
+	w.queue_command(Protocol.CMD_PLACE_TILE, {"floor": 0, "cell": [1, 1], "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_SOUTH})
+	# 数组坐标放置 walkway（扣 2）
+	w.queue_command(Protocol.CMD_PLACE_TILE, {"floor": 0, "cell": {"x": 9, "y": 6}, "kind": Protocol.TILE_WALKWAY, "meta": {}})
+	w.step()
+	var evs: Array[Dictionary] = w.drain_events()
+	var placed := _events_of(evs, Protocol.EVT_TILE_PLACED)
+	eq(placed.size(), 2)
+	eq(placed[0]["payload"]["cell"], Vector2i(1, 1))
+	eq(placed[0]["payload"]["dir"], Protocol.DIR_SOUTH)
+	eq(placed[1]["payload"]["cell"], Vector2i(9, 6))
+	eq(placed[1]["payload"]["kind"], Protocol.TILE_WALKWAY)
+	eq(placed[1]["payload"]["dir"], Protocol.DIR_NONE)
+	var rejected := _events_of(evs, Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_PLACE_TILE)
+	eq(rejected[0]["payload"]["reason"], "occupied")
+	eq(econ.cash, 998)
+
+	# 旋转命令
+	w.queue_command(Protocol.CMD_ROTATE_TILE, {"floor": 0, "cell": Vector2i(1, 1)})
+	w.step()
+	eq(g.get_dir(0, Vector2i(1, 1)), Protocol.DIR_WEST)
+	evs = w.drain_events()
+	placed = _events_of(evs, Protocol.EVT_TILE_PLACED)
+	eq(placed.size(), 1)
+	eq(placed[0]["payload"]["dir"], Protocol.DIR_WEST)
+	# 旋转空格 -> 拒绝 empty
+	w.queue_command(Protocol.CMD_ROTATE_TILE, {"floor": 0, "cell": Vector2i(0, 0)})
+	w.step()
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_ROTATE_TILE)
+	eq(rejected[0]["payload"]["reason"], "empty")
+	# 旋转动线格 -> 拒绝 not_rotatable
+	w.queue_command(Protocol.CMD_ROTATE_TILE, {"floor": 0, "cell": Vector2i(9, 6)})
+	w.step()
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["reason"], "not_rotatable")
+
+	# 拆除命令
+	w.queue_command(Protocol.CMD_REMOVE_TILE, {"floor": 0, "cell": Vector2i(1, 1)})
+	w.step()
+	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_EMPTY)
+	evs = w.drain_events()
+	var removed := _events_of(evs, Protocol.EVT_TILE_REMOVED)
+	eq(removed.size(), 1)
+	eq(removed[0]["payload"]["cell"], Vector2i(1, 1))
+	not_ok(_events_of(evs, Protocol.EVT_COMMAND_REJECTED).size() > 0)
+	# 拆除空格 -> 拒绝 empty
+	w.queue_command(Protocol.CMD_REMOVE_TILE, {"floor": 0, "cell": Vector2i(1, 1)})
+	w.step()
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_REMOVE_TILE)
+	eq(rejected[0]["payload"]["reason"], "empty")
+
+	# 加层命令（500）
+	w.queue_command(Protocol.CMD_ADD_FLOOR)
+	w.step()
+	eq(g.get_floor_count(), 2)
+	eq(econ.cash, 498)
+	evs = w.drain_events()
+	eq(_events_of(evs, Protocol.EVT_FLOOR_ADDED).size(), 1)
+	eq(_events_of(evs, Protocol.EVT_COMMAND_REJECTED).size(), 0)
+
+	# 扩面积命令（300）-> 钱不够（498-300=198 够；先扩一次再扩第二次应拒绝）
+	w.queue_command(Protocol.CMD_EXPAND_FLOOR, {"floor": 0})
+	w.step()
+	eq(g.get_floor_size(0), Vector2i(16, 12))
+	eq(econ.cash, 198)
+	evs = w.drain_events()
+	eq(_events_of(evs, Protocol.EVT_FLOOR_EXPANDED).size(), 1)
+	# 第二次扩面积需要 450 > 198 -> no_cash
+	w.queue_command(Protocol.CMD_EXPAND_FLOOR, {"floor": 0})
+	w.step()
+	eq(g.get_floor_size(0), Vector2i(16, 12))
+	eq(econ.cash, 198)
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_EXPAND_FLOOR)
+	eq(rejected[0]["payload"]["reason"], "no_cash")
+	# 再加层需要 1500 > 198 -> no_cash
+	w.queue_command(Protocol.CMD_ADD_FLOOR)
+	w.step()
+	eq(g.get_floor_count(), 2)
+	eq(econ.cash, 198)
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["type"], Protocol.CMD_ADD_FLOOR)
+	eq(rejected[0]["payload"]["reason"], "no_cash")
+	# 无效层扩面积 -> invalid_floor
+	w.queue_command(Protocol.CMD_EXPAND_FLOOR, {"floor": 5})
+	w.step()
+	rejected = _events_of(w.drain_events(), Protocol.EVT_COMMAND_REJECTED)
+	eq(rejected.size(), 1)
+	eq(rejected[0]["payload"]["reason"], "invalid_floor")
+
+func test_save_roundtrip() -> void:
+	var w := _make_world(100000)
+	var g = _grid(w)
+	ok(g.place(0, Vector2i(1, 1), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "mill", "note": "m1"}))
+	ok(g.place(0, Vector2i(3, 2), Protocol.TILE_SHELF, Protocol.DIR_SOUTH, {"tag": "s1"}))
+	ok(g.place(0, Vector2i(4, 4), Protocol.TILE_BELT, Protocol.DIR_WEST))
+	ok(g.add_floor())
+	ok(g.place(0, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
+	ok(g.place(1, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
+	ok(g.place(1, Vector2i(0, 0), Protocol.TILE_ENTRANCE, Protocol.DIR_NONE))
+	ok(g.remove(0, Vector2i(4, 4)))
+	ok(g.expand_floor(0))  # 1F 16x12，2F 仍 12x8
+
+	var snap: Dictionary = g.to_dict()
+	var json_text := JSON.stringify(snap)
+	var parsed = JSON.parse_string(json_text)
+	ok(parsed is Dictionary, "to_dict must be JSON serializable")
+
+	var w2 := _make_world()
+	var g2 = _grid(w2)
+	ok(g2.from_dict(parsed), "from_dict(JSON parsed) should succeed")
+	eq(JSON.stringify(g2.to_dict()), json_text, "roundtrip to_dict must match")
+	eq(g2.get_floor_count(), 2)
+	eq(g2.get_floor_size(0), Vector2i(16, 12))
+	eq(g2.get_floor_size(1), Vector2i(12, 8))
+	eq(g2.get_kind(0, Vector2i(3, 3)), Protocol.TILE_MACHINE)
+	eq(g2.get_dir(0, Vector2i(3, 3)), Protocol.DIR_EAST)
+	eq(g2.get_meta(0, Vector2i(3, 3)), {"machine": "mill", "note": "m1"})
+	eq(g2.get_occupant(0, Vector2i(3, 3)), g.get_occupant(0, Vector2i(3, 3)))
+	eq(g2.get_kind(0, Vector2i(5, 4)), Protocol.TILE_SHELF)
+	eq(g2.get_kind(0, Vector2i(5, 5)), Protocol.TILE_SHELF)
+	eq(g2.get_dir(0, Vector2i(5, 5)), Protocol.DIR_SOUTH)
+	eq(g2.get_meta(0, Vector2i(5, 5)), {"tag": "s1"})
+	eq(g2.get_anchor(0, Vector2i(5, 5)), Vector2i(5, 4))
+	eq(g2.get_kind(0, Vector2i(7, 7)), Protocol.TILE_VERTICAL_BELT)
+	eq(g2.get_dir(0, Vector2i(7, 7)), Protocol.VERT_UP)
+	eq(g2.get_kind(0, Vector2i(6, 6)), Protocol.TILE_EMPTY)
+	eq(g2.get_kind(1, Vector2i(5, 5)), Protocol.TILE_VERTICAL_BELT)
+	eq(g2.get_dir(1, Vector2i(5, 5)), Protocol.VERT_DOWN)
+	eq(g2.get_kind(1, Vector2i(0, 0)), Protocol.TILE_ENTRANCE)
+	eq(g2.get_meta(1, Vector2i(0, 0)), {})
+	eq(g2.get_expand_cost(0), 450, "expansions counter restored")
+
+	# 读档后继续操作：占用者 ID 不与已恢复对象冲突
+	ok(g2.place(0, Vector2i(6, 6), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	ne(g2.get_occupant(0, Vector2i(6, 6)), g2.get_occupant(0, Vector2i(3, 3)))
+	ok(g2.remove(0, Vector2i(5, 5)))
+	eq(g2.get_kind(0, Vector2i(5, 4)), Protocol.TILE_EMPTY)
+
+func test_from_dict_invalid_keeps_state() -> void:
+	var w := _make_world(10000)
+	var g = _grid(w)
+	ok(g.place(0, Vector2i(1, 1), Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "mill"}))
+	ok(g.place(0, Vector2i(3, 2), Protocol.TILE_SHELF, Protocol.DIR_SOUTH, {"tag": "s"}))
+	var before := JSON.stringify(g.to_dict())
+
+	not_ok(g.from_dict({}), "missing floors")
+	not_ok(g.from_dict({"floors": []}), "empty floors")
+	not_ok(g.from_dict({"floors": [{"w": 0, "h": 2, "kind": [], "dir": [], "occupant": []}]}), "zero size")
+	not_ok(g.from_dict({"floors": [{"w": 2, "h": 2, "kind": [0, 0, 0], "dir": [0, 0, 0], "occupant": [0, 0, 0]}]}), "array size mismatch")
+	not_ok(g.from_dict({"floors": [{"w": 2, "h": 2, "kind": [0, 0, 0, 0], "dir": [0, 0, 0, 0], "occupant": [0, 0, 0, 0], "meta": {"bad": "x"}}]}), "bad meta value")
+	not_ok(g.from_dict({"floors": [{"w": 2, "h": 2, "kind": [0, 0, 0, 0], "dir": [0, 0, 0, 0], "occupant": [0, 0, 0, 0], "meta": {"99": {}}}]}), "meta key out of range")
+	not_ok(g.from_dict({"floors": [{"w": 2, "h": 2, "kind": [0, 0, 0, 0], "dir": [0, 0, 0, 0], "occupant": [0, 0, 0, 0]}, {"w": 2, "h": 2, "kind": [0, 0], "dir": [0, 0, 0, 0], "occupant": [0, 0, 0, 0]}]}), "second floor invalid")
+	eq(JSON.stringify(g.to_dict()), before, "invalid from_dict must not mutate state")
+	eq(g.get_floor_count(), 1)
+	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_MACHINE)
+	eq(g.get_meta(0, Vector2i(3, 2)), {"tag": "s"})
