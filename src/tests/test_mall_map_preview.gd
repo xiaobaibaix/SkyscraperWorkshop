@@ -1,13 +1,14 @@
 extends "res://src/tests/test_base.gd"
 ## 商场平面预览（设计稿）测试：
-##   - src/data/mall_map.json：以 8×8 房间单元为粒度的楼体布局、已购买房间与门朝向数据合法
-##   - src/prefabs/room_unit.tscn：8×8 单房间平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)）+ 四周墙壁/门框（owned 控制显示）
-##   - src/scenes/mall_map_preview.tscn：正俯视相机、房间单元数量/位置/owned/门朝向
+##   - src/data/mall_map.json：以 8×8 地板单元为粒度的楼体布局、已购买房间区域 rooms（相邻地板单元矩形 + 门洞）合法
+##   - src/prefabs/room_unit.tscn：8×8 平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)），不含墙体
+##   - src/prefabs/mall_wall_1/2/4：分单元墙体，与承重柱等高
+##   - src/scenes/mall_map_preview.tscn：地板单元、房间墙体（沿区域最外圈柱心连线）、门框、外围墙
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit"]
-const DOOR_ROTATION_DEG := {"south": 0.0, "east": 90.0, "north": 180.0, "west": 270.0}
+const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
 	if not FileAccess.file_exists(DATA_PATH):
@@ -28,39 +29,58 @@ func test_mall_map_data_is_valid() -> void:
 	ok(not doc.is_empty(), "mall_map.json should parse")
 	if doc.is_empty():
 		return
-	eq(int(doc.get("room_size", 0)), 8, "room unit should be 8x8 cells")
+	eq(int(doc.get("room_size", 0)), 8, "floor unit should be 8x8 cells")
 	var rows: Array = doc.get("units", [])
 	ok(rows.size() >= 3, "units layout should have several rows")
 	var units_w := 0
 	for r in rows:
 		units_w = maxi(units_w, String(r).length())
-	ok(units_w >= 6 and rows.size() >= 4, "mall layout should be a large floor, at least 6x4 room units: %dx%d" % [units_w, rows.size()])
+	ok(units_w >= 6 and rows.size() >= 4, "mall layout should be a large floor, at least 6x4 floor units: %dx%d" % [units_w, rows.size()])
 	for r in rows:
 		eq(String(r).length(), units_w, "every units row should have the same width")
 	var units := _count_units(rows)
-	ok(units >= 24, "mall should consist of at least 24 room units, got %d" % units)
+	ok(units >= 24, "mall should consist of at least 24 floor units, got %d" % units)
 
-	# owned 列表：必须指向存在的房间单元、门朝向合法、不重复
+	# rooms：已购买房间 = 相邻的若干地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
+	# 墙体沿该区域最外圈承重柱的柱心连线围合，每条边的长度 = 4 * (2 * 单元数 - 1) 格。
+	var rooms: Array = doc.get("rooms", [])
+	ok(rooms.size() >= 1, "should have initial purchased room(s)")
 	var seen := {}
-	var owned: Array = doc.get("owned", [])
-	for o in owned:
-		ok(o is Dictionary, "owned entry should be a Dictionary")
-		if not (o is Dictionary):
+	for rm in rooms:
+		ok(rm is Dictionary, "room entry should be a Dictionary")
+		if not (rm is Dictionary):
 			continue
-		var od: Dictionary = o
-		var unit: Array = od.get("unit", [])
-		eq(unit.size(), 2, "owned unit should be [ux, uy]")
-		if unit.size() != 2:
+		var rd: Dictionary = rm
+		var rect: Array = rd.get("rect", [])
+		eq(rect.size(), 4, "room rect should be [ux, uy, uw, uh]")
+		if rect.size() != 4:
 			continue
-		var ux := int(unit[0])
-		var uy := int(unit[1])
-		ok(ux >= 0 and ux < units_w and uy >= 0 and uy < rows.size(), "owned unit in bounds (%d,%d)" % [ux, uy])
-		if uy >= 0 and uy < rows.size() and ux >= 0 and ux < String(rows[uy]).length():
-			eq(String(rows[uy])[ux], "#", "owned unit should exist in units layout (%d,%d)" % [ux, uy])
-		var key := Vector2i(ux, uy)
-		not_ok(seen.has(key), "owned units should not repeat %s" % str(key))
-		seen[key] = true
-		ok(DOOR_ROTATION_DEG.has(String(od.get("door", ""))), "door side should be valid: " + String(od.get("door", "")))
+		var ux0 := int(rect[0])
+		var uy0 := int(rect[1])
+		var uw := int(rect[2])
+		var uh := int(rect[3])
+		ok(uw > 0 and uh > 0, "room unit-rect should be positive")
+		for yy in range(uy0, uy0 + uh):
+			for xx in range(ux0, ux0 + uw):
+				ok(xx >= 0 and xx < units_w and yy >= 0 and yy < rows.size(), "room unit should be in bounds (%d,%d)" % [xx, yy])
+				if yy >= 0 and yy < rows.size() and xx >= 0 and xx < String(rows[yy]).length():
+					eq(String(rows[yy])[xx], "#", "room unit should exist in units layout (%d,%d)" % [xx, yy])
+				var key := Vector2i(xx, yy)
+				not_ok(seen.has(key), "room regions should not overlap at %s" % str(key))
+				seen[key] = true
+		var span_x := 4 * (2 * uw - 1)
+		var span_z := 4 * (2 * uh - 1)
+		for door in rd.get("doors", []):
+			ok(door is Dictionary, "door should be a Dictionary")
+			if not (door is Dictionary):
+				continue
+			var dd: Dictionary = door
+			var side := String(dd.get("side", ""))
+			ok(SIDE_CODE.has(side), "door side should be valid: " + side)
+			var span_len := span_x if side in ["north", "south"] else span_z
+			var off := int(dd.get("offset", -1))
+			var wid := int(dd.get("width", 0))
+			ok(off >= 0 and wid >= 1 and off + wid <= span_len, "door should fit on the outer column line (%s offset=%d width=%d span=%d)" % [side, off, wid, span_len])
 
 func test_mall_prefabs_exist() -> void:
 	for n in PREFABS:
@@ -70,6 +90,8 @@ func test_mall_prefabs_exist() -> void:
 		ok(packed is PackedScene, p + " should load as PackedScene")
 
 func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
+	var cmap: Dictionary = load("res://src/prefabs/room_unit_prefab.gd").get_script_constant_map()
+	eq(int(cmap.get("COLUMN_SPACING", 0)), 4, "column spacing should be 4 cells (one mall_wall_4 piece)")
 	var packed = load("res://src/prefabs/room_unit.tscn")
 	ok(packed is PackedScene, "room_unit.tscn should load")
 	if not (packed is PackedScene):
@@ -88,13 +110,13 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 			ok(box.size.y <= 0.2, "Floor should be a thin flat plate, not raised tiles: " + str(box.size.y))
 			var top_y: float = floor_mi.position.y + box.size.y * 0.5
 			ok(absf(top_y) < 1e-4, "Floor top surface should be at y=0: " + str(top_y))
-		var floor_meshes := 0
+		var extra_meshes := 0
 		for c in room.get_children():
 			if c is MeshInstance3D and String(c.name) != "Floor":
-				floor_meshes += 1
-		eq(floor_meshes, 0, "room unit should not have extra raised tile meshes besides Floor")
+				extra_meshes += 1
+		eq(extra_meshes, 0, "room unit should not have extra meshes besides Floor")
 
-	# 2) 4 根承重柱：位于房间内格点 (2,2)/(6,2)/(2,6)/(6,6)，相对房间中心即 (±2, ±2)
+	# 2) 4 根承重柱：位于室内格点 (2,2)/(6,2)/(2,6)/(6,6)，相对单元中心即 (±2, ±2)
 	var cols := room.get_node_or_null("Columns")
 	ok(cols != null, "room unit should contain Columns node")
 	if cols != null:
@@ -112,76 +134,9 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 			found[key] = true
 		eq(found.size(), 4, "four distinct column positions")
 
-	# 3) 墙壁与门框：owned=false（未购买）时隐藏，只剩平地板 + 承重柱；owned=true 时显示
-	var walls := room.get_node_or_null("Walls") as Node3D
-	ok(walls != null, "room unit should contain Walls node")
-	if walls != null:
-		ok(not walls.visible, "unowned room should not show walls")
-		var by_len := {1: 0, 2: 0, 4: 0}
-		var door_count := 0
-		for c in walls.get_children():
-			if c.scene_file_path.ends_with("mall_wall_1.tscn"):
-				by_len[1] += 1
-			elif c.scene_file_path.ends_with("mall_wall_2.tscn"):
-				by_len[2] += 1
-			elif c.scene_file_path.ends_with("mall_wall_4.tscn"):
-				by_len[4] += 1
-			elif c.scene_file_path.ends_with("mall_door.tscn"):
-				door_count += 1
-		eq(by_len[4], 3, "4x4 house should use three 4-cell wall pieces (north, west, east)")
-		eq(by_len[2], 0, "centered 2-cell door leaves no 2-cell wall piece on the south side")
-		eq(by_len[1], 2, "south side should use two 1-cell wall pieces between columns and door frames")
-		eq(door_count, 2, "room should have a 2-cell wide door opening (2 door frames)")
-
-		# 墙体只能和承重柱接在一起：每段墙沿柱心连线，端点必须落在承重柱上（或接到门框），围成 4×4 房屋。
-		var col_set := {}
-		if cols != null:
-			for cc in cols.get_children():
-				var cp: Vector3 = (cc as Node3D).position
-				col_set[Vector2(round(cp.x), round(cp.z))] = true
-		eq(col_set.size(), 4, "should collect the 4 column positions")
-		if col_set.size() == 4:
-			var min_x := INF
-			var max_x := -INF
-			var min_z := INF
-			var max_z := -INF
-			for k in col_set.keys():
-				min_x = minf(min_x, k.x)
-				max_x = maxf(max_x, k.x)
-				min_z = minf(min_z, k.y)
-				max_z = maxf(max_z, k.y)
-			ok(absf((max_x - min_x) - 4.0) < 1e-4 and absf((max_z - min_z) - 4.0) < 1e-4, "columns should bound a 4x4 house: %fx%f" % [max_x - min_x, max_z - min_z])
-		var door_rects: Array = []
-		for c in walls.get_children():
-			if c.scene_file_path.ends_with("mall_door.tscn"):
-				var dp: Vector3 = (c as Node3D).position
-				door_rects.append(Rect2(dp.x - 0.5, dp.z - 0.5, 1.0, 1.0))
-		for c in walls.get_children():
-			if not String(c.scene_file_path).contains("mall_wall_"):
-				continue
-			var wn := c as Node3D
-			var length := float(int(wn.get_meta("length_cells", 0)))
-			ok(length > 0.0, "wall piece should record length_cells")
-			var dir := Vector2(1.0, 0.0)
-			if absf(absf(wn.rotation.y) - PI * 0.5) < 1e-3:
-				dir = Vector2(0.0, 1.0)
-			var center := Vector2(wn.position.x, wn.position.z)
-			for sg in [-1.0, 1.0]:
-				var end_pt: Vector2 = center + dir * (length * 0.5 * float(sg))
-				var on_column: bool = col_set.has(Vector2(round(end_pt.x), round(end_pt.y)))
-				var on_door := false
-				for dr in door_rects:
-					var rect: Rect2 = dr
-					var on_x_edge: bool = (absf(end_pt.x - rect.position.x) < 1e-3 or absf(end_pt.x - rect.end.x) < 1e-3) and end_pt.y >= rect.position.y - 1e-3 and end_pt.y <= rect.end.y + 1e-3
-					var on_z_edge: bool = (absf(end_pt.y - rect.position.y) < 1e-3 or absf(end_pt.y - rect.end.y) < 1e-3) and end_pt.x >= rect.position.x - 1e-3 and end_pt.x <= rect.end.x + 1e-3
-					if on_x_edge or on_z_edge:
-						on_door = true
-						break
-				ok(on_column or on_door, "wall end must land on a load-bearing column or door frame, got %s (wall %s)" % [str(end_pt), String(wn.name)])
-		room.set("owned", true)
-		ok(walls.visible, "owned room should show walls")
-		room.set("owned", false)
-		ok(not walls.visible, "setting owned=false should hide walls again")
+	# 3) 房间单元本身只有地板 + 柱子；墙体是独立预制体，按房间区域（相邻单元）另拼
+	ok(room.get_node_or_null("Walls") == null, "room unit prefab should not bake in walls")
+	ok(room.get_child_count() == 2, "room unit should only contain Floor and Columns, got %d children" % room.get_child_count())
 	room.free()
 
 ## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
@@ -242,12 +197,61 @@ func test_mall_map_preview_scene_structure() -> void:
 	var w := units_w * room_size
 	var h := units_h * room_size
 	var units := _count_units(rows)
-	var owned_map: Dictionary = {}
-	for o in doc.get("owned", []):
-		if o is Dictionary:
-			var unit: Array = (o as Dictionary).get("unit", [0, 0])
-			if unit.size() == 2:
-				owned_map[Vector2i(int(unit[0]), int(unit[1]))] = String((o as Dictionary).get("door", "south"))
+
+	# 由数据推期望：每个房间区域的最外圈柱线 + 墙片数 / 门框数
+	var expected_wall_count := 0
+	var expected_door_count := 0
+	var room_defs: Array = []
+	var rooms_raw: Array = doc.get("rooms", [])
+	for rm in rooms_raw:
+		var rd: Dictionary = rm
+		var rect: Array = rd.get("rect", [0, 0, 0, 0])
+		var ux0 := int(rect[0])
+		var uy0 := int(rect[1])
+		var uw := int(rect[2])
+		var uh := int(rect[3])
+		var x0 := float(ux0 * room_size + 2) - float(w) / 2.0
+		var x1 := float((ux0 + uw) * room_size - 2) - float(w) / 2.0
+		var z0 := float(uy0 * room_size + 2) - float(h) / 2.0
+		var z1 := float((uy0 + uh) * room_size - 2) - float(h) / 2.0
+		var side_len := {"N": int(round(x1 - x0)), "S": int(round(x1 - x0)), "W": int(round(z1 - z0)), "E": int(round(z1 - z0))}
+		var fill := {}
+		for sn in ["N", "S", "W", "E"]:
+			var arr: Array = []
+			arr.resize(int(side_len[sn]))
+			arr.fill(true)
+			fill[sn] = arr
+		for door in rd.get("doors", []):
+			var dd: Dictionary = door
+			var code := String(SIDE_CODE.get(String(dd.get("side", "")), ""))
+			if code == "":
+				continue
+			var off := int(dd.get("offset", 0))
+			var wid := int(dd.get("width", 1))
+			for k in wid:
+				if off + k >= 0 and off + k < fill[code].size():
+					fill[code][off + k] = false
+			expected_door_count += wid
+		for sn in ["N", "S", "W", "E"]:
+			var arr: Array = fill[sn]
+			var bays := int(arr.size()) / 4
+			for b in bays:
+				var base := b * 4
+				var i := 0
+				while i < 4:
+					if not bool(arr[base + i]):
+						i += 1
+						continue
+					var run_len := 0
+					while i < 4 and bool(arr[base + i]):
+						run_len += 1
+						i += 1
+					var rem := run_len
+					while rem > 0:
+						var pl := 4 if rem >= 4 else (2 if rem >= 2 else 1)
+						expected_wall_count += 1
+						rem -= pl
+		room_defs.append({"id": String(rd.get("id", "")), "x0": x0, "x1": x1, "z0": z0, "z1": z1})
 
 	var packed = load(SCENE_PATH)
 	ok(packed is PackedScene, "mall_map_preview.tscn should load")
@@ -266,17 +270,17 @@ func test_mall_map_preview_scene_structure() -> void:
 		ok((-cam.transform.basis.z).is_equal_approx(Vector3.DOWN), "preview camera should look straight down")
 		ok(cam.transform.basis.is_equal_approx(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))), "preview camera should be locked top-down")
 
+	# 地板单元：每个 '#' 一个房间单元实例（平地板 + 4 根承重柱）
 	var rooms_root := inst.get_node_or_null("Map/Rooms")
 	ok(rooms_root != null, "preview should contain Map/Rooms")
 	if rooms_root != null:
-		eq(rooms_root.get_child_count(), units, "Rooms should contain one room unit per '#' unit")
-		var owned_ok := 0
-		var unowned_ok := 0
+		eq(rooms_root.get_child_count(), units, "Rooms should contain one room_unit per '#' floor unit")
 		for c in rooms_root.get_children():
 			var rn := c as Node3D
-			ok(rn.scene_file_path.ends_with("room_unit.tscn"), "room should be a room_unit.tscn instance")
+			ok(rn.scene_file_path.ends_with("room_unit.tscn"), "floor unit should be a room_unit.tscn instance")
+			ok(rn.get_node_or_null("Walls") == null, "floor unit instances should not carry their own walls")
 			var unit_meta = rn.get_meta("unit", null)
-			ok(unit_meta is Vector2i, "room should carry its unit coordinate meta")
+			ok(unit_meta is Vector2i, "floor unit should carry its unit coordinate meta")
 			if not (unit_meta is Vector2i):
 				continue
 			var unit: Vector2i = unit_meta
@@ -284,23 +288,83 @@ func test_mall_map_preview_scene_structure() -> void:
 				float(unit.x * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
 				0.0,
 				float(unit.y * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
-			ok(rn.position.is_equal_approx(expected_pos), "room unit position should match its grid cell: " + str(unit))
-			var walls := rn.get_node_or_null("Walls") as Node3D
-			if owned_map.has(unit):
-				ok(bool(rn.get("owned")), "owned room should have owned=true: " + str(unit))
-				if walls != null:
-					ok(walls.visible, "owned room should show walls: " + str(unit))
-				var expected_deg := float(DOOR_ROTATION_DEG.get(String(owned_map[unit]), 0.0))
-				var got_deg := rad_to_deg(rn.rotation.y)
-				ok(absf(wrapf(got_deg - expected_deg, -180.0, 180.0)) < 0.01, "owned room door should face %s (rotation %.0f, got %.0f)" % [String(owned_map[unit]), expected_deg, got_deg])
-				owned_ok += 1
+			ok(rn.position.is_equal_approx(expected_pos), "floor unit position should match its grid cell: " + str(unit))
+
+	# 房间墙体与门框：沿每个房间区域最外圈承重柱的柱心连线围合
+	var room_walls := inst.get_node_or_null("Map/RoomWalls")
+	var room_doors := inst.get_node_or_null("Map/RoomDoors")
+	ok(room_walls != null, "preview should contain Map/RoomWalls")
+	ok(room_doors != null, "preview should contain Map/RoomDoors")
+	var all_door_rects: Array = []
+	if room_doors != null:
+		eq(room_doors.get_child_count(), expected_door_count, "RoomDoors should have one door frame per door cell")
+		for c in room_doors.get_children():
+			ok(c.scene_file_path.ends_with("mall_door.tscn"), "room door should be a mall_door.tscn instance")
+			var dn := c as Node3D
+			var dp: Vector3 = dn.position
+			# 门框必须落在某个房间区域的外圈柱线上
+			var on_room_line := false
+			for rd in room_defs:
+				var x0: float = rd["x0"]
+				var x1: float = rd["x1"]
+				var z0: float = rd["z0"]
+				var z1: float = rd["z1"]
+				var on_x_line: bool = (absf(dp.x - x0) < 1e-3 or absf(dp.x - x1) < 1e-3) and dp.z >= z0 - 1e-3 and dp.z <= z1 + 1e-3
+				var on_z_line: bool = (absf(dp.z - z0) < 1e-3 or absf(dp.z - z1) < 1e-3) and dp.x >= x0 - 1e-3 and dp.x <= x1 + 1e-3
+				if on_x_line or on_z_line:
+					on_room_line = true
+					break
+			ok(on_room_line, "door frame should sit on a room's outer column line: " + str(dp))
+			all_door_rects.append(Rect2(dp.x - 0.5, dp.z - 0.5, 1.0, 1.0))
+	if room_walls != null:
+		eq(room_walls.get_child_count(), expected_wall_count, "RoomWalls should match the piece decomposition of the room regions")
+		for c in room_walls.get_children():
+			ok(c.scene_file_path.contains("mall_wall_"), "room wall should be a mall_wall_*.tscn instance")
+			var wn := c as Node3D
+			var length := float(int(wn.get_meta("length_cells", 0)))
+			ok(length == 1.0 or length == 2.0 or length == 4.0, "wall piece length should be 1/2/4 cells, got %s" % str(length))
+			# 找到所属房间区域
+			var rd_use: Dictionary = {}
+			for rd in room_defs:
+				if String(wn.name).begins_with("Wall_%s_" % String(rd["id"])):
+					rd_use = rd
+					break
+			if rd_use.is_empty() and not room_defs.is_empty():
+				rd_use = room_defs[0]
+			if rd_use.is_empty():
+				continue
+			var x0: float = rd_use["x0"]
+			var x1: float = rd_use["x1"]
+			var z0: float = rd_use["z0"]
+			var z1: float = rd_use["z1"]
+			var center := Vector2(wn.position.x, wn.position.z)
+			var along_x: bool = absf(sin(wn.rotation.y)) < 0.01
+			if along_x:
+				ok((absf(center.y - z0) < 1e-3 or absf(center.y - z1) < 1e-3) and center.x >= x0 - 1e-3 and center.x <= x1 + 1e-3, "horizontal room wall should lie on the region's north/south outer column line: " + str(wn.position))
 			else:
-				ok(not bool(rn.get("owned")), "unowned room should have owned=false: " + str(unit))
-				if walls != null:
-					ok(not walls.visible, "unowned room should hide walls: " + str(unit))
-				unowned_ok += 1
-		eq(owned_ok, owned_map.size(), "owned room count should match mall_map.json")
-		eq(unowned_ok, units - owned_map.size(), "unowned room count should match mall_map.json")
+				ok((absf(center.x - x0) < 1e-3 or absf(center.x - x1) < 1e-3) and center.y >= z0 - 1e-3 and center.y <= z1 + 1e-3, "vertical room wall should lie on the region's west/east outer column line: " + str(wn.position))
+			# 端点：必须落在区域外圈柱网的柱心上（柱心距 4 格），或接在门框边上
+			var dir := Vector2(1.0, 0.0) if along_x else Vector2(0.0, 1.0)
+			for sg in [-1.0, 1.0]:
+				var end_pt: Vector2 = center + dir * (length * 0.5 * float(sg))
+				var on_column := false
+				if along_x:
+					var fx: float = end_pt.x - x0
+					var ix := int(round(fx / 4.0))
+					on_column = absf(fx - float(ix) * 4.0) < 1e-3 and ix >= 0 and x0 + float(ix) * 4.0 <= x1 + 1e-3
+				else:
+					var fz: float = end_pt.y - z0
+					var iz := int(round(fz / 4.0))
+					on_column = absf(fz - float(iz) * 4.0) < 1e-3 and iz >= 0 and z0 + float(iz) * 4.0 <= z1 + 1e-3
+				var on_door := false
+				for dr in all_door_rects:
+					var rect: Rect2 = dr
+					var on_x_edge: bool = (absf(end_pt.x - rect.position.x) < 1e-3 or absf(end_pt.x - rect.end.x) < 1e-3) and end_pt.y >= rect.position.y - 1e-3 and end_pt.y <= rect.end.y + 1e-3
+					var on_z_edge: bool = (absf(end_pt.y - rect.position.y) < 1e-3 or absf(end_pt.y - rect.end.y) < 1e-3) and end_pt.x >= rect.position.x - 1e-3 and end_pt.x <= rect.end.x + 1e-3
+					if on_x_edge or on_z_edge:
+						on_door = true
+						break
+				ok(on_column or on_door, "room wall end must land on an outer-ring column or a door frame, got %s (wall %s)" % [str(end_pt), String(wn.name)])
 
 	# 最外层围墙：楼体轮廓外圈每条暴露的单元边（8 格）放两块 4 格墙预制体，围着整个楼体外围
 	var exposed_sides := 0
@@ -321,10 +385,10 @@ func test_mall_map_preview_scene_structure() -> void:
 		eq(outer.get_child_count(), exposed_sides * 2, "OuterWalls should use two 4-cell wall pieces per exposed unit side")
 		for c in outer.get_children():
 			ok(c.scene_file_path.ends_with("mall_wall_4.tscn"), "outer wall should be an instance of mall_wall_4.tscn")
-			var wn := c as Node3D
-			var wp: Vector3 = wn.position
-			var along_x: bool = absf(sin(wn.rotation.y)) < 0.01
-			if along_x:
+			var own := c as Node3D
+			var wp: Vector3 = own.position
+			var along_x_outer: bool = absf(sin(own.rotation.y)) < 0.01
+			if along_x_outer:
 				var fz: float = fposmod(wp.z + float(h) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
 				ok(absf(fz) < 1e-3, "horizontal outer wall should sit on a unit boundary line: z=%.3f" % wp.z)
 			else:

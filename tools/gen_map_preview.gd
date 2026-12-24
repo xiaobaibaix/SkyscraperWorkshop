@@ -2,9 +2,11 @@ extends SceneTree
 ## 生成商场平面预览场景（设计稿）：src/scenes/mall_map_preview.tscn。
 ##
 ## 数据来自 res://src/data/mall_map.json：
-##   - units：以 8×8 房间单元（res://src/prefabs/room_unit.tscn）为粒度的楼体布局（'#' 为房间单元）；
-##   - owned：已购买的房间单元（owned=true：显示四周墙壁与门框，围成房间）及其门朝向。
-## 未购买的房间单元只有一块 8×8 平地板 + 4 根承重柱。
+##   - units：以 8×8 房间单元（res://src/prefabs/room_unit.tscn，平地板 + 4 根承重柱）为粒度的楼体布局（'#' 为地板单元）；
+##   - rooms：已购买的房间区域——相邻的若干地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
+##     墙体沿该区域“最外圈承重柱”的柱心连线拼出（柱间距 4 格，用分单元墙体预制体 mall_wall_1/2/4 + mall_door）：
+##     例如 2×2 个相邻地板单元 → 最外圈柱线围成 12×12 的房间（每边 3 个 4 格跨间），门洞所在跨间用 1/2 格墙片补齐。
+## 未购买的单元只有一块 8×8 平地板 + 4 根承重柱。
 ## 生成的 .tscn 是静态场景：在编辑器里直接打开即可看效果，运行时带正俯视相机 + 拖拽平移/滚轮缩放。
 ## 重新生成：
 ##   godot --headless --path . --script res://tools/gen_map_preview.gd
@@ -15,7 +17,8 @@ const DATA_PATH := "res://src/data/mall_map.json"
 const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
 const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
-const PREFAB_OUTER_WALL := "res://src/prefabs/mall_wall_4.tscn"
+const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
+const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
 ## 正俯视正交相机的高度与默认可见高度（世界单位）；高度只影响裁剪/阴影，不影响正交投影大小。
 const CAM_HEIGHT := 28.0
@@ -30,13 +33,8 @@ const DAY_AMB_E := 0.95
 const DAY_SUN := Color(1.0, 0.93, 0.80)
 const DAY_SUN_E := 1.25
 
-## 门朝向 → 房间单元绕 Y 的旋转角度（预制体默认门朝南 +Z）。
-const DOOR_ROTATION_DEG := {
-	"south": 0.0,
-	"east": 90.0,
-	"north": 180.0,
-	"west": 270.0,
-}
+## 数据 / 名称里的门朝向 → 内部边代号。
+const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 var _out_path := OUT_PATH
 
@@ -55,16 +53,24 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 房间单元预制体缺失: %s" % PREFAB_ROOM_UNIT)
 		quit(1)
 		return
-	var wall_scene = load(PREFAB_OUTER_WALL)
-	if not (wall_scene is PackedScene):
-		push_error("[gen_map_preview] 围墙预制体缺失: %s" % PREFAB_OUTER_WALL)
+	var wall_scenes := {}
+	for n in [1, 2, 4]:
+		var ws = load(PREFAB_WALL % n)
+		if not (ws is PackedScene):
+			push_error("[gen_map_preview] 墙体预制体缺失: %s" % (PREFAB_WALL % n))
+			quit(1)
+			return
+		wall_scenes[n] = ws
+	var door_scene = load(PREFAB_DOOR)
+	if not (door_scene is PackedScene):
+		push_error("[gen_map_preview] 门框预制体缺失: %s" % PREFAB_DOOR)
 		quit(1)
 		return
-	var root := _build(doc, room_scene, wall_scene)
+	var root := _build(doc, room_scene, wall_scenes, door_scene)
 	_save(root)
 	quit(0)
 
-func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -> Node3D:
+func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
 	var rows_raw = doc.get("units", [])
 	var rows: Array = []
@@ -80,23 +86,6 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 		return Node3D.new()
 	var w := units_w * room_size
 	var h := units_h * room_size
-
-	# 已购买的房间单元：unit 坐标 -> 门朝向
-	var owned_map: Dictionary = {}
-	var owned_raw = doc.get("owned", [])
-	if owned_raw is Array:
-		for o in owned_raw:
-			if not (o is Dictionary):
-				continue
-			var od: Dictionary = o
-			var unit: Array = od.get("unit", [])
-			if unit.size() != 2:
-				continue
-			var side := String(od.get("door", "south"))
-			if not DOOR_ROTATION_DEG.has(side):
-				push_error("[gen_map_preview] 门朝向不合法: %s" % side)
-				side = "south"
-			owned_map[Vector2i(int(unit[0]), int(unit[1]))] = side
 
 	var root := Node3D.new()
 	root.name = "MallMapPreview"
@@ -143,7 +132,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 	we.environment = env
 	root.add_child(we)
 
-	# ---- 房间单元：每个 '#' 实例化一个 8×8 房间单元预制体 ----
+	# ---- 地板单元：每个 '#' 实例化一个 8×8 房间单元预制体（平地板 + 4 根承重柱） ----
 	var map := Node3D.new()
 	map.name = "Map"
 	root.add_child(map)
@@ -152,15 +141,12 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 	map.add_child(rooms_root)
 
 	var unit_count := 0
-	var owned_count := 0
 	for uy in units_h:
-		var row := String(rows[uy])
 		for ux in units_w:
-			if ux >= row.length() or row[ux] != "#":
+			if not _unit_present(rows, units_w, units_h, ux, uy):
 				continue
 			var unit_cell := Vector2i(ux, uy)
-			var ri = room_scene.instantiate()
-			var rn := ri as Node3D
+			var rn := room_scene.instantiate() as Node3D
 			rn.name = "Room_%d_%d" % [ux, uy]
 			rn.position = Vector3(
 				float(ux * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
@@ -169,21 +155,156 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 			rn.set_meta("unit", unit_cell)
 			rooms_root.add_child(rn)
 			unit_count += 1
-			if owned_map.has(unit_cell):
-				var side := String(owned_map[unit_cell])
-				rn.rotation = Vector3(0.0, deg_to_rad(float(DOOR_ROTATION_DEG[side])), 0.0)
-				rn.set("owned", true)
-				owned_count += 1
-			else:
-				rn.set("owned", false)
 
-	# ---- 最外层围墙：楼体轮廓外圈（相邻房间单元缺失的边）围一圈 4 格墙，高与承重柱齐平 ----
-	# 每个单元边长 8 格 = 两块 4 格墙（柱网距 4 格）；相邻单元若也在楼内则这一面不设外墙。
+	# ---- 已购买房间的墙体/门框：沿房间区域最外圈承重柱的柱心连线围合 ----
+	# 区域 [ux, uy, uw, uh] 的最外圈柱线：x0 = ux*8 + 2 - W/2，x1 = (ux+uw)*8 - 2 - W/2（z 同理）。
+	# 相邻柱间距 4 格，每条边由 (2*units - 1) 个 4 格跨间组成；门洞所在跨间拆成 1/2 格墙片 + 门框。
+	var room_walls_root := Node3D.new()
+	room_walls_root.name = "RoomWalls"
+	map.add_child(room_walls_root)
+	var room_doors_root := Node3D.new()
+	room_doors_root.name = "RoomDoors"
+	map.add_child(room_doors_root)
+	var room_wall_count := 0
+	var room_door_count := 0
+	var room_count := 0
+	var rooms_raw = doc.get("rooms", [])
+	if rooms_raw is Array:
+		for rm in rooms_raw:
+			if not (rm is Dictionary):
+				continue
+			var rd: Dictionary = rm
+			var room_id := String(rd.get("id", "room%d" % room_count))
+			var rect: Array = rd.get("rect", [])
+			if rect.size() != 4:
+				push_error("[gen_map_preview] room %s rect 不合法" % room_id)
+				continue
+			var ux0 := int(rect[0])
+			var uy0 := int(rect[1])
+			var uw := int(rect[2])
+			var uh := int(rect[3])
+			if uw <= 0 or uh <= 0:
+				continue
+			var region_ok := true
+			for yy in range(uy0, uy0 + uh):
+				for xx in range(ux0, ux0 + uw):
+					if not _unit_present(rows, units_w, units_h, xx, yy):
+						region_ok = false
+			if not region_ok:
+				push_error("[gen_map_preview] room %s 超出楼体范围" % room_id)
+				continue
+			var x0 := float(ux0 * room_size + 2) - float(w) / 2.0
+			var x1 := float((ux0 + uw) * room_size - 2) - float(w) / 2.0
+			var z0 := float(uy0 * room_size + 2) - float(h) / 2.0
+			var z1 := float((uy0 + uh) * room_size - 2) - float(h) / 2.0
+			var span_x := int(round(x1 - x0))
+			var span_z := int(round(z1 - z0))
+			var side_len := {"N": span_x, "S": span_x, "W": span_z, "E": span_z}
+			var fill := {}
+			for sn in ["N", "S", "W", "E"]:
+				var arr: Array = []
+				arr.resize(int(side_len[sn]))
+				arr.fill(true)
+				fill[sn] = arr
+			var valid_doors: Array = []
+			var doors: Array = rd.get("doors", [])
+			for d in doors:
+				if not (d is Dictionary):
+					continue
+				var dd: Dictionary = d
+				var dside_name := String(dd.get("side", ""))
+				var dside := String(SIDE_CODE.get(dside_name, ""))
+				var doff := int(dd.get("offset", 0))
+				var dwid := int(dd.get("width", 1))
+				if dside == "" or not side_len.has(dside) or dwid <= 0 or doff < 0 or doff + dwid > int(side_len[dside]):
+					push_error("[gen_map_preview] room %s 门洞不合法: %s" % [room_id, str(dd)])
+					continue
+				for k in dwid:
+					fill[dside][doff + k] = false
+				valid_doors.append([dside, doff, dwid])
+			var piece_index := 0
+			for sn in ["N", "S", "W", "E"]:
+				var arr: Array = fill[sn]
+				var bays := int(arr.size()) / 4
+				for b in bays:
+					var base := b * 4
+					var i := 0
+					while i < 4:
+						if not bool(arr[base + i]):
+							i += 1
+							continue
+						var run_start := base + i
+						var run_len := 0
+						while i < 4 and bool(arr[base + i]):
+							run_len += 1
+							i += 1
+						# 连续墙段拆成 4 / 2 / 1 格墙片（4 格片两端落在承重柱上）
+						var pos_cells := run_start
+						var remaining := run_len
+						while remaining > 0:
+							var piece_len := 1
+							if remaining >= 4:
+								piece_len = 4
+							elif remaining >= 2:
+								piece_len = 2
+							var mid := float(pos_cells) + float(piece_len) * 0.5
+							var pos := Vector3.ZERO
+							var rot_y := 0.0
+							match sn:
+								"N":
+									pos = Vector3(x0 + mid, 0.0, z0)
+								"S":
+									pos = Vector3(x0 + mid, 0.0, z1)
+								"W":
+									pos = Vector3(x0, 0.0, z0 + mid)
+									rot_y = PI / 2.0
+								"E":
+									pos = Vector3(x1, 0.0, z0 + mid)
+									rot_y = PI / 2.0
+							var wp = (wall_scenes[piece_len] as PackedScene).instantiate() as Node3D
+							wp.name = "Wall_%s_%s_%d" % [room_id, sn, piece_index]
+							wp.position = pos
+							wp.rotation = Vector3(0.0, rot_y, 0.0)
+							room_walls_root.add_child(wp)
+							room_wall_count += 1
+							piece_index += 1
+							pos_cells += piece_len
+							remaining -= piece_len
+			for vd in valid_doors:
+				var dside := String(vd[0])
+				var doff := int(vd[1])
+				var dwid := int(vd[2])
+				for k in dwid:
+					var along := float(doff + k) + 0.5
+					var pos := Vector3.ZERO
+					var rot_y := 0.0
+					match dside:
+						"N":
+							pos = Vector3(x0 + along, 0.0, z0)
+						"S":
+							pos = Vector3(x0 + along, 0.0, z1)
+						"W":
+							pos = Vector3(x0, 0.0, z0 + along)
+							rot_y = PI / 2.0
+						"E":
+							pos = Vector3(x1, 0.0, z0 + along)
+							rot_y = PI / 2.0
+					var dr := door_scene.instantiate() as Node3D
+					dr.name = "Door_%s_%s_%d" % [room_id, dside, k]
+					dr.position = pos
+					dr.rotation = Vector3(0.0, rot_y, 0.0)
+					room_doors_root.add_child(dr)
+					room_door_count += 1
+			room_count += 1
+
+	# ---- 最外层围墙：楼体轮廓外圈（相邻地板单元缺失的边）围一圈 4 格墙，高与承重柱齐平 ----
+	# 每个单元边长 8 格 = 两块 4 格墙；相邻单元若也在楼内则这一面不设外墙。
 	var outer_root := Node3D.new()
 	outer_root.name = "OuterWalls"
 	map.add_child(outer_root)
 	var outer_count := 0
 	var side_len := float(room_size)
+	var outer_wall_scene: PackedScene = wall_scenes[4]
 	for uy in units_h:
 		for ux in units_w:
 			if not _unit_present(rows, units_w, units_h, ux, uy):
@@ -202,7 +323,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 				if _unit_present(rows, units_w, units_h, nb.x, nb.y):
 					continue
 				for half in 2:
-					var offset: float = -2.0 + 4.0 * float(half)  # 两段 4 格墙的中心相对单元中心 ±2
+					var offset: float = -2.0 + 4.0 * float(half)
 					var pos := Vector3.ZERO
 					var rot_y := 0.0
 					match side:
@@ -216,14 +337,14 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -
 						"E":
 							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
 							rot_y = PI / 2.0
-					var ow = wall_scene.instantiate()
+					var ow = outer_wall_scene.instantiate() as Node3D
 					ow.name = "OuterWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
 					ow.position = pos
 					ow.rotation = Vector3(0.0, rot_y, 0.0)
 					outer_root.add_child(ow)
 					outer_count += 1
 
-	print("[gen_map_preview] map %dx%d cells (%dx%d room units): rooms=%d owned=%d outer_walls=%d" % [w, h, units_w, units_h, unit_count, owned_count, outer_count])
+	print("[gen_map_preview] map %dx%d cells (%dx%d room units): floor_units=%d rooms=%d room_walls=%d room_doors=%d outer_walls=%d" % [w, h, units_w, units_h, unit_count, room_count, room_wall_count, room_door_count, outer_count])
 	return root
 
 ## 某个房间单元坐标是否在楼体内（'#'）。

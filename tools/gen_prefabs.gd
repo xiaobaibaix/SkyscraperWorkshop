@@ -146,7 +146,7 @@ func _gen_mall_door() -> void:
 
 # 房间单元（room_unit.tscn）：8×8 格单房间。
 # 一整块 8.0×8.0 平地板（顶面 y=0，相邻房间共面无缝、无凸起）+ 4 根承重柱（室内柱网交点 (±2, ±2)）
-# + Walls 节点（四根承重柱围成的 4×4 房屋：墙体沿柱心连线接在柱上，南侧居中留 2 格门洞；owned=true 时才显示）。
+# 墙体不在单元里：由分单元墙体预制体按房间区域的最外圈承重柱另行摆放。
 func _gen_room_unit() -> void:
 	var r := _root("RoomUnit", ROOM_UNIT_PREFAB)
 	r.set_meta("room_size", 8)
@@ -169,41 +169,8 @@ func _gen_room_unit() -> void:
 		c.position = cd[1]
 		cols.add_child(c)
 
-	# 房屋（墙体只能接在承重柱上）：四根柱 (±2, ±2) 正好是 4×4 房间的四个角，
-	# 墙体沿柱心连线布置，两端落在柱心上与柱身相接，围成 4×4 的房屋（柱即墙角）。
-	# 北 / 西 / 东三边：4 格墙（柱到柱，mall_wall_4）；
-	# 南边：1 格墙 + 居中 2 格门洞（两扇门框）+ 1 格墙（mall_wall_1 补柱到门框的 1 格）。
-	var walls := Node3D.new()
-	walls.name = "Walls"
-	walls.visible = false  # 默认未购买：只有地板 + 承重柱；owned=true 时由 room_unit_prefab.gd 显示
-	r.add_child(walls)
-	var wall_scenes := {
-		1: load("res://src/prefabs/mall_wall_1.tscn"),
-		2: load("res://src/prefabs/mall_wall_2.tscn"),
-		4: load("res://src/prefabs/mall_wall_4.tscn"),
-	}
-	var door_scene: PackedScene = load("res://src/prefabs/mall_door.tscn")
-	# [节点名, 长度(格), 位置, 绕 Y 旋转]；北/南墙沿 X，西/东墙旋转 90° 沿 Z。
-	# 4×4 房屋四边：x/z = ±2，长度 4 格 = 相邻两柱柱心距。
-	var wall_defs := [
-		["Wall_N_4", 4, Vector3(0.0, 0.0, -2.0), 0.0],
-		["Wall_W_4", 4, Vector3(-2.0, 0.0, 0.0), PI / 2.0],
-		["Wall_E_4", 4, Vector3(2.0, 0.0, 0.0), PI / 2.0],
-		["Wall_S_1_L", 1, Vector3(-1.5, 0.0, 2.0), 0.0],
-		["Wall_S_1_R", 1, Vector3(1.5, 0.0, 2.0), 0.0],
-	]
-	for wd in wall_defs:
-		var wp = (wall_scenes[int(wd[1])] as PackedScene).instantiate()
-		wp.name = wd[0]
-		wp.position = wd[2]
-		wp.rotation = Vector3(0.0, float(wd[3]), 0.0)
-		walls.add_child(wp)
-	# 南侧门洞：2 格宽双开门门框，位于两根南柱正中（门框两端接到 1 格墙 / 柱）。
-	for dk in 2:
-		var d = door_scene.instantiate()
-		d.name = "Door_%d" % dk
-		d.position = Vector3(-0.5 + float(dk), 0.0, 2.0)
-		walls.add_child(d)
+	# 房间单元本身只有平地板 + 4 根承重柱；墙体是独立的分单元预制体（mall_wall_1/2/4 + mall_door），
+	# 由布局在已购买房间“最外圈的承重柱”之间沿柱心连线拼出房间（例如 2×2 个地板单元 → 12×12 外墙圈）。
 	_save(r, "room_unit.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
