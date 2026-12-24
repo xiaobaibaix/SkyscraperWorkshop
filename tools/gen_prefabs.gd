@@ -41,6 +41,17 @@ const STATE_DEFAULT_COLOR := Color(0.60, 0.62, 0.66)
 const COL_BAR_BG := Color(0.06, 0.07, 0.09)
 const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 
+# ---- 商场楼体部件配色 ----
+const COL_MALL_FLOOR_PLAIN := Color(0.16, 0.18, 0.23)
+const COL_MALL_FLOOR_ROOM := Color(0.30, 0.33, 0.41)
+const COL_COLUMN_BASE := Color(0.46, 0.49, 0.56)
+const COL_COLUMN_SHAFT := Color(0.66, 0.69, 0.75)
+const COL_COLUMN_CAP := Color(0.86, 0.88, 0.92)
+const COL_WALL_BODY := Color(0.80, 0.77, 0.70)
+const COL_WALL_TOP := Color(0.94, 0.92, 0.87)
+const COL_DOOR_FRAME := Color(0.42, 0.31, 0.20)
+const COL_DOOR_MAT := Color(0.74, 0.55, 0.28)
+
 var _mats: Dictionary = {}
 var _only: PackedStringArray = PackedStringArray()
 
@@ -70,6 +81,11 @@ func _initialize() -> void:
 	_gen_customer()
 	_gen_machine_bar()
 	_gen_stock_block()
+	_gen_mall_floor_plain()
+	_gen_mall_floor_room()
+	_gen_mall_column()
+	_gen_mall_wall()
+	_gen_mall_door()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -88,6 +104,46 @@ func _gen_tile_base() -> void:
 	var r := _root("TileBase")
 	_box(r, "Body", Vector3.ZERO, Vector3(0.94, 0.1, 0.94), COL_TILE_EMPTY)
 	_save(r, "tile_base.tscn")
+
+# ---- 商场楼体部件（地图预览 / 后续正式楼体）----------------------------------
+# 承重柱：底座 + 柱身 + 柱帽，总高 1.56，顶面为 0.34 见方的柱帽。
+func _gen_mall_column() -> void:
+	var r := _root("MallColumn")
+	r.set_meta("kind", "column")
+	_box(r, "Base", Vector3(0.0, 0.04, 0.0), Vector3(0.46, 0.08, 0.46), COL_COLUMN_BASE)
+	_box(r, "Body", Vector3(0.0, 0.78, 0.0), Vector3(0.32, 1.40, 0.32), COL_COLUMN_SHAFT)
+	_box(r, "Top", Vector3(0.0, 1.51, 0.0), Vector3(0.42, 0.10, 0.42), COL_COLUMN_CAP)
+	_save(r, "mall_column.tscn")
+
+# 墙壁：沿 X 方向长 1.0（一格边长），厚 0.14，高 0.96；竖直墙由实例旋转 90°。
+func _gen_mall_wall() -> void:
+	var r := _root("MallWall")
+	r.set_meta("kind", "wall")
+	_box(r, "Body", Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.90, 0.14), COL_WALL_BODY)
+	_box(r, "Top", Vector3(0.0, 0.93, 0.0), Vector3(1.0, 0.06, 0.20), COL_WALL_TOP)
+	_save(r, "mall_wall.tscn")
+
+# 门框：跨一格门洞（沿 X 长 1.0），两侧门柱 + 门楣 + 门槛垫。
+func _gen_mall_door() -> void:
+	var r := _root("MallDoor")
+	r.set_meta("kind", "door")
+	_box(r, "LeftPost", Vector3(-0.44, 0.48, 0.0), Vector3(0.12, 0.96, 0.18), COL_DOOR_FRAME)
+	_box(r, "RightPost", Vector3(0.44, 0.48, 0.0), Vector3(0.12, 0.96, 0.18), COL_DOOR_FRAME)
+	_box(r, "Lintel", Vector3(0.0, 0.92, 0.0), Vector3(1.0, 0.12, 0.18), COL_DOOR_FRAME.lightened(0.12))
+	_box(r, "Mat", Vector3(0.0, 0.035, 0.0), Vector3(0.66, 0.03, 0.30), COL_DOOR_MAT)
+	_save(r, "mall_door.tscn")
+
+# 未购买区域地板：整格 1.0×1.0 深色混凝土地坪（相邻格无缝）。
+func _gen_mall_floor_plain() -> void:
+	var r := _root("MallFloorPlain")
+	_box(r, "Body", Vector3(0.0, -0.05, 0.0), Vector3(1.0, 0.10, 1.0), COL_MALL_FLOOR_PLAIN)
+	_save(r, "mall_floor_plain.tscn")
+
+# 已购买房间地板：0.92 见方的浅色地砖，比未购买地坪略高一线，铺在深色地坪上。
+func _gen_mall_floor_room() -> void:
+	var r := _root("MallFloorRoom")
+	_box(r, "Body", Vector3(0.0, -0.03, 0.0), Vector3(0.92, 0.10, 0.92), COL_MALL_FLOOR_ROOM)
+	_save(r, "mall_floor_room.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)
