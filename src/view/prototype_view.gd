@@ -184,10 +184,20 @@ var _bar_visible: int = 0
 var _stock_nodes: Array[MeshInstance3D] = []
 var _stock_visible: int = 0
 
+# ---- 拖拽平移 ----
+## 单次鼠标移动事件超过视口高度的这个比例（且至少 PAN_TELEPORT_MIN_PX 像素）视为光标瞬移，忽略该帧位移。
+const PAN_TELEPORT_FRAC := 0.3
+const PAN_TELEPORT_MIN_PX := 140.0
+## position 增量与 relative 不一致的判定阈值（像素）；超过则视为异常事件（内嵌窗口 / 光标回中 / 事件拼接）。
+const PAN_SYNC_EPS := 0.75
+const PAN_MOUSE_MASK := MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE
+
 # ---- 相机 ----
 var _cam_focus: Vector3 = Vector3.ZERO
 var _cam_basis: Basis = Basis.IDENTITY
 var _panning: bool = false
+var _pan_last_pos: Vector2 = Vector2.ZERO
+var _pan_has_last: bool = false
 
 # ---- 昼夜光照当前值（平滑插值）----
 var _cur_bg: Color = NIGHT_BG
@@ -1300,14 +1310,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom_by(CAM_WHEEL_ZOOM_OUT)
 			_mark_handled()
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
-			_panning = mb.pressed
 			if mb.pressed:
+				_start_pan(mb.position)
 				_mark_handled()
+			else:
+				_stop_pan()
 	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		var pan_held: bool = (mm.button_mask & PAN_MOUSE_MASK) != 0
 		if _panning:
-			var mm: InputEventMouseMotion = event
-			_pan_by_pixels(mm.relative)
-			_mark_handled()
+			if pan_held:
+				_pan_motion(mm)
+				_mark_handled()
+			else:
+				# 松开事件被 UI 吞掉时，靠 button_mask 自动结束拖拽平移。
+				_stop_pan()
+		elif pan_held and _camera != null:
+			# 按下事件被 UI 吞掉（在面板上起拖）时，从这次移动开始补上平移基准，不产生跳变。
+			_start_pan(mm.position)
 	elif event is InputEventKey:
 		var ke: InputEventKey = event
 		if ke.pressed and not ke.echo:
@@ -1323,6 +1343,52 @@ func _mark_handled() -> void:
 	if vp != null:
 		vp.set_input_as_handled()
 
+func _notification(what: int) -> void:
+	# 窗口失焦时收不到松开事件：复位平移状态，避免回来拖动时卡住或跳变。
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_stop_pan()
+
+func _start_pan(pos: Vector2) -> void:
+	_panning = true
+	_pan_last_pos = pos
+	_pan_has_last = true
+
+func _stop_pan() -> void:
+	_panning = false
+	_pan_has_last = false
+
+## 处理平移中的鼠标移动：
+## - 正常情况下 position 增量与 relative 相等，直接用于平移；
+## - 两者矛盾时（内嵌窗口转发 / 光标回中 / 事件拼接）：位置增量合理就按位置走，否则整次丢弃；
+## - 单步位移超过阈值（光标瞬移）时丢弃该帧，只同步基准位置。
+## 起拖瞬间的异常事件不会让视角“闪”出去，下一帧即恢复正常平滑拖动。
+func _pan_motion(mm: InputEventMouseMotion) -> void:
+	var rel: Vector2 = mm.relative
+	var have_last: bool = _pan_has_last
+	var pd: Vector2 = (mm.position - _pan_last_pos) if have_last else rel
+	_pan_last_pos = mm.position
+	_pan_has_last = true
+	var max_step: float = _pan_max_step()
+	if have_last and pd.distance_to(rel) > PAN_SYNC_EPS:
+		rel = pd if pd.length() <= max_step else Vector2.ZERO
+	elif rel.length() > max_step:
+		rel = Vector2.ZERO
+	if rel == Vector2.ZERO:
+		return
+	_pan_by_pixels(rel)
+
+func _visible_size() -> Vector2:
+	var vsize: Vector2 = Vector2(1152.0, 648.0)
+	var vp := get_viewport()
+	if vp != null:
+		var vs: Vector2 = vp.get_visible_rect().size
+		if vs.y > 1.0:
+			vsize = vs
+	return vsize
+
+func _pan_max_step() -> float:
+	return maxf(PAN_TELEPORT_MIN_PX, _visible_size().y * PAN_TELEPORT_FRAC)
+
 func _zoom_by(factor: float) -> void:
 	if _camera == null:
 		return
@@ -1331,12 +1397,7 @@ func _zoom_by(factor: float) -> void:
 func _pan_by_pixels(rel: Vector2) -> void:
 	if _camera == null:
 		return
-	var vsize: Vector2 = Vector2(1152.0, 648.0)
-	var vp := get_viewport()
-	if vp != null:
-		var vs: Vector2 = vp.get_visible_rect().size
-		if vs.y > 1.0:
-			vsize = vs
+	var vsize: Vector2 = _visible_size()
 	var wpp: float = _camera.size / vsize.y
 	var right: Vector3 = _cam_basis.x
 	var up_ground: Vector3 = Vector3(_cam_basis.y.x, 0.0, _cam_basis.y.z)

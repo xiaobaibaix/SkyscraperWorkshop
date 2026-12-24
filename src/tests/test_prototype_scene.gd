@@ -611,3 +611,100 @@ func test_view_reuses_prebuilt_floor_and_rebuilds_on_size_change() -> void:
 	var tiles_node: Node = v2._floor_base.get_node_or_null("Tiles")
 	ok(tiles_node != null and tiles_node.get_child_count() == (size.x + 2) * size.y, "rebuilt FloorBase should contain every tile")
 	v2.free()
+
+# ---------------------------------------------------------------------------
+# 右键拖拽平移：抗光标瞬移 / relative 与 position 矛盾 / 丢失 release / 失焦复位
+# ---------------------------------------------------------------------------
+
+func _mm(pos: Vector2, rel: Vector2, mask: int) -> InputEventMouseMotion:
+	var ev := InputEventMouseMotion.new()
+	ev.position = pos
+	ev.relative = rel
+	ev.button_mask = mask
+	return ev
+
+func _rmb(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = pressed
+	ev.position = pos
+	return ev
+
+func test_right_drag_pan_resists_cursor_warp_and_stale_release() -> void:
+	var view = PrototypeView.new()
+	view.setup(null)
+	view._cam_focus = Vector3.ZERO
+	ok(view._camera != null, "view camera should exist")
+	var wpp: float = view._camera.size / view._visible_size().y
+
+	# 1) 正常拖动：小幅连续移动应平滑平移
+	view._unhandled_input(_rmb(Vector2(300, 300), true))
+	ok(view._panning, "right press should start panning")
+	var f0: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(310, 300), Vector2(10, 0), MOUSE_BUTTON_MASK_RIGHT))
+	var f1: Vector3 = view._cam_focus
+	ok(f1.distance_to(f0) > 0.01, "small drag should pan the view")
+	ok(f1.distance_to(f0) < 0.5, "small drag should not teleport the view: %s" % str(f1 - f0))
+
+	# 2) 光标瞬移到窗口中心（position 与 relative 同时突变）：忽略该帧，视角保持不动，只重置基准
+	view._unhandled_input(_mm(Vector2(576, 324), Vector2(266, 24), MOUSE_BUTTON_MASK_RIGHT))
+	ok(view._cam_focus.is_equal_approx(f1), "cursor warp should not jump the view: %s" % str(view._cam_focus - f1))
+
+	# 3) 瞬移后的下一次正常移动从新位置继续生效
+	view._unhandled_input(_mm(Vector2(582, 324), Vector2(6, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(view._cam_focus.distance_to(f1) > 0.001, "panning should continue smoothly after a cursor warp")
+
+	# 4) relative 异常偏大但 position 只走了 4px：按 position 增量平移，不按错误的 relative 跳变
+	var f2: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(586, 324), Vector2(400, 0), MOUSE_BUTTON_MASK_RIGHT))
+	var step: Vector3 = view._cam_focus - f2
+	ok(step.length() > 0.0001, "mismatched event should still pan by its position delta")
+	ok(absf(step.length() - 4.0 * wpp) < 0.001, "mismatched event should pan by 4px, not 400px: %s" % str(step.length() / wpp))
+
+	# 5) relative 异常偏大且 position 也算合理：以 position 为准
+	var f3: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(592, 324), Vector2(-250, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(absf((view._cam_focus - f3).length() - 6.0 * wpp) < 0.001, "position delta should win over a bogus relative")
+
+	# 6) position 瞬移（例如光标回中）但 relative 很小：忽略该帧
+	var f4: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(300, 200), Vector2(5, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(view._cam_focus.is_equal_approx(f4), "position jump with tiny relative should be ignored")
+	# 之后从新位置继续平滑拖动
+	view._unhandled_input(_mm(Vector2(306, 200), Vector2(6, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(absf((view._cam_focus - f4).length() - 6.0 * wpp) < 0.001, "pan should resume after a position jump")
+
+	# 7) release 被 UI 吞掉时：motion 的 button_mask 不含右键 → 自动停止平移，不跟随移动
+	var f5: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(316, 200), Vector2(10, 0), 0))
+	ok(not view._panning, "motion without right button in mask should stop panning")
+	ok(view._cam_focus.is_equal_approx(f5), "motion after release should not pan")
+
+	# 8) 按下事件被 UI 吞掉（在面板上起拖）：从第一次带右键的移动开始补基准，不跳变
+	var f6: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(700, 200), Vector2(300, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(view._panning, "motion with right held should begin panning when press was swallowed")
+	ok(view._cam_focus.is_equal_approx(f6), "swallowed press should not cause an initial jump")
+	view._unhandled_input(_mm(Vector2(706, 200), Vector2(6, 0), MOUSE_BUTTON_MASK_RIGHT))
+	ok(absf((view._cam_focus - f6).length() - 6.0 * wpp) < 0.001, "pan should move smoothly after swallowed press")
+
+	# 9) 失焦时复位平移状态
+	view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok(not view._panning, "application focus out should stop panning")
+	view._unhandled_input(_rmb(Vector2(300, 300), true))
+	ok(view._panning, "panning should restart on right press")
+	view.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	ok(not view._panning, "window focus out should stop panning")
+
+	# 10) 中键拖拽同样生效
+	view._unhandled_input(_rmb(Vector2(300, 300), false))
+	var mmb := InputEventMouseButton.new()
+	mmb.button_index = MOUSE_BUTTON_MIDDLE
+	mmb.pressed = true
+	mmb.position = Vector2(300, 300)
+	view._unhandled_input(mmb)
+	ok(view._panning, "middle press should start panning")
+	var f7: Vector3 = view._cam_focus
+	view._unhandled_input(_mm(Vector2(310, 300), Vector2(10, 0), MOUSE_BUTTON_MASK_MIDDLE))
+	ok((view._cam_focus - f7).length() > 0.001 and (view._cam_focus - f7).length() < 0.5, "middle drag should pan smoothly")
+	view.free()
