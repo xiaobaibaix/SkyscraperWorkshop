@@ -34,11 +34,11 @@ func test_mall_map_data_is_valid() -> void:
 	var units_w := 0
 	for r in rows:
 		units_w = maxi(units_w, String(r).length())
-	ok(units_w >= 4 and rows.size() >= 3, "mall layout should be at least 4x3 room units: %dx%d" % [units_w, rows.size()])
+	ok(units_w >= 6 and rows.size() >= 4, "mall layout should be a large floor, at least 6x4 room units: %dx%d" % [units_w, rows.size()])
 	for r in rows:
 		eq(String(r).length(), units_w, "every units row should have the same width")
 	var units := _count_units(rows)
-	ok(units >= 12, "mall should consist of at least 12 room units, got %d" % units)
+	ok(units >= 24, "mall should consist of at least 24 room units, got %d" % units)
 
 	# owned 列表：必须指向存在的房间单元、门朝向合法、不重复
 	var seen := {}

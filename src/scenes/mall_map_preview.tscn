@@ -12,22 +12,22 @@ ambient_light_color = Color(1, 0.95, 0.88, 1)
 ambient_light_sky_contribution = 0.0
 ambient_light_energy = 0.95
 
-[node name="MallMapPreview" type="Node3D" unique_id=1489888047]
+[node name="MallMapPreview" type="Node3D" unique_id=610779764]
 script = ExtResource("1_o5moe")
-metadata/map_w = 48
-metadata/map_h = 32
+metadata/map_w = 80
+metadata/map_h = 48
 metadata/room_size = 8
 metadata/source_data = "res://src/data/mall_map.json"
 
-[node name="OrthoCamera" type="Camera3D" parent="." unique_id=1806525462]
+[node name="OrthoCamera" type="Camera3D" parent="." unique_id=1431766764]
 transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 28, 0)
 projection = 1
 current = true
-size = 36.0
+size = 54.0
 near = 0.1
 far = 200.0
 
-[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1383270935]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=160342217]
 transform = Transform3D(0.7880108, 0.48514786, -0.37903908, 0, 0.6156615, 0.7880107, 0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
 light_color = Color(1, 0.93, 0.8, 1)
 light_energy = 1.25
@@ -36,134 +36,281 @@ shadow_opacity = 0.5
 directional_shadow_mode = 0
 directional_shadow_max_distance = 90.0
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1690571772]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=270237227]
 environment = SubResource("Environment_2lwss")
 
-[node name="Map" type="Node3D" parent="." unique_id=1160413526]
+[node name="Map" type="Node3D" parent="." unique_id=850806925]
 
-[node name="Rooms" type="Node3D" parent="Map" unique_id=1022772951]
+[node name="Rooms" type="Node3D" parent="Map" unique_id=730167419]
 
-[node name="Room_1_0" type="Node3D" parent="Map/Rooms" unique_id=1919442020 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -12)
+[node name="Room_2_0" type="Node3D" parent="Map/Rooms" unique_id=1919442020 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -20)
 script = ExtResource("3_w6pen")
 owned = true
 metadata/room_size = 8
-metadata/unit = Vector2i(1, 0)
-
-[node name="Room_2_0" type="Node3D" parent="Map/Rooms" unique_id=2042004513 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -12)
-script = ExtResource("3_w6pen")
-metadata/room_size = 8
 metadata/unit = Vector2i(2, 0)
 
-[node name="Room_3_0" type="Node3D" parent="Map/Rooms" unique_id=390168616 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -12)
+[node name="Room_3_0" type="Node3D" parent="Map/Rooms" unique_id=1965422868 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -20)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 0)
 
-[node name="Room_4_0" type="Node3D" parent="Map/Rooms" unique_id=632185270 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -12)
+[node name="Room_6_0" type="Node3D" parent="Map/Rooms" unique_id=632459198 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -20)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 0)
+
+[node name="Room_7_0" type="Node3D" parent="Map/Rooms" unique_id=122761134 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -20)
 script = ExtResource("3_w6pen")
 owned = true
 metadata/room_size = 8
-metadata/unit = Vector2i(4, 0)
+metadata/unit = Vector2i(7, 0)
 
-[node name="Room_0_1" type="Node3D" parent="Map/Rooms" unique_id=546261794 instance=ExtResource("2_24tk0")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -20, 0, -4)
+[node name="Room_1_1" type="Node3D" parent="Map/Rooms" unique_id=125585840 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, -12)
 script = ExtResource("3_w6pen")
 owned = true
-metadata/room_size = 8
-metadata/unit = Vector2i(0, 1)
-
-[node name="Room_1_1" type="Node3D" parent="Map/Rooms" unique_id=725008424 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -4)
-script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 1)
 
-[node name="Room_2_1" type="Node3D" parent="Map/Rooms" unique_id=124102402 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -4)
+[node name="Room_2_1" type="Node3D" parent="Map/Rooms" unique_id=2115571458 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -12)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 1)
 
-[node name="Room_3_1" type="Node3D" parent="Map/Rooms" unique_id=1928104794 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -4)
+[node name="Room_3_1" type="Node3D" parent="Map/Rooms" unique_id=158033400 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -12)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 1)
 
-[node name="Room_4_1" type="Node3D" parent="Map/Rooms" unique_id=1073837336 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -4)
+[node name="Room_4_1" type="Node3D" parent="Map/Rooms" unique_id=497039653 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -12)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 1)
 
-[node name="Room_5_1" type="Node3D" parent="Map/Rooms" unique_id=1043022265 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -4)
+[node name="Room_5_1" type="Node3D" parent="Map/Rooms" unique_id=1550509617 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -12)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 1)
 
-[node name="Room_0_2" type="Node3D" parent="Map/Rooms" unique_id=1956156880 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 4)
+[node name="Room_6_1" type="Node3D" parent="Map/Rooms" unique_id=1947139550 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -12)
 script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 1)
+
+[node name="Room_7_1" type="Node3D" parent="Map/Rooms" unique_id=1565227528 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(7, 1)
+
+[node name="Room_8_1" type="Node3D" parent="Map/Rooms" unique_id=1192495215 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, -12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(8, 1)
+
+[node name="Room_0_2" type="Node3D" parent="Map/Rooms" unique_id=2102497831 instance=ExtResource("2_24tk0")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -36, 0, -4)
+script = ExtResource("3_w6pen")
+owned = true
 metadata/room_size = 8
 metadata/unit = Vector2i(0, 2)
 
-[node name="Room_1_2" type="Node3D" parent="Map/Rooms" unique_id=16009058 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 4)
+[node name="Room_1_2" type="Node3D" parent="Map/Rooms" unique_id=939973238 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, -4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 2)
 
-[node name="Room_2_2" type="Node3D" parent="Map/Rooms" unique_id=787544271 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 4)
+[node name="Room_2_2" type="Node3D" parent="Map/Rooms" unique_id=1535430538 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 2)
 
-[node name="Room_3_2" type="Node3D" parent="Map/Rooms" unique_id=1014690131 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 4)
+[node name="Room_3_2" type="Node3D" parent="Map/Rooms" unique_id=398480018 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 2)
 
-[node name="Room_4_2" type="Node3D" parent="Map/Rooms" unique_id=144530073 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 4)
+[node name="Room_4_2" type="Node3D" parent="Map/Rooms" unique_id=2057628417 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 2)
 
-[node name="Room_5_2" type="Node3D" parent="Map/Rooms" unique_id=1063697600 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 20, 0, 4)
+[node name="Room_5_2" type="Node3D" parent="Map/Rooms" unique_id=1423347949 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -4)
 script = ExtResource("3_w6pen")
 owned = true
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 2)
 
-[node name="Room_1_3" type="Node3D" parent="Map/Rooms" unique_id=1167402831 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 12)
+[node name="Room_6_2" type="Node3D" parent="Map/Rooms" unique_id=298711362 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 2)
+
+[node name="Room_7_2" type="Node3D" parent="Map/Rooms" unique_id=1780506560 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(7, 2)
+
+[node name="Room_8_2" type="Node3D" parent="Map/Rooms" unique_id=149907609 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, -4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(8, 2)
+
+[node name="Room_9_2" type="Node3D" parent="Map/Rooms" unique_id=186667573 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 0, -4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(9, 2)
+
+[node name="Room_0_3" type="Node3D" parent="Map/Rooms" unique_id=720472919 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36, 0, 4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(0, 3)
+
+[node name="Room_1_3" type="Node3D" parent="Map/Rooms" unique_id=1474945494 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, 4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 3)
 
-[node name="Room_2_3" type="Node3D" parent="Map/Rooms" unique_id=326795121 instance=ExtResource("2_24tk0")]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -4, 0, 12)
+[node name="Room_2_3" type="Node3D" parent="Map/Rooms" unique_id=1191808081 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 4)
 script = ExtResource("3_w6pen")
-owned = true
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 3)
 
-[node name="Room_3_3" type="Node3D" parent="Map/Rooms" unique_id=410276759 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 12)
+[node name="Room_3_3" type="Node3D" parent="Map/Rooms" unique_id=1043131159 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 3)
 
-[node name="Room_4_3" type="Node3D" parent="Map/Rooms" unique_id=1140484408 instance=ExtResource("2_24tk0")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 12)
+[node name="Room_4_3" type="Node3D" parent="Map/Rooms" unique_id=1322479341 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 4)
 script = ExtResource("3_w6pen")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 3)
+
+[node name="Room_5_3" type="Node3D" parent="Map/Rooms" unique_id=130566504 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(5, 3)
+
+[node name="Room_6_3" type="Node3D" parent="Map/Rooms" unique_id=1342117822 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 3)
+
+[node name="Room_7_3" type="Node3D" parent="Map/Rooms" unique_id=1581927827 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(7, 3)
+
+[node name="Room_8_3" type="Node3D" parent="Map/Rooms" unique_id=1952103664 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, 4)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(8, 3)
+
+[node name="Room_9_3" type="Node3D" parent="Map/Rooms" unique_id=1496402032 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, 36, 0, 4)
+script = ExtResource("3_w6pen")
+owned = true
+metadata/room_size = 8
+metadata/unit = Vector2i(9, 3)
+
+[node name="Room_1_4" type="Node3D" parent="Map/Rooms" unique_id=1900963889 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(1, 4)
+
+[node name="Room_2_4" type="Node3D" parent="Map/Rooms" unique_id=550409702 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(2, 4)
+
+[node name="Room_3_4" type="Node3D" parent="Map/Rooms" unique_id=1019184426 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(3, 4)
+
+[node name="Room_4_4" type="Node3D" parent="Map/Rooms" unique_id=251404163 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(4, 4)
+
+[node name="Room_5_4" type="Node3D" parent="Map/Rooms" unique_id=606323610 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(5, 4)
+
+[node name="Room_6_4" type="Node3D" parent="Map/Rooms" unique_id=984160139 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 4)
+
+[node name="Room_7_4" type="Node3D" parent="Map/Rooms" unique_id=1032318638 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 12)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(7, 4)
+
+[node name="Room_8_4" type="Node3D" parent="Map/Rooms" unique_id=1659508364 instance=ExtResource("2_24tk0")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 28, 0, 12)
+script = ExtResource("3_w6pen")
+owned = true
+metadata/room_size = 8
+metadata/unit = Vector2i(8, 4)
+
+[node name="Room_3_5" type="Node3D" parent="Map/Rooms" unique_id=349809386 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 20)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(3, 5)
+
+[node name="Room_4_5" type="Node3D" parent="Map/Rooms" unique_id=1108713968 instance=ExtResource("2_24tk0")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -4, 0, 20)
+script = ExtResource("3_w6pen")
+owned = true
+metadata/room_size = 8
+metadata/unit = Vector2i(4, 5)
+
+[node name="Room_5_5" type="Node3D" parent="Map/Rooms" unique_id=1254295250 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 20)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(5, 5)
+
+[node name="Room_6_5" type="Node3D" parent="Map/Rooms" unique_id=1608216906 instance=ExtResource("2_24tk0")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 20)
+script = ExtResource("3_w6pen")
+metadata/room_size = 8
+metadata/unit = Vector2i(6, 5)

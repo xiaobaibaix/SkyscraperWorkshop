@@ -20,7 +20,7 @@ const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
 const CAM_HEIGHT := 28.0
 const CAM_SIZE_MIN := 10.0
 const CAM_SIZE_MAX := 80.0
-const CAM_MARGIN := 4.0
+const CAM_MARGIN := 6.0
 
 ## 与 prototype_view.tscn 一致的白班天光/太阳参数。
 const DAY_BG := Color(0.76, 0.87, 0.94)
@@ -174,9 +174,9 @@ func _build(doc: Dictionary, room_scene: PackedScene) -> Node3D:
 	print("[gen_map_preview] map %dx%d cells (%dx%d room units): rooms=%d owned=%d" % [w, h, units_w, units_h, unit_count, owned_count])
 	return root
 
-## 让正交相机默认可见范围完整容纳楼体（按 16:9 视口估算）。
+## 让正交相机默认可见范围完整容纳楼体（按常见的 16:10 游戏窗口估算，留出边距）。
 func _fit_cam_size(w: int, h: int) -> float:
-	var aspect := 16.0 / 9.0
+	var aspect := 1.6
 	var need_h := float(h) + CAM_MARGIN
 	var need_w := (float(w) + CAM_MARGIN) / aspect
 	return clampf(maxf(need_h, need_w), CAM_SIZE_MIN, CAM_SIZE_MAX)
