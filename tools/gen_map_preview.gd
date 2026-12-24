@@ -3,15 +3,14 @@ extends SceneTree
 ##
 ## 数据来自 res://src/data/mall_map.json：
 ##   - units：以 8×8 房间单元（res://src/prefabs/room_unit.tscn，平地板 + 4 根承重柱）为粒度的楼体布局（'#' 为地板单元）；
-##   - rooms：已购买的房间区域——相邻的若干地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
-##     墙体沿该区域“最外圈承重柱”的柱心连线拼出（柱间距 4 格，用分单元墙体预制体 mall_wall_1/2/4 + mall_door）：
-##     例如 2×2 个相邻地板单元 → 最外圈柱线围成 12×12 的房间（每边 3 个 4 格跨间），门洞所在跨间用 1/2 格墙片补齐。
-## 未购买的单元只有一块 8×8 平地板 + 4 根承重柱。
-## 生成的 .tscn 是静态场景：在编辑器里直接打开即可看效果，运行时带正俯视相机 + 拖拽平移/滚轮缩放。
+##   - rooms：已购买的初始房间区域（仅 1F）——相邻地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
+##     墙体沿区域“最外圈承重柱”柱心连线拼出（mall_wall_1/2/4 + mall_door）；
+##   - floors：楼层数（默认 1）；story_height：层高（默认 1.68 = 柱/墙高 1.56 + 楼板厚 0.12）。
+## 楼体从 1F 逐层往上堆：1F 有外围墙 + 承重柱 + 已购买房间墙体；2F 及以上只有外围墙 + 承重柱（平地板 + 4 柱/单元）。
+## 预览相机为正交鸟瞰（斜俯视），可右键/中键平移、滚轮缩放；命令行 `-- --shot=<path>` 自动截图。
 ## 重新生成：
 ##   godot --headless --path . --script res://tools/gen_map_preview.gd
 ## 可选参数：`-- --out=res://some/path.tscn` 改输出路径。
-## 注意：最终 .tscn 可在编辑器里手工微调；本脚本只用于整体重建。
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
@@ -20,11 +19,15 @@ const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
 const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
 const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
-## 正俯视正交相机的高度与默认可见高度（世界单位）；高度只影响裁剪/阴影，不影响正交投影大小。
-const CAM_HEIGHT := 28.0
-const CAM_SIZE_MIN := 10.0
-const CAM_SIZE_MAX := 80.0
-const CAM_MARGIN := 6.0
+## 柱 / 墙高度（与预制体一致，用于相机取景）。
+const COLUMN_HEIGHT := 1.56
+## 正交鸟瞰相机相对楼体的观察方向（从南偏东上方看）。
+const CAM_DIR := Vector3(0.45, 0.62, 1.0)
+const CAM_DISTANCE := 140.0
+const CAM_NEAR := 0.1
+const CAM_FAR := 500.0
+const CAM_ASPECT := 1.6
+const CAM_FIT_MARGIN := 1.06
 
 ## 与 prototype_view.tscn 一致的白班天光/太阳参数。
 const DAY_BG := Color(0.76, 0.87, 0.94)
@@ -72,6 +75,8 @@ func _initialize() -> void:
 
 func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
+	var floors_count := maxi(1, int(doc.get("floors", 1)))
+	var story_height := float(doc.get("story_height", 1.68))
 	var rows_raw = doc.get("units", [])
 	var rows: Array = []
 	if rows_raw is Array:
@@ -94,19 +99,12 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 	root.set_meta("map_w", w)
 	root.set_meta("map_h", h)
 	root.set_meta("room_size", room_size)
+	root.set_meta("floors", floors_count)
+	root.set_meta("story_height", story_height)
 	root.set_meta("source_data", DATA_PATH)
 
-	# ---- 正俯视相机（朝向固定，不可旋转） ----
-	var cam := Camera3D.new()
-	cam.name = "OrthoCamera"
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = _fit_cam_size(w, h)
-	cam.near = 0.1
-	cam.far = 200.0
-	cam.current = true
-	var top_down := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
-	cam.transform = Transform3D(top_down, Vector3(0.0, CAM_HEIGHT, 0.0))
-	root.add_child(cam)
+	# ---- 正交鸟瞰相机（朝向固定不旋转；自动取景把整栋楼放进画面） ----
+	_add_overview_camera(root, w, h, floors_count, story_height)
 
 	# ---- 太阳 + 环境（白班） ----
 	var sun := DirectionalLight3D.new()
@@ -116,7 +114,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 	sun.light_energy = DAY_SUN_E
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_max_distance = 120.0 + float(floors_count) * story_height * 4.0
 	sun.shadow_opacity = 0.5
 	root.add_child(sun)
 
@@ -132,39 +130,149 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 	we.environment = env
 	root.add_child(we)
 
-	# ---- 地板单元：每个 '#' 实例化一个 8×8 房间单元预制体（平地板 + 4 根承重柱） ----
+	# ---- 楼层：1F 在最下，逐层往上堆叠（层高 = 柱/墙高 + 楼板厚） ----
 	var map := Node3D.new()
 	map.name = "Map"
 	root.add_child(map)
+	var floors_root := Node3D.new()
+	floors_root.name = "Floors"
+	map.add_child(floors_root)
+
+	var total_units := 0
+	var total_outer := 0
+	var total_room_walls := 0
+	var total_room_doors := 0
+	for fi in floors_count:
+		var floor_node := Node3D.new()
+		floor_node.name = "Floor_%d" % (fi + 1)
+		floor_node.position = Vector3(0.0, float(fi) * story_height, 0.0)
+		floor_node.set_meta("floor", fi)
+		floors_root.add_child(floor_node)
+
+		# 地板单元（平地板 + 4 根承重柱）：每层都有
+		total_units += _add_floor_units(floor_node, room_scene, rows, units_w, units_h, room_size, w, h)
+		# 外围墙：每层都有（楼体轮廓外圈，每段暴露单元边 8 格 = 两块 4 格墙）
+		total_outer += _add_outer_walls(floor_node, rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
+		# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
+		if fi == 0:
+			var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
+			total_room_walls += int(rc.get("walls", 0))
+			total_room_doors += int(rc.get("doors", 0))
+
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors, story=%.2f: floor_units=%d outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, story_height, total_units, total_outer, total_room_walls, total_room_doors])
+	return root
+
+## 正交鸟瞰相机：从南偏东上方看向整栋楼；自动把楼体包围盒投影居中并取正交 size。
+func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story_height: float) -> void:
+	var building_top := float(floors_count - 1) * story_height + COLUMN_HEIGHT
+	var target := Vector3(0.0, building_top * 0.45, 0.0)
+	var dir := CAM_DIR.normalized()
+	var cam_pos := target + dir * CAM_DISTANCE
+	var look_dir := (target - cam_pos).normalized()
+	var look_basis := Basis.looking_at(look_dir, Vector3.UP)
+	var inv := look_basis.transposed()
+	var min_x := INF
+	var max_x := -INF
+	var min_y := INF
+	var max_y := -INF
+	for cx in [-float(w) / 2.0 - 2.0, float(w) / 2.0 + 2.0]:
+		for cy in [-1.0, building_top + 2.0]:
+			for cz in [-float(h) / 2.0 - 2.0, float(h) / 2.0 + 2.0]:
+				var l: Vector3 = inv * (Vector3(cx, cy, cz) - cam_pos)
+				min_x = minf(min_x, l.x)
+				max_x = maxf(max_x, l.x)
+				min_y = minf(min_y, l.y)
+				max_y = maxf(max_y, l.y)
+	var ccx := (min_x + max_x) * 0.5
+	var ccy := (min_y + max_y) * 0.5
+	cam_pos += look_basis.x * ccx + look_basis.y * ccy
+	var span_w := max_x - min_x
+	var span_h := max_y - min_y
+	var cam_size := maxf(span_h, span_w / CAM_ASPECT) * CAM_FIT_MARGIN
+	var cam := Camera3D.new()
+	cam.name = "OrthoCamera"
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = cam_size
+	cam.near = CAM_NEAR
+	cam.far = CAM_FAR
+	cam.current = true
+	cam.transform = Transform3D(look_basis, cam_pos)
+	root.add_child(cam)
+
+func _add_floor_units(parent: Node3D, room_scene: PackedScene, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int) -> int:
 	var rooms_root := Node3D.new()
 	rooms_root.name = "Rooms"
-	map.add_child(rooms_root)
-
-	var unit_count := 0
+	parent.add_child(rooms_root)
+	var count := 0
 	for uy in units_h:
 		for ux in units_w:
 			if not _unit_present(rows, units_w, units_h, ux, uy):
 				continue
-			var unit_cell := Vector2i(ux, uy)
 			var rn := room_scene.instantiate() as Node3D
 			rn.name = "Room_%d_%d" % [ux, uy]
 			rn.position = Vector3(
 				float(ux * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
 				0.0,
 				float(uy * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
-			rn.set_meta("unit", unit_cell)
+			rn.set_meta("unit", Vector2i(ux, uy))
 			rooms_root.add_child(rn)
-			unit_count += 1
+			count += 1
+	return count
 
-	# ---- 已购买房间的墙体/门框：沿房间区域最外圈承重柱的柱心连线围合 ----
-	# 区域 [ux, uy, uw, uh] 的最外圈柱线：x0 = ux*8 + 2 - W/2，x1 = (ux+uw)*8 - 2 - W/2（z 同理）。
-	# 相邻柱间距 4 格，每条边由 (2*units - 1) 个 4 格跨间组成；门洞所在跨间拆成 1/2 格墙片 + 门框。
+func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scene: PackedScene) -> int:
+	var outer_root := Node3D.new()
+	outer_root.name = "OuterWalls"
+	parent.add_child(outer_root)
+	var count := 0
+	var side_len := float(room_size)
+	for uy in units_h:
+		for ux in units_w:
+			if not _unit_present(rows, units_w, units_h, ux, uy):
+				continue
+			var cx := float(ux * room_size) - float(w) / 2.0 + side_len / 2.0
+			var cz := float(uy * room_size) - float(h) / 2.0 + side_len / 2.0
+			var sides := [
+				["N", Vector2i(0, -1)],
+				["S", Vector2i(0, 1)],
+				["W", Vector2i(-1, 0)],
+				["E", Vector2i(1, 0)],
+			]
+			for sd in sides:
+				var side := String(sd[0])
+				var nb: Vector2i = Vector2i(ux, uy) + (sd[1] as Vector2i)
+				if _unit_present(rows, units_w, units_h, nb.x, nb.y):
+					continue
+				for half in 2:
+					var offset: float = -2.0 + 4.0 * float(half)
+					var pos := Vector3.ZERO
+					var rot_y := 0.0
+					match side:
+						"N":
+							pos = Vector3(cx + offset, 0.0, cz - side_len / 2.0)
+						"S":
+							pos = Vector3(cx + offset, 0.0, cz + side_len / 2.0)
+						"W":
+							pos = Vector3(cx - side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+						"E":
+							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+					var ow = wall_scene.instantiate() as Node3D
+					ow.name = "OuterWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
+					ow.position = pos
+					ow.rotation = Vector3(0.0, rot_y, 0.0)
+					outer_root.add_child(ow)
+					count += 1
+	return count
+
+## 已购买房间的墙体/门框：沿房间区域最外圈承重柱的柱心连线围合（4 格片柱到柱，门洞跨间用 1/2 格片补齐）。
+func _add_room_walls(parent: Node3D, doc: Dictionary, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scenes: Dictionary, door_scene: PackedScene) -> Dictionary:
 	var room_walls_root := Node3D.new()
 	room_walls_root.name = "RoomWalls"
-	map.add_child(room_walls_root)
+	parent.add_child(room_walls_root)
 	var room_doors_root := Node3D.new()
 	room_doors_root.name = "RoomDoors"
-	map.add_child(room_doors_root)
+	parent.add_child(room_doors_root)
 	var room_wall_count := 0
 	var room_door_count := 0
 	var room_count := 0
@@ -238,7 +346,6 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 						while i < 4 and bool(arr[base + i]):
 							run_len += 1
 							i += 1
-						# 连续墙段拆成 4 / 2 / 1 格墙片（4 格片两端落在承重柱上）
 						var pos_cells := run_start
 						var remaining := run_len
 						while remaining > 0:
@@ -296,56 +403,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 					room_doors_root.add_child(dr)
 					room_door_count += 1
 			room_count += 1
-
-	# ---- 最外层围墙：楼体轮廓外圈（相邻地板单元缺失的边）围一圈 4 格墙，高与承重柱齐平 ----
-	# 每个单元边长 8 格 = 两块 4 格墙；相邻单元若也在楼内则这一面不设外墙。
-	var outer_root := Node3D.new()
-	outer_root.name = "OuterWalls"
-	map.add_child(outer_root)
-	var outer_count := 0
-	var side_len := float(room_size)
-	var outer_wall_scene: PackedScene = wall_scenes[4]
-	for uy in units_h:
-		for ux in units_w:
-			if not _unit_present(rows, units_w, units_h, ux, uy):
-				continue
-			var cx := float(ux * room_size) - float(w) / 2.0 + side_len / 2.0
-			var cz := float(uy * room_size) - float(h) / 2.0 + side_len / 2.0
-			var sides := [
-				["N", Vector2i(0, -1)],
-				["S", Vector2i(0, 1)],
-				["W", Vector2i(-1, 0)],
-				["E", Vector2i(1, 0)],
-			]
-			for sd in sides:
-				var side := String(sd[0])
-				var nb: Vector2i = Vector2i(ux, uy) + (sd[1] as Vector2i)
-				if _unit_present(rows, units_w, units_h, nb.x, nb.y):
-					continue
-				for half in 2:
-					var offset: float = -2.0 + 4.0 * float(half)
-					var pos := Vector3.ZERO
-					var rot_y := 0.0
-					match side:
-						"N":
-							pos = Vector3(cx + offset, 0.0, cz - side_len / 2.0)
-						"S":
-							pos = Vector3(cx + offset, 0.0, cz + side_len / 2.0)
-						"W":
-							pos = Vector3(cx - side_len / 2.0, 0.0, cz + offset)
-							rot_y = PI / 2.0
-						"E":
-							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
-							rot_y = PI / 2.0
-					var ow = outer_wall_scene.instantiate() as Node3D
-					ow.name = "OuterWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
-					ow.position = pos
-					ow.rotation = Vector3(0.0, rot_y, 0.0)
-					outer_root.add_child(ow)
-					outer_count += 1
-
-	print("[gen_map_preview] map %dx%d cells (%dx%d room units): floor_units=%d rooms=%d room_walls=%d room_doors=%d outer_walls=%d" % [w, h, units_w, units_h, unit_count, room_count, room_wall_count, room_door_count, outer_count])
-	return root
+	return {"walls": room_wall_count, "doors": room_door_count, "rooms": room_count}
 
 ## 某个房间单元坐标是否在楼体内（'#'）。
 func _unit_present(rows: Array, units_w: int, units_h: int, ux: int, uy: int) -> bool:
@@ -353,13 +411,6 @@ func _unit_present(rows: Array, units_w: int, units_h: int, ux: int, uy: int) ->
 		return false
 	var row := String(rows[uy])
 	return ux < row.length() and row[ux] == "#"
-
-## 让正交相机默认可见范围完整容纳楼体（按常见的 16:10 游戏窗口估算，留出边距）。
-func _fit_cam_size(w: int, h: int) -> float:
-	var aspect := 1.6
-	var need_h := float(h) + CAM_MARGIN
-	var need_w := (float(w) + CAM_MARGIN) / aspect
-	return clampf(maxf(need_h, need_w), CAM_SIZE_MIN, CAM_SIZE_MAX)
 
 func _save(root: Node) -> void:
 	_own(root, root)
