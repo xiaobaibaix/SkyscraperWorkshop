@@ -287,6 +287,8 @@ func _ensure_scene() -> void:
 		return
 	# 确保即使脚本在非典型宿主下也能收到 _unhandled_input（正常场景中覆写该方法时默认也会启用）。
 	set_process_unhandled_input(true)
+	# WASD / 方向键持续移动相机（见 _process）。
+	set_process(true)
 
 	# 节点优先复用 prototype_view.tscn 里摆好的子节点；脚本直接 new() 时（如测试）再按同样参数创建。
 	# 透视相机正俯视（位于楼正上方、垂直向下看，视角固定），高度 CAM_HEIGHT_DEFAULT、视场角 CAM_FOV（可滚轮缩放）。
@@ -1417,7 +1419,36 @@ func _pan_by_pixels(rel: Vector2) -> void:
 		return
 	up_ground = up_ground.normalized()
 	# 拖拽时让画面内容跟随光标：水平反向，竖直沿屏幕上方对应的地面方向。
-	_cam_focus += (-right * rel.x + up_ground * rel.y) * wpp
+	_move_cam_focus((-right * rel.x + up_ground * rel.y) * wpp)
+
+## 键盘持续平移相机：WASD 或方向键（相机高度不变）。
+func _process(delta: float) -> void:
+	if _camera == null:
+		return
+	var ix := 0.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		ix += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		ix -= 1.0
+	var iy := 0.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		iy += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		iy -= 1.0
+	if ix == 0.0 and iy == 0.0:
+		return
+	var right: Vector3 = _cam_basis.x
+	var up_ground: Vector3 = Vector3(_cam_basis.y.x, 0.0, _cam_basis.y.z)
+	if up_ground.length_squared() < 1e-6:
+		return
+	up_ground = up_ground.normalized()
+	# 约 0.9 秒平移一个可视画面高度。
+	var speed: float = _ground_visible_height() * 0.9
+	_move_cam_focus((right * ix + up_ground * iy) * speed * delta)
+
+## 平移相机焦点（保持朝向与高度不变），并限制在楼层范围附近。
+func _move_cam_focus(delta_focus: Vector3) -> void:
+	_cam_focus += delta_focus
 	var lim_x: float = float(_static_w) * 0.5 + CAM_FOCUS_PAD_X
 	var lim_z: float = float(_static_h) * 0.5 + CAM_FOCUS_PAD_Z
 	_cam_focus.x = clampf(_cam_focus.x, -lim_x, lim_x)

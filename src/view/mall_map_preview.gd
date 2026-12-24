@@ -6,7 +6,8 @@ extends Node3D
 ##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
 ##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），far 只包住本层楼板与墙柱，
 ##     因此相机高度可以随楼层升降，但画面里始终只看到目标这一层。
-## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；右键/中键拖拽平移；滚轮缩放。
+## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；
+##       左键/右键/中键拖拽平移，WASD/方向键移动，滚轮缩放（透视楼层视图下 = 升降相机高度）。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
 ##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图。
 
@@ -54,7 +55,7 @@ func _ready() -> void:
 	var max_index := _max_floor_index()
 	set_floor_index(clampi(_init_floor, 0, max_index))
 	set_view_mode("floor" if _init_view == "floor" else "overview")
-	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  RMB/MMB=平移  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
+	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  LMB/RMB/MMB拖拽 或 WASD/方向键=移动  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
 
 func _max_floor_index() -> int:
 	if _floors_root == null:
@@ -117,10 +118,41 @@ func _apply_floor_view() -> void:
 	else:
 		_floor_cam.position.y = cam_y
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_keyboard_move(delta)
 	_frame += 1
 	if _shot_path != "" and not _shot_done and _frame >= SHOT_FRAMES:
 		_take_shot()
+
+## 键盘持续移动相机：WASD 或方向键（相机朝向不变；透视楼层视图下高度不变，仅水平移动）。
+func _keyboard_move(delta: float) -> void:
+	if _camera == null:
+		return
+	var ix := 0.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		ix += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		ix -= 1.0
+	var iy := 0.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		iy += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		iy -= 1.0
+	if ix == 0.0 and iy == 0.0:
+		return
+	var basis := _camera.transform.basis
+	var right := Vector3(basis.x.x, 0.0, basis.x.z)
+	if right.length_squared() < 1e-6:
+		return
+	right = right.normalized()
+	var up_ground := Vector3(basis.y.x, 0.0, basis.y.z)
+	var up_len := up_ground.length()
+	if up_len < 1e-4:
+		return
+	up_ground /= up_len
+	var wpp: float = _world_per_pixel()
+	var speed: float = wpp * 480.0 * delta
+	_translate_ground((right * ix + up_ground * (iy / maxf(up_len, 0.2))) * speed)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera == null:
@@ -133,7 +165,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom_by(ZOOM_OUT)
 			_mark_handled()
-		elif mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
+		elif mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
 				_panning = true
 				_last_pos = mb.position
@@ -177,23 +209,29 @@ func _zoom_by(factor: float) -> void:
 	else:
 		_camera.size = clampf(_camera.size * factor, SIZE_MIN, SIZE_MAX)
 
+## 当前相机在目标平面（俯视楼层时为该层楼面，鸟瞰时为地面 y=0）上的每像素世界尺寸。
+func _world_per_pixel() -> float:
+	if _camera == null:
+		return 0.0
+	var vsize := get_viewport().get_visible_rect().size
+	if vsize.y <= 1.0:
+		return 0.0
+	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return _camera.size / vsize.y
+	# 透视：目标平面上的像素世界尺寸 = 2 * 相机到楼面距离 * tan(fov/2) / 视口高
+	var plane_y := 0.0
+	if _camera == _floor_cam:
+		plane_y = _floor_base_y(_floor_index)
+	var dist: float = maxf(0.1, _cam_origin.y - plane_y)
+	return 2.0 * dist * tan(deg_to_rad(_camera.fov * 0.5)) / vsize.y
+
 ## 在水平地面上平移相机（保持相机朝向不变）：画面内容跟随光标移动。
 func _pan_by_pixels(rel: Vector2) -> void:
 	if _camera == null:
 		return
-	var vsize := get_viewport().get_visible_rect().size
-	if vsize.y <= 1.0:
+	var wpp: float = _world_per_pixel()
+	if wpp <= 0.0:
 		return
-	var wpp: float
-	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
-		wpp = _camera.size / vsize.y
-	else:
-		# 透视：目标平面（楼层楼面）上的像素世界尺寸 = 2 * 相机到楼面距离 * tan(fov/2) / 视口高
-		var plane_y := 0.0
-		if _camera == _floor_cam:
-			plane_y = _floor_base_y(_floor_index)
-		var dist: float = maxf(0.1, _cam_origin.y - plane_y)
-		wpp = 2.0 * dist * tan(deg_to_rad(_camera.fov * 0.5)) / vsize.y
 	var basis := _camera.transform.basis
 	var right := Vector3(basis.x.x, 0.0, basis.x.z)
 	if right.length_squared() < 1e-6:
@@ -204,8 +242,13 @@ func _pan_by_pixels(rel: Vector2) -> void:
 	if up_len < 1e-4:
 		return
 	up_ground /= up_len
-	var move := (-right * rel.x + up_ground * (rel.y / maxf(up_len, 0.2))) * wpp
-	_pan_offset += move
+	_translate_ground((-right * rel.x + up_ground * (rel.y / maxf(up_len, 0.2))) * wpp)
+
+## 把当前相机在水平地面上平移 shift（保持高度与朝向；限制在楼体附近）。
+func _translate_ground(shift: Vector3) -> void:
+	if _camera == null:
+		return
+	_pan_offset += shift
 	_pan_offset.x = clampf(_pan_offset.x, -PAN_LIMIT_X, PAN_LIMIT_X)
 	_pan_offset.z = clampf(_pan_offset.z, -PAN_LIMIT_Z, PAN_LIMIT_Z)
 	_pan_offset.y = 0.0

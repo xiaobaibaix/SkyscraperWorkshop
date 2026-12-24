@@ -22,7 +22,7 @@ const S1_ID := "S1_grid"
 
 const REFRESH_INTERVAL := 0.2
 const MAX_FLOORS := 16
-const HINT_TEXT := "点击楼层按钮切层 · 滚轮缩放 · 右键拖拽平移"
+const HINT_TEXT := "点击楼层按钮切层 · 滚轮缩放 · 右键拖拽 / WASD 移动"
 
 ## 速度选项：0=暂停，1/2/4=倍速（与 SimClock.speed 对应）。
 const SPEED_OPTIONS := [
