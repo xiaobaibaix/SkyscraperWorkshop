@@ -7,3 +7,5 @@
 script = ExtResource("1_main")
 
 [node name="PrototypeView" parent="." instance=ExtResource("2_view")]
+
+[editable path="PrototypeView"]

@@ -42,8 +42,10 @@ const PREFAB_STOCK_BLOCK: PackedScene = preload("res://src/prefabs/stock_block.t
 
 # ---- 尺度与相机 ----
 const CELL_SIZE := 1.0
-## 相机相对注视点（地面 y=0 上的焦点）的偏移：位于楼上方略偏 +Z，略带倾角俯视。
-const CAM_OFFSET := Vector3(0.0, 15.5, 8.0)
+## 正俯视相机：始终位于注视点（地面 y=0 上的焦点）正上方，垂直向下看（视角固定，不产生任何偏转/倾角）。
+const CAM_OFFSET := Vector3(0.0, 15.5, 0.0)
+## 正俯视朝向：x=世界 +X（屏幕右），y=世界 -Z（屏幕上，格子 y 增大方向向下），z=世界 +Y（相机后方，看向 -Y）。
+const CAM_BASIS_TOP_DOWN := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
 const CAM_SIZE_DEFAULT := 15.0
 const CAM_SIZE_MIN := 6.0
 const CAM_SIZE_MAX := 32.0
@@ -283,7 +285,7 @@ func _ensure_scene() -> void:
 	set_process_unhandled_input(true)
 
 	# 节点优先复用 prototype_view.tscn 里摆好的子节点；脚本直接 new() 时（如测试）再按同样参数创建。
-	# 正交相机：位于楼上方略偏 +Z，看向地面焦点；大小约 15（可通过滚轮缩放）。
+	# 正交相机：正俯视（位于楼正上方、垂直向下看，视角固定），大小约 15（可通过滚轮缩放）。
 	_cam_basis = _compute_cam_basis()
 	_camera = get_node_or_null("OrthoCamera") as Camera3D
 	if _camera == null:
@@ -376,10 +378,8 @@ func _ensure_root(node_name: String, parent: Node) -> Node3D:
 	return n
 
 func _compute_cam_basis() -> Basis:
-	var backward: Vector3 = CAM_OFFSET.normalized()
-	var right: Vector3 = Vector3.UP.cross(backward).normalized()
-	var up: Vector3 = backward.cross(right).normalized()
-	return Basis(right, up, backward)
+	# 正俯视：相机局部 -Z 指向世界 -Y（垂直向下），屏幕上方对应世界 -Z；没有任何偏转/倾角。
+	return CAM_BASIS_TOP_DOWN.orthonormalized()
 
 func _apply_camera() -> void:
 	if _camera == null:

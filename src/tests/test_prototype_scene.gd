@@ -708,3 +708,54 @@ func test_right_drag_pan_resists_cursor_warp_and_stale_release() -> void:
 	view._unhandled_input(_mm(Vector2(310, 300), Vector2(10, 0), MOUSE_BUTTON_MASK_MIDDLE))
 	ok((view._cam_focus - f7).length() > 0.001 and (view._cam_focus - f7).length() < 0.5, "middle drag should pan smoothly")
 	view.free()
+
+# ---------------------------------------------------------------------------
+# 正俯视相机：正交、垂直向下（无任何偏转/倾角），平移/缩放后朝向不变
+# ---------------------------------------------------------------------------
+
+func test_camera_is_locked_top_down_orthographic() -> void:
+	var expected_basis: Basis = PrototypeView.CAM_BASIS_TOP_DOWN
+	var expected_offset: Vector3 = PrototypeView.CAM_OFFSET
+	ok(absf(expected_offset.x) < 1e-6 and absf(expected_offset.z) < 1e-6 and expected_offset.y > 0.0,
+		"top-down camera offset should be straight above the focus: " + str(expected_offset))
+
+	# 1) 预制体场景里的 OrthoCamera：正交、正俯视（垂直向下，无任何偏转/倾角）
+	var packed = load("res://src/view/prototype_view.tscn")
+	ok(packed is PackedScene, "prototype_view.tscn should load")
+	if packed is PackedScene:
+		var pv = (packed as PackedScene).instantiate()
+		var cam := pv.get_node_or_null("OrthoCamera") as Camera3D
+		ok(cam != null, "prototype_view.tscn should contain OrthoCamera")
+		if cam != null:
+			eq(cam.projection, Camera3D.PROJECTION_ORTHOGONAL, "camera should be orthographic")
+			ok(cam.transform.basis.is_equal_approx(expected_basis), "prebuilt camera basis should be straight down: " + str(cam.transform.basis))
+			ok((-cam.transform.basis.z).is_equal_approx(Vector3.DOWN), "prebuilt camera should look straight down: " + str(-cam.transform.basis.z))
+			ok(cam.transform.origin.is_equal_approx(expected_offset), "prebuilt camera should sit straight above ground: " + str(cam.transform.origin))
+		pv.free()
+
+	# 2) 运行时（脚本直接 new 的视图）：相机始终正俯视；平移 / 缩放后朝向不变，相机始终在焦点正上方
+	var view = PrototypeView.new()
+	view.setup(null)
+	ok(view._camera != null, "view camera should exist")
+	eq(view._camera.projection, Camera3D.PROJECTION_ORTHOGONAL, "view camera should be orthographic")
+	ok(view._camera.transform.basis.is_equal_approx(expected_basis), "view camera basis should be straight down: " + str(view._camera.transform.basis))
+	ok((-view._camera.transform.basis.z).is_equal_approx(Vector3.DOWN), "view camera forward should be exactly straight down: " + str(-view._camera.transform.basis.z))
+
+	# 平移后：只有焦点在水平面移动，相机朝向不变、始终位于焦点正上方
+	view._unhandled_input(_rmb(Vector2(300, 300), true))
+	view._unhandled_input(_mm(Vector2(360, 340), Vector2(60, 40), MOUSE_BUTTON_MASK_RIGHT))
+	view._unhandled_input(_rmb(Vector2(360, 340), false))
+	ok(view._camera.transform.basis.is_equal_approx(expected_basis), "panning must not rotate the camera")
+	var cam_pos: Vector3 = view._camera.transform.origin
+	ok(absf(cam_pos.x - view._cam_focus.x) < 1e-5 and absf(cam_pos.z - view._cam_focus.z) < 1e-5, "panning must keep the camera straight above the focus")
+	ok(absf(cam_pos.y - expected_offset.y) < 1e-5, "panning must not change camera height")
+
+	# 缩放后：朝向仍不变
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(360, 340)
+	view._unhandled_input(wheel)
+	ok(view._camera.transform.basis.is_equal_approx(expected_basis), "zooming must not rotate the camera")
+	ok((-view._camera.transform.basis.z).is_equal_approx(Vector3.DOWN), "camera stays straight down after zoom")
+	view.free()

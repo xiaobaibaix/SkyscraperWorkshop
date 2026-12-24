@@ -15,7 +15,7 @@ ambient_light_energy = 0.95
 script = ExtResource("1_tsmms")
 
 [node name="OrthoCamera" type="Camera3D" parent="." unique_id=2068164071]
-transform = Transform3D(1, 0, 0, 0, 0.45864293, 0.8886206, 0, -0.8886207, 0.4586429, 0, 15.5, 8)
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 15.5, 0)
 projection = 1
 current = true
 size = 15.0
