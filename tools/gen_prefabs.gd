@@ -45,6 +45,14 @@ const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 # ---- 商场楼体部件配色 ----
 const COL_ROOM_FLOOR := Color(0.18, 0.20, 0.26)
 const COL_ROOF := Color(0.25, 0.27, 0.34)
+# 室外环境 / 地形配色
+const COL_TERRAIN_GROUND := Color(0.42, 0.55, 0.36)
+const COL_TERRAIN_PLAZA := Color(0.64, 0.64, 0.67)
+const COL_TERRAIN_ROAD := Color(0.20, 0.21, 0.24)
+const COL_TERRAIN_ROAD_DASH := Color(0.88, 0.86, 0.78)
+const COL_TREE_TRUNK := Color(0.36, 0.26, 0.18)
+const COL_TREE_LOW := Color(0.24, 0.48, 0.26)
+const COL_TREE_HIGH := Color(0.33, 0.59, 0.32)
 const COL_COLUMN_BASE := Color(0.46, 0.49, 0.56)
 const COL_COLUMN_SHAFT := Color(0.66, 0.69, 0.75)
 const COL_COLUMN_CAP := Color(0.86, 0.88, 0.92)
@@ -90,6 +98,11 @@ func _initialize() -> void:
 	_gen_room_unit()
 	_gen_room_unit_bare()
 	_gen_roof_unit()
+	_gen_terrain_ground()
+	_gen_terrain_plaza()
+	_gen_terrain_road_h()
+	_gen_terrain_road_v()
+	_gen_terrain_tree()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -193,6 +206,54 @@ func _gen_roof_unit() -> void:
 	r.set_meta("kind", "roof")
 	_box(r, "Roof", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOF)
 	_save(r, "roof_unit.tscn")
+
+# ---- 室外环境 / 地形（mall_map_preview 楼体四周的场地） ------------------------
+# 草地基底：150×110 大平板，顶面 y = -0.30（低于楼体地面 0）。
+func _gen_terrain_ground() -> void:
+	var r := _root("TerrainGround")
+	r.set_meta("kind", "terrain")
+	_box(r, "Body", Vector3(0.0, -0.45, 0.0), Vector3(150.0, 0.30, 110.0), COL_TERRAIN_GROUND)
+	_save(r, "terrain_ground.tscn")
+
+# 楼前广场 / 铺装：104×72 混凝土板，顶面 y = -0.06（比楼体地面略低）。
+func _gen_terrain_plaza() -> void:
+	var r := _root("TerrainPlaza")
+	r.set_meta("kind", "terrain")
+	_box(r, "Body", Vector3(0.0, -0.18, 0.0), Vector3(104.0, 0.24, 72.0), COL_TERRAIN_PLAZA)
+	_save(r, "terrain_plaza.tscn")
+
+# 横向道路（东西向）：120×8 沥青路面 + 中间虚线，顶面 y = -0.08。
+func _gen_terrain_road_h() -> void:
+	var r := _root("TerrainRoadH")
+	r.set_meta("kind", "terrain")
+	_box(r, "Body", Vector3(0.0, -0.11, 0.0), Vector3(120.0, 0.06, 8.0), COL_TERRAIN_ROAD)
+	var i := 0
+	for x in range(-52, 53, 8):
+		_box(r, "Dash_%d" % i, Vector3(float(x), -0.075, 0.0), Vector3(3.6, 0.02, 0.26), COL_TERRAIN_ROAD_DASH)
+		i += 1
+	_save(r, "terrain_road_h.tscn")
+
+# 纵向道路（南北向）：8×72 沥青路面 + 中间虚线，顶面 y = -0.08。
+func _gen_terrain_road_v() -> void:
+	var r := _root("TerrainRoadV")
+	r.set_meta("kind", "terrain")
+	_box(r, "Body", Vector3(0.0, -0.11, 0.0), Vector3(8.0, 0.06, 72.0), COL_TERRAIN_ROAD)
+	var i := 0
+	for z in range(-32, 33, 8):
+		_box(r, "Dash_%d" % i, Vector3(0.0, -0.075, float(z)), Vector3(0.26, 0.02, 3.6), COL_TERRAIN_ROAD_DASH)
+		i += 1
+	_save(r, "terrain_road_v.tscn")
+
+# 行道树：树干 + 两层锥形树冠，总高约 2.6；实例放在地面/广场顶面上。
+func _gen_terrain_tree() -> void:
+	var r := _root("TerrainTree")
+	r.set_meta("kind", "terrain")
+	_box(r, "Trunk", Vector3(0.0, 0.45, 0.0), Vector3(0.22, 0.90, 0.22), COL_TREE_TRUNK)
+	var low := _cone(r, "FoliageLow", Vector3(0.0, 1.35, 0.0), COL_TREE_LOW)
+	low.scale = Vector3(4.6, 4.0, 4.6)
+	var high := _cone(r, "FoliageHigh", Vector3(0.0, 2.10, 0.0), COL_TREE_HIGH)
+	high.scale = Vector3(3.4, 3.2, 3.4)
+	_save(r, "terrain_tree.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)

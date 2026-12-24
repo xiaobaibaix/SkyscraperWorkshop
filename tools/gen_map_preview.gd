@@ -21,6 +21,19 @@ const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
 const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
 const PREFAB_ROOM_UNIT_BARE := "res://src/prefabs/room_unit_bare.tscn"
 const PREFAB_ROOF_UNIT := "res://src/prefabs/roof_unit.tscn"
+const PREFAB_TERRAIN_GROUND := "res://src/prefabs/terrain_ground.tscn"
+const PREFAB_TERRAIN_PLAZA := "res://src/prefabs/terrain_plaza.tscn"
+const PREFAB_TERRAIN_ROAD_H := "res://src/prefabs/terrain_road_h.tscn"
+const PREFAB_TERRAIN_ROAD_V := "res://src/prefabs/terrain_road_v.tscn"
+const PREFAB_TERRAIN_TREE := "res://src/prefabs/terrain_tree.tscn"
+
+## 室外场地尺寸（与 terrain_*.tscn 预制体一致）：草地基底、铺装广场、环路位置与地面高度。
+const TERRAIN_GROUND_W := 150.0
+const TERRAIN_GROUND_D := 110.0
+const TERRAIN_GROUND_TOP := -0.30
+const TERRAIN_PLAZA_TOP := -0.06
+const TERRAIN_ROAD_OFFSET_X := 56.0
+const TERRAIN_ROAD_OFFSET_Z := 40.0
 const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
 const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
@@ -80,6 +93,14 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 屋顶板预制体缺失: %s" % PREFAB_ROOF_UNIT)
 		quit(1)
 		return
+	var terrain_scenes := {}
+	for tdef in [["ground", PREFAB_TERRAIN_GROUND], ["plaza", PREFAB_TERRAIN_PLAZA], ["road_h", PREFAB_TERRAIN_ROAD_H], ["road_v", PREFAB_TERRAIN_ROAD_V], ["tree", PREFAB_TERRAIN_TREE]]:
+		var ts = load(String(tdef[1]))
+		if not (ts is PackedScene):
+			push_error("[gen_map_preview] 地形预制体缺失: %s" % String(tdef[1]))
+			quit(1)
+			return
+		terrain_scenes[String(tdef[0])] = ts
 	var wall_scenes := {}
 	for n in [1, 2, 4]:
 		var ws = load(PREFAB_WALL % n)
@@ -93,11 +114,11 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 门框预制体缺失: %s" % PREFAB_DOOR)
 		quit(1)
 		return
-	var root := _build(doc, room_scene, bare_scene, roof_scene, wall_scenes, door_scene)
+	var root := _build(doc, room_scene, bare_scene, roof_scene, terrain_scenes, wall_scenes, door_scene)
 	_save(root)
 	quit(0)
 
-func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, roof_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
+func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, roof_scene: PackedScene, terrain_scenes: Dictionary, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
 	var story_height := float(doc.get("story_height", 1.68))
 	var rows_raw = doc.get("units", [])
@@ -244,11 +265,66 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 				roof_root.add_child(rf)
 				roof_count += 1
 
+	# ---- 室外环境 / 地形：草地基底 + 铺装广场 + 环路 + 行道树，衬托楼体 ----
+	var tree_count := _add_terrain(root, terrain_scenes)
+
 	var tier_desc := ""
 	for t in tiers:
 		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count])
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d trees=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count, tree_count])
 	return root
+
+## 室外环境：草地基底、铺装广场、环路（南北横向 + 东西纵向）和行道树，全部实例化 terrain_*.tscn 预制体。
+func _add_terrain(root: Node3D, scenes: Dictionary) -> int:
+	var terrain := Node3D.new()
+	terrain.name = "Terrain"
+	root.add_child(terrain)
+	var ground = (scenes["ground"] as PackedScene).instantiate() as Node3D
+	ground.name = "Ground"
+	terrain.add_child(ground)
+	var plaza = (scenes["plaza"] as PackedScene).instantiate() as Node3D
+	plaza.name = "Plaza"
+	terrain.add_child(plaza)
+	var roads := Node3D.new()
+	roads.name = "Roads"
+	terrain.add_child(roads)
+	for rd in [
+		["Road_N", "road_h", Vector3(0.0, 0.0, -TERRAIN_ROAD_OFFSET_Z)],
+		["Road_S", "road_h", Vector3(0.0, 0.0, TERRAIN_ROAD_OFFSET_Z)],
+		["Road_W", "road_v", Vector3(-TERRAIN_ROAD_OFFSET_X, 0.0, 0.0)],
+		["Road_E", "road_v", Vector3(TERRAIN_ROAD_OFFSET_X, 0.0, 0.0)],
+	]:
+		var rnode := (scenes[String(rd[1])] as PackedScene).instantiate() as Node3D
+		rnode.name = String(rd[0])
+		rnode.position = rd[2]
+		roads.add_child(rnode)
+	var trees_root := Node3D.new()
+	trees_root.name = "Trees"
+	terrain.add_child(trees_root)
+	var tree_scene: PackedScene = scenes["tree"]
+	var spots: Array = []
+	# 广场四周行道树（站在广场顶面 -0.06）
+	for tz in [-30.0, -18.0, -6.0, 6.0, 18.0, 30.0]:
+		spots.append(Vector3(-46.0, TERRAIN_PLAZA_TOP, tz))
+		spots.append(Vector3(46.0, TERRAIN_PLAZA_TOP, tz))
+	for tx in [-30.0, -18.0, -6.0, 6.0, 18.0, 30.0]:
+		spots.append(Vector3(tx, TERRAIN_PLAZA_TOP, -30.0))
+		spots.append(Vector3(tx, TERRAIN_PLAZA_TOP, 30.0))
+	# 环路外侧草地上的树（站在草地顶面 -0.30）
+	for tx in [-66.0, -52.0, 52.0, 66.0]:
+		spots.append(Vector3(tx, TERRAIN_GROUND_TOP, -50.0))
+		spots.append(Vector3(tx, TERRAIN_GROUND_TOP, 50.0))
+	for tz in [-30.0, -15.0, 0.0, 15.0, 30.0]:
+		spots.append(Vector3(-68.0, TERRAIN_GROUND_TOP, tz))
+		spots.append(Vector3(68.0, TERRAIN_GROUND_TOP, tz))
+	var idx := 0
+	for sp in spots:
+		var tr := tree_scene.instantiate() as Node3D
+		tr.name = "Tree_%02d" % idx
+		tr.position = sp
+		trees_root.add_child(tr)
+		idx += 1
+	return idx
 
 ## 按分段收进量生成某层的单元平面：把 base units 限制在外接矩形内缩 inset 个单元后的区域内，
 ## 区域外的格一律为 '.'（例如 inset 1 = 四周各收 1 个 8×8 单元 = 下一圈）。
@@ -276,9 +352,11 @@ func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story
 	var ty := tan(deg_to_rad(OVERVIEW_FOV * 0.5))
 	var tx := ty * CAM_ASPECT
 	var need_d := 10.0
-	for cx in [-float(w) / 2.0 - 2.0, float(w) / 2.0 + 2.0]:
+	var bx := maxf(float(w) / 2.0 + 2.0, TERRAIN_GROUND_W / 2.0 + 3.0)
+	var bz := maxf(float(h) / 2.0 + 2.0, TERRAIN_GROUND_D / 2.0 + 3.0)
+	for cx in [-bx, bx]:
 		for cy in [-1.0, building_top + 2.0]:
-			for cz in [-float(h) / 2.0 - 2.0, float(h) / 2.0 + 2.0]:
+			for cz in [-bz, bz]:
 				var v: Vector3 = Vector3(cx, cy, cz) - target
 				var lx: float = absf(look_basis.x.dot(v))
 				var ly: float = absf(look_basis.y.dot(v))

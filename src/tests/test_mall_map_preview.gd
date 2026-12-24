@@ -9,7 +9,7 @@ extends "res://src/tests/test_base.gd"
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare", "roof_unit"]
+const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare", "roof_unit", "terrain_ground", "terrain_plaza", "terrain_road_h", "terrain_road_v", "terrain_tree"]
 const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
@@ -251,6 +251,58 @@ func test_roof_unit_prefab_is_flat_slab() -> void:
 			ok(absf(rm.position.y + box.size.y * 0.5) < 1e-4, "roof slab top surface should be at local y=0")
 	ok(rf.get_node_or_null("Columns") == null, "roof unit should not have columns")
 	eq(rf.get_child_count(), 1, "roof unit should only contain the roof slab")
+
+func test_terrain_prefabs_structure() -> void:
+	# 草地基底 150×110，顶面 -0.30
+	var gp = load("res://src/prefabs/terrain_ground.tscn")
+	ok(gp is PackedScene, "terrain_ground.tscn should load")
+	if gp is PackedScene:
+		var g = (gp as PackedScene).instantiate()
+		var gb := g.get_node_or_null("Body") as MeshInstance3D
+		ok(gb != null and gb.mesh is BoxMesh, "terrain ground should have a Body BoxMesh")
+		if gb != null and gb.mesh is BoxMesh:
+			var gs := (gb.mesh as BoxMesh).size
+			ok(is_equal_approx(gs.x, 150.0) and is_equal_approx(gs.z, 110.0), "ground slab should be 150x110: " + str(gs))
+			ok(absf(gb.position.y + gs.y * 0.5 - (-0.30)) < 1e-3, "ground top should be at y=-0.30")
+		g.free()
+	# 广场 104×72，顶面 -0.06
+	var pp = load("res://src/prefabs/terrain_plaza.tscn")
+	ok(pp is PackedScene, "terrain_plaza.tscn should load")
+	if pp is PackedScene:
+		var pz = (pp as PackedScene).instantiate()
+		var pb := pz.get_node_or_null("Body") as MeshInstance3D
+		ok(pb != null and pb.mesh is BoxMesh, "plaza should have a Body BoxMesh")
+		if pb != null and pb.mesh is BoxMesh:
+			var ps := (pb.mesh as BoxMesh).size
+			ok(is_equal_approx(ps.x, 104.0) and is_equal_approx(ps.z, 72.0), "plaza slab should be 104x72: " + str(ps))
+			ok(absf(pb.position.y + ps.y * 0.5 - (-0.06)) < 1e-3, "plaza top should be at y=-0.06")
+		pz.free()
+	# 道路：横向 120×8，纵向 8×72，带中间虚线
+	for rd in [["terrain_road_h.tscn", 120.0, 8.0], ["terrain_road_v.tscn", 8.0, 72.0]]:
+		var rp = load("res://src/prefabs/%s" % String(rd[0]))
+		ok(rp is PackedScene, String(rd[0]) + " should load")
+		if rp is PackedScene:
+			var rr = (rp as PackedScene).instantiate()
+			var rb := rr.get_node_or_null("Body") as MeshInstance3D
+			ok(rb != null and rb.mesh is BoxMesh, "road should have a Body BoxMesh")
+			if rb != null and rb.mesh is BoxMesh:
+				var rs := (rb.mesh as BoxMesh).size
+				ok(is_equal_approx(rs.x, float(rd[1])) and is_equal_approx(rs.z, float(rd[2])), "road slab size mismatch: " + str(rs))
+			var dashes := 0
+			for c in rr.get_children():
+				if String(c.name).begins_with("Dash_"):
+					dashes += 1
+			ok(dashes >= 8, "road should carry center dashes, got %d" % dashes)
+			rr.free()
+	# 树：Trunk + FoliageLow + FoliageHigh
+	var tp = load("res://src/prefabs/terrain_tree.tscn")
+	ok(tp is PackedScene, "terrain_tree.tscn should load")
+	if tp is PackedScene:
+		var tr = (tp as PackedScene).instantiate()
+		ok(tr.get_node_or_null("Trunk") is MeshInstance3D, "tree should have a Trunk mesh")
+		ok(tr.get_node_or_null("FoliageLow") is MeshInstance3D, "tree should have lower foliage")
+		ok(tr.get_node_or_null("FoliageHigh") is MeshInstance3D, "tree should have upper foliage")
+		tr.free()
 
 ## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
 func _prefab_top_y(root: Node) -> float:
@@ -595,4 +647,38 @@ func test_mall_map_preview_scene_structure() -> void:
 							on_door = true
 							break
 					ok(on_column or on_door, "room wall end must land on an outer-ring column or a door frame, got %s (wall %s)" % [str(end_pt), String(wn.name)])
+	# 室外环境 / 地形：草地 + 广场 + 环路 + 行道树
+	var terrain := inst.get_node_or_null("Terrain")
+	ok(terrain != null, "preview should contain a Terrain node")
+	if terrain != null:
+		var tground := terrain.get_node_or_null("Ground")
+		ok(tground != null and tground.scene_file_path.ends_with("terrain_ground.tscn"), "Terrain/Ground should be terrain_ground.tscn")
+		var tplaza := terrain.get_node_or_null("Plaza")
+		ok(tplaza != null and tplaza.scene_file_path.ends_with("terrain_plaza.tscn"), "Terrain/Plaza should be terrain_plaza.tscn")
+		var troads := terrain.get_node_or_null("Roads")
+		ok(troads != null and troads.get_child_count() == 4, "Terrain/Roads should hold 4 road strips")
+		if troads != null:
+			for rn in ["Road_N", "Road_S", "Road_W", "Road_E"]:
+				var rnode := troads.get_node_or_null(rn) as Node3D
+				ok(rnode != null, "missing " + rn)
+				if rnode != null:
+					var want_path := "terrain_road_h.tscn" if rn in ["Road_N", "Road_S"] else "terrain_road_v.tscn"
+					ok(rnode.scene_file_path.ends_with(want_path), rn + " should use " + want_path)
+					var want_pos := Vector3.ZERO
+					match rn:
+						"Road_N": want_pos = Vector3(0, 0, -40)
+						"Road_S": want_pos = Vector3(0, 0, 40)
+						"Road_W": want_pos = Vector3(-56, 0, 0)
+						"Road_E": want_pos = Vector3(56, 0, 0)
+					ok(rnode.position.is_equal_approx(want_pos), rn + " position mismatch: " + str(rnode.position))
+		var ttrees := terrain.get_node_or_null("Trees")
+		ok(ttrees != null, "Terrain should contain Trees")
+		if ttrees != null:
+			ok(ttrees.get_child_count() >= 30, "Terrain should have a good number of trees, got %d" % ttrees.get_child_count())
+			for tc in ttrees.get_children():
+				ok(tc.scene_file_path.ends_with("terrain_tree.tscn"), "tree should be a terrain_tree.tscn instance")
+				var tpos: Vector3 = (tc as Node3D).position
+				var on_plaza: bool = absf(tpos.x) <= 52.0 and absf(tpos.y - (-0.06)) < 1e-3
+				var on_ground: bool = absf(tpos.y - (-0.30)) < 1e-3
+				ok(on_plaza or on_ground, "tree should stand on the plaza (-0.06) or ground (-0.30): " + str(tpos))
 	inst.free()

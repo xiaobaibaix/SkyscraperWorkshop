@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_to7ks"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hqpoo"]
+albedo_color = Color(0.2, 0.21, 0.24, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_bqqy4"]
+size = Vector3(8, 0.06, 72)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4is13"]
+albedo_color = Color(0.88, 0.86, 0.78, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_teeum"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_mrhk5"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yyiks"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yar6y"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_rnjos"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ddkni"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_iofke"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_vg0b4"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_g4ocv"]
+size = Vector3(0.26, 0.02, 3.6)
+
+[node name="TerrainRoadV" type="Node3D" unique_id=1043209958]
+script = ExtResource("1_to7ks")
+metadata/kind = "terrain"
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=535097802]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.11, 0)
+material_override = SubResource("StandardMaterial3D_hqpoo")
+mesh = SubResource("BoxMesh_bqqy4")
+
+[node name="Dash_0" type="MeshInstance3D" parent="." unique_id=224437905]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, -32)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_teeum")
+
+[node name="Dash_1" type="MeshInstance3D" parent="." unique_id=122328393]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, -24)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_mrhk5")
+
+[node name="Dash_2" type="MeshInstance3D" parent="." unique_id=737509061]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, -16)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_yyiks")
+
+[node name="Dash_3" type="MeshInstance3D" parent="." unique_id=138461112]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, -8)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_yar6y")
+
+[node name="Dash_4" type="MeshInstance3D" parent="." unique_id=842902483]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, 0)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_rnjos")
+
+[node name="Dash_5" type="MeshInstance3D" parent="." unique_id=925293461]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, 8)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_ddkni")
+
+[node name="Dash_6" type="MeshInstance3D" parent="." unique_id=1466960602]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, 16)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_iofke")
+
+[node name="Dash_7" type="MeshInstance3D" parent="." unique_id=564067947]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, 24)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_vg0b4")
+
+[node name="Dash_8" type="MeshInstance3D" parent="." unique_id=248971063]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.075, 32)
+material_override = SubResource("StandardMaterial3D_4is13")
+mesh = SubResource("BoxMesh_g4ocv")
