@@ -351,17 +351,18 @@ func _gen_prototype_view() -> void:
 	root.set_script(view_script)
 	var cm: Dictionary = view_script.get_script_constant_map() if view_script != null else {}
 
-	# 相机：正俯视，与 prototype_view.gd 的 CAM_OFFSET / CAM_BASIS_TOP_DOWN 保持一致。
-	var offset: Vector3 = cm.get("CAM_OFFSET", Vector3(0.0, 15.5, 0.0))
-	var basis: Basis = cm.get("CAM_BASIS_TOP_DOWN", Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)))
+	# 相机：透视正俯视，与 prototype_view.gd 的 CAM_HEIGHT_DEFAULT / CAM_FOV / CAM_BASIS_TOP_DOWN 保持一致。
+	var cam_height: float = cm.get("CAM_HEIGHT_DEFAULT", 16.0)
+	var cam_fov: float = cm.get("CAM_FOV", 50.0)
+	var cam_b: Basis = cm.get("CAM_BASIS_TOP_DOWN", Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)))
 	var cam := Camera3D.new()
-	cam.name = "OrthoCamera"
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 15.0
+	cam.name = "TopDownCamera"
+	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	cam.fov = cam_fov
 	cam.near = 0.1
 	cam.far = 200.0
 	cam.current = true
-	cam.transform = Transform3D(basis.orthonormalized(), offset)
+	cam.transform = Transform3D(cam_b.orthonormalized(), Vector3(0.0, cam_height, 0.0))
 	root.add_child(cam)
 
 	# 平行光：场景里预建为白班（DAY）参数，方便编辑器里直接看到受光效果；

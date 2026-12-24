@@ -294,17 +294,22 @@ func test_mall_map_preview_scene_structure() -> void:
 		ok(absf(cam.transform.basis.x.y) < 1e-3, "overview camera should have no roll (right axis horizontal)")
 		ok(cam.size > 0.0, "camera ortho size should be positive")
 
-	# 楼层俯视相机：正俯视；初始取景 1F，near 切在 1F 柱/墙顶略下（2F 楼板底面之下），far 只覆盖 1F 楼板与墙柱
+	# 楼层俯视相机：透视正俯视；初始取景 1F，near 切在 1F 柱/墙顶略下（2F 楼板底面之下），far 只覆盖 1F 楼板与墙柱
 	var fcam := inst.get_node_or_null("FloorCamera") as Camera3D
 	ok(fcam != null, "preview should contain FloorCamera for single-floor top-down view")
 	if fcam != null:
-		eq(fcam.projection, Camera3D.PROJECTION_ORTHOGONAL, "floor camera should be orthographic")
+		eq(fcam.projection, Camera3D.PROJECTION_PERSPECTIVE, "floor camera should be perspective")
+		ok(fcam.fov > 10.0 and fcam.fov < 120.0, "floor camera should have a usable fov: %f" % fcam.fov)
 		ok((-fcam.transform.basis.z).is_equal_approx(Vector3.DOWN), "floor camera should look straight down")
 		ok(fcam.transform.basis.is_equal_approx(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))), "floor camera should be locked top-down")
 		var cut_y: float = fcam.position.y - fcam.near
 		ok(cut_y <= 1.56 and cut_y >= 1.50, "floor camera near plane should cut just below floor 1 column/wall top (%.3f)" % cut_y)
 		var bottom_y: float = fcam.position.y - fcam.far
 		ok(bottom_y <= -0.12 and bottom_y > -1.0, "floor camera far plane should cover floor 1 slab but clip the floor below (%.3f)" % bottom_y)
+		# 初始高度应能让整层楼（使用 CAM_ASPECT 估算的宽高比）完整进入画面
+		var vis_h: float = 2.0 * fcam.position.y * tan(deg_to_rad(fcam.fov * 0.5))
+		ok(vis_h >= float(h), "floor camera visible height should cover the floor depth: %.1f >= %d" % [vis_h, h])
+		ok(vis_h * 1.6 >= float(w), "floor camera visible width should cover the floor width: %.1f >= %d" % [vis_h * 1.6, w])
 
 	var floors_root := inst.get_node_or_null("Map/Floors")
 	ok(floors_root != null, "preview should contain Map/Floors")

@@ -42,13 +42,14 @@ const PREFAB_STOCK_BLOCK: PackedScene = preload("res://src/prefabs/stock_block.t
 
 # ---- 尺度与相机 ----
 const CELL_SIZE := 1.0
-## 正俯视相机：始终位于注视点（地面 y=0 上的焦点）正上方，垂直向下看（视角固定，不产生任何偏转/倾角）。
-const CAM_OFFSET := Vector3(0.0, 15.5, 0.0)
+## 透视正俯视相机：始终位于注视点（地面 y=0 上的焦点）正上方，垂直向下看（视角固定，不产生任何偏转/倾角）。
+## 相机高度决定视野大小（滚轮缩放 = 升降相机高度）；垂直视场角 CAM_FOV。
+const CAM_HEIGHT_DEFAULT := 16.0
+const CAM_HEIGHT_MIN := 6.4
+const CAM_HEIGHT_MAX := 34.5
+const CAM_FOV := 50.0
 ## 正俯视朝向：x=世界 +X（屏幕右），y=世界 -Z（屏幕上，格子 y 增大方向向下），z=世界 +Y（相机后方，看向 -Y）。
 const CAM_BASIS_TOP_DOWN := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
-const CAM_SIZE_DEFAULT := 15.0
-const CAM_SIZE_MIN := 6.0
-const CAM_SIZE_MAX := 32.0
 const CAM_FOCUS_PAD_X := 8.0
 const CAM_FOCUS_PAD_Z := 6.0
 const CAM_WHEEL_ZOOM_IN := 0.88
@@ -197,6 +198,8 @@ const PAN_MOUSE_MASK := MOUSE_BUTTON_MASK_RIGHT | MOUSE_BUTTON_MASK_MIDDLE
 # ---- 相机 ----
 var _cam_focus: Vector3 = Vector3.ZERO
 var _cam_basis: Basis = Basis.IDENTITY
+## 相机在注视点正上方的高度（透视相机靠升降高度缩放）。
+var _cam_height: float = CAM_HEIGHT_DEFAULT
 var _panning: bool = false
 var _pan_last_pos: Vector2 = Vector2.ZERO
 var _pan_has_last: bool = false
@@ -220,6 +223,7 @@ func setup(world) -> void:
 	if _floor >= _floor_count:
 		_floor = _floor_count - 1
 	_cam_focus = Vector3.ZERO
+	_cam_height = CAM_HEIGHT_DEFAULT
 	_static_valid = false
 	_apply_camera()
 	_update_lighting(true)
@@ -285,17 +289,19 @@ func _ensure_scene() -> void:
 	set_process_unhandled_input(true)
 
 	# 节点优先复用 prototype_view.tscn 里摆好的子节点；脚本直接 new() 时（如测试）再按同样参数创建。
-	# 正交相机：正俯视（位于楼正上方、垂直向下看，视角固定），大小约 15（可通过滚轮缩放）。
+	# 透视相机正俯视（位于楼正上方、垂直向下看，视角固定），高度 CAM_HEIGHT_DEFAULT、视场角 CAM_FOV（可滚轮缩放）。
 	_cam_basis = _compute_cam_basis()
-	_camera = get_node_or_null("OrthoCamera") as Camera3D
+	_camera = get_node_or_null("TopDownCamera") as Camera3D
+	if _camera == null:
+		_camera = get_node_or_null("OrthoCamera") as Camera3D
 	if _camera == null:
 		_camera = Camera3D.new()
-		_camera.name = "OrthoCamera"
-		_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-		_camera.size = CAM_SIZE_DEFAULT
-		_camera.near = 0.1
-		_camera.far = 200.0
+		_camera.name = "TopDownCamera"
 		add_child(_camera)
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_camera.fov = CAM_FOV
+	_camera.near = 0.1
+	_camera.far = 200.0
 	_camera.current = true
 	_apply_camera()
 
@@ -384,7 +390,11 @@ func _compute_cam_basis() -> Basis:
 func _apply_camera() -> void:
 	if _camera == null:
 		return
-	_camera.transform = Transform3D(_cam_basis, _cam_focus + CAM_OFFSET)
+	_camera.transform = Transform3D(_cam_basis, _cam_focus + Vector3(0.0, _cam_height, 0.0))
+
+## 地面平面上的可见高度（世界单位）：透视相机正俯视时 = 2 * 高度 * tan(fov/2)。
+func _ground_visible_height() -> float:
+	return 2.0 * _cam_height * tan(deg_to_rad(CAM_FOV * 0.5))
 
 func _get_mat(color: Color, emission: float = 0.0) -> StandardMaterial3D:
 	var key := "%d:%d" % [color.to_rgba32(), int(round(emission * 100.0))]
@@ -1392,13 +1402,15 @@ func _pan_max_step() -> float:
 func _zoom_by(factor: float) -> void:
 	if _camera == null:
 		return
-	_camera.size = clampf(_camera.size * factor, CAM_SIZE_MIN, CAM_SIZE_MAX)
+	# 透视俯视：滚轮缩放 = 升降相机高度（factor < 1 降低相机 = 拉近放大）。
+	_cam_height = clampf(_cam_height * factor, CAM_HEIGHT_MIN, CAM_HEIGHT_MAX)
+	_apply_camera()
 
 func _pan_by_pixels(rel: Vector2) -> void:
 	if _camera == null:
 		return
 	var vsize: Vector2 = _visible_size()
-	var wpp: float = _camera.size / vsize.y
+	var wpp: float = _ground_visible_height() / vsize.y
 	var right: Vector3 = _cam_basis.x
 	var up_ground: Vector3 = Vector3(_cam_basis.y.x, 0.0, _cam_basis.y.z)
 	if up_ground.length_squared() < 1e-6:

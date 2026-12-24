@@ -3,8 +3,8 @@ extends Node3D
 ##
 ## 用途：设计评审，两种机位（相机朝向都固定，不旋转）：
 ##   - overview（默认）：正交鸟瞰，从南偏东上方看整栋 10 层堆叠的楼；
-##   - floor：正俯视楼层视图。相机放在目标层楼面上方 FLOOR_CAM_ABOVE，用动态近裁剪面（near）
-##     切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），far 只包住本层楼板与墙柱，
+##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
+##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），far 只包住本层楼板与墙柱，
 ##     因此相机高度可以随楼层升降，但画面里始终只看到目标这一层。
 ## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；右键/中键拖拽平移；滚轮缩放。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
@@ -18,11 +18,13 @@ const SHOT_FRAMES := 12
 const PAN_LIMIT_X := 40.0
 const PAN_LIMIT_Z := 40.0
 
-## 与预制体一致：承重柱 / 墙高度；楼层俯视相机在目标层楼面上方的高度。
+## 与预制体一致：承重柱 / 墙高度。
 const COLUMN_HEIGHT := 1.56
-const FLOOR_CAM_ABOVE := 14.0
 ## 裁剪面贴在本层柱/墙顶略下一点，避免切到上一层楼板底面（楼板底面 = 本层柱顶 = base + 1.56）。
 const CLIP_EPS := 0.01
+## 楼层俯视相机高度（相对目标层楼面）的缩放范围：滚轮缩放 = 升降相机高度（透视）。
+const FLOOR_ABOVE_MIN := 8.0
+const FLOOR_ABOVE_MAX := 160.0
 
 var _overview_cam: Camera3D = null
 var _floor_cam: Camera3D = null
@@ -30,6 +32,8 @@ var _camera: Camera3D = null
 var _floors_root: Node = null
 var _view_mode := "overview"
 var _floor_index := 0
+## 楼层俯视相机在目标层楼面上方的高度（初始值取自场景里摆好的 FloorCamera）。
+var _floor_cam_above: float = 60.0
 var _cam_origin: Vector3 = Vector3.ZERO
 var _pan_offset: Vector3 = Vector3.ZERO
 var _panning: bool = false
@@ -44,6 +48,8 @@ func _ready() -> void:
 	_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
 	_floor_cam = get_node_or_null("FloorCamera") as Camera3D
 	_floors_root = get_node_or_null("Map/Floors")
+	if _floor_cam != null:
+		_floor_cam_above = _floor_cam.position.y - _floor_base_y(0)
 	_parse_args()
 	var max_index := _max_floor_index()
 	set_floor_index(clampi(_init_floor, 0, max_index))
@@ -78,7 +84,7 @@ func set_view_mode(mode: String) -> void:
 	_pan_offset = Vector3.ZERO
 	if want == "floor":
 		_camera = _floor_cam
-		_cam_origin = Vector3(0.0, _floor_base_y(_floor_index) + FLOOR_CAM_ABOVE, 0.0)
+		_cam_origin = Vector3(0.0, _floor_base_y(_floor_index) + _floor_cam_above, 0.0)
 		_apply_floor_view()
 		_overview_cam.current = false
 		_floor_cam.current = true
@@ -94,15 +100,15 @@ func set_floor_index(index: int) -> void:
 	_floor_index = clampi(index, 0, _max_floor_index())
 	_apply_floor_view()
 
-## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + FLOOR_CAM_ABOVE；
-## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS；
+## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + _floor_cam_above（升层/缩放时升降）；
+## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS（始终钉在目标层屋顶）；
 ## far = near + 墙柱高 + 余量，只覆盖本层楼板与墙柱。
 func _apply_floor_view() -> void:
 	if _floor_cam == null:
 		return
 	var base_y := _floor_base_y(_floor_index)
 	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
-	var cam_y := base_y + FLOOR_CAM_ABOVE
+	var cam_y := base_y + _floor_cam_above
 	_floor_cam.near = maxf(0.01, cam_y - cut_y)
 	_floor_cam.far = _floor_cam.near + COLUMN_HEIGHT + 0.5
 	if _view_mode == "floor" and _camera == _floor_cam:
@@ -164,7 +170,12 @@ func _notification(what: int) -> void:
 func _zoom_by(factor: float) -> void:
 	if _camera == null:
 		return
-	_camera.size = clampf(_camera.size * factor, SIZE_MIN, SIZE_MAX)
+	if _camera == _floor_cam:
+		# 透视俯视：滚轮缩放 = 升降相机高度（factor < 1 降低相机 = 拉近放大），near/far 随之重算以保证裁剪面钉在屋顶
+		_floor_cam_above = clampf(_floor_cam_above * factor, FLOOR_ABOVE_MIN, FLOOR_ABOVE_MAX)
+		_apply_floor_view()
+	else:
+		_camera.size = clampf(_camera.size * factor, SIZE_MIN, SIZE_MAX)
 
 ## 在水平地面上平移相机（保持相机朝向不变）：画面内容跟随光标移动。
 func _pan_by_pixels(rel: Vector2) -> void:
@@ -173,7 +184,16 @@ func _pan_by_pixels(rel: Vector2) -> void:
 	var vsize := get_viewport().get_visible_rect().size
 	if vsize.y <= 1.0:
 		return
-	var wpp: float = _camera.size / vsize.y
+	var wpp: float
+	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		wpp = _camera.size / vsize.y
+	else:
+		# 透视：目标平面（楼层楼面）上的像素世界尺寸 = 2 * 相机到楼面距离 * tan(fov/2) / 视口高
+		var plane_y := 0.0
+		if _camera == _floor_cam:
+			plane_y = _floor_base_y(_floor_index)
+		var dist: float = maxf(0.1, _cam_origin.y - plane_y)
+		wpp = 2.0 * dist * tan(deg_to_rad(_camera.fov * 0.5)) / vsize.y
 	var basis := _camera.transform.basis
 	var right := Vector3(basis.x.x, 0.0, basis.x.z)
 	if right.length_squared() < 1e-6:
