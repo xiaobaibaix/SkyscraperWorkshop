@@ -4,8 +4,8 @@ extends Node3D
 ## 用途：设计评审，两种机位（相机朝向都固定，不旋转）：
 ##   - overview（默认）：正交鸟瞰，从南偏东上方看整栋 10 层堆叠的楼；
 ##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
-##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），far 只包住本层楼板与墙柱，
-##     因此相机高度可以随楼层升降，但画面里始终只看到目标这一层。
+##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），把上面楼层裁掉；
+##     far 放得很远（near + FAR_EXTEND），高层俯视时能透过透视看到下面楼层的外墙，有建筑高度感。
 ## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；
 ##       左键/右键/中键拖拽平移，WASD/方向键移动，滚轮缩放（透视楼层视图下 = 升降相机高度）。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
@@ -16,13 +16,16 @@ const ZOOM_OUT := 1.14
 const SIZE_MIN := 8.0
 const SIZE_MAX := 200.0
 const SHOT_FRAMES := 12
-const PAN_LIMIT_X := 40.0
-const PAN_LIMIT_Z := 40.0
+## 允许把相机平移到楼体轮廓之外（俯视时从外侧斜看能看到下层外墙立面）。
+const PAN_LIMIT_X := 90.0
+const PAN_LIMIT_Z := 75.0
 
 ## 与预制体一致：承重柱 / 墙高度。
 const COLUMN_HEIGHT := 1.56
 ## 裁剪面贴在本层柱/墙顶略下一点，避免切到上一层楼板底面（楼板底面 = 本层柱顶 = base + 1.56）。
 const CLIP_EPS := 0.01
+## 远裁剪面放得很远：保留下面楼层的外墙（透视可见的立面），体现高度感。
+const FAR_EXTEND := 300.0
 ## 楼层俯视相机高度（相对目标层楼面）的缩放范围：滚轮缩放 = 升降相机高度（透视）。
 const FLOOR_ABOVE_MIN := 8.0
 const FLOOR_ABOVE_MAX := 160.0
@@ -44,6 +47,7 @@ var _shot_path: String = ""
 var _shot_done: bool = false
 var _init_view := ""
 var _init_floor := 0
+var _init_pan := Vector2.ZERO
 
 func _ready() -> void:
 	_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
@@ -55,6 +59,8 @@ func _ready() -> void:
 	var max_index := _max_floor_index()
 	set_floor_index(clampi(_init_floor, 0, max_index))
 	set_view_mode("floor" if _init_view == "floor" else "overview")
+	if _init_pan != Vector2.ZERO:
+		_translate_ground(Vector3(_init_pan.x, 0.0, _init_pan.y))
 	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  LMB/RMB/MMB拖拽 或 WASD/方向键=移动  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
 
 func _max_floor_index() -> int:
@@ -103,8 +109,8 @@ func set_floor_index(index: int) -> void:
 
 ## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + _floor_cam_above（升层/缩放时升降）；
 ## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS（始终钉在目标层柱/墙顶略下，
-## 在上一层楼板底面之下）；far = near + COLUMN_HEIGHT → 远裁剪面 = base - CLIP_EPS（本层楼面略下，
-## 在下面一层柱/墙顶 base - 0.12 之上），世界空间的裁剪窗口正好只覆盖目标层。
+## 在上一层楼板底面之下，把上面楼层裁掉）；far = near + FAR_EXTEND（很远），下面楼层的外墙不裁，
+## 透视下斜着看到的立面仍可见，营造高度感。
 func _apply_floor_view() -> void:
 	if _floor_cam == null:
 		return
@@ -112,7 +118,7 @@ func _apply_floor_view() -> void:
 	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
 	var cam_y := base_y + _floor_cam_above
 	_floor_cam.near = maxf(0.01, cam_y - cut_y)
-	_floor_cam.far = _floor_cam.near + COLUMN_HEIGHT
+	_floor_cam.far = _floor_cam.near + FAR_EXTEND
 	if _view_mode == "floor" and _camera == _floor_cam:
 		_cam_origin.y = cam_y
 		_floor_cam.position = _cam_origin + _pan_offset
@@ -266,6 +272,10 @@ func _parse_args() -> void:
 			var s: String = a.substr(8).strip_edges()
 			if s.is_valid_int():
 				_init_floor = maxi(0, s.to_int() - 1)
+		elif a.begins_with("--pan="):
+			var parts: PackedStringArray = a.substr(6).split(",", false)
+			if parts.size() == 2 and parts[0].is_valid_float() and parts[1].is_valid_float():
+				_init_pan = Vector2(parts[0].to_float(), parts[1].to_float())
 
 func _take_shot() -> void:
 	_shot_done = true

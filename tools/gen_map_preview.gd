@@ -22,9 +22,11 @@ const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 ## 柱 / 墙高度（与预制体一致，用于相机取景）。
 const COLUMN_HEIGHT := 1.56
 ## 楼层俯视相机：透视投影（垂直视场角 FLOOR_CAM_FOV），近裁剪面切在本层柱/墙顶略下一点（上一层楼板底面之下），
-## 远裁剪面切在本层楼面略下一点（下面一层柱/墙顶之上）：世界空间的裁剪窗口正好只覆盖目标层。
+## 把上面楼层裁掉；远裁剪面放得很远（near + FAR_EXTEND），让高层俯视时能透过透视看到下面楼层的外墙，有高度感。
 const FLOOR_CAM_FOV := 50.0
 const CLIP_EPS := 0.01
+## 楼层俯视相机远裁剪面在 near 之外再延伸的距离：放得很远，保留下面楼层的外墙以体现建筑高度。
+const FAR_EXTEND := 300.0
 ## 正交鸟瞰相机相对楼体的观察方向（从南偏东上方看）。
 const CAM_DIR := Vector3(0.45, 0.62, 1.0)
 const CAM_DISTANCE := 140.0
@@ -207,8 +209,7 @@ func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story
 	root.add_child(cam)
 
 ## 楼层俯视相机：透视正俯视（朝向固定），初始取景 1F。相机高度由视场角反推出能完整看到楼层的距离；
-## near 放在 1F 柱/墙顶略下（上一层楼板底面之下），far 放在 1F 楼面略下（下面没有楼层，且不切掉本层楼板顶面），
-## 因此只看到 1F。
+## near 放在 1F 柱/墙顶略下（上一层楼板底面之下），把上面楼层裁掉；far 放得很远，下层外墙在可见的透视角度下仍能看到。
 ## 预览脚本切层/缩放时升降相机高度，并按层底高度同步更新 near/far（裁剪面始终钉在目标层屋顶）。
 func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
 	var cam := Camera3D.new()
@@ -223,7 +224,7 @@ func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
 	var cam_y := base_y + cam_height
 	cam.transform = Transform3D(top_down, Vector3(0.0, cam_y, 0.0))
 	cam.near = cam_y - cut_y
-	cam.far = cam.near + COLUMN_HEIGHT
+	cam.far = cam.near + FAR_EXTEND
 	cam.current = false
 	root.add_child(cam)
 
