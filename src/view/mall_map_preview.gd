@@ -1,13 +1,15 @@
 extends Node3D
 ## 商场楼体预览场景脚本（场景由 tools/gen_map_preview.gd 生成：src/scenes/mall_map_preview.tscn）。
 ##
-## 用途：设计评审，两种机位（相机朝向都固定，不旋转）：
-##   - overview（默认）：透视鸟瞰，从南偏东上方看整栋 10 层堆叠的楼（滚轮缩放 = 沿视线推拉相机）；
+## 用途：设计评审，两种机位：
+##   - overview（默认）：透视鸟瞰，从南偏东上方看整栋 10 层堆叠的楼；右键/中键拖拽 = 环绕（环绕中心 = 商场建筑中心
+##     overview_pivot），左键拖拽/WASD = 平移，滚轮缩放 = 沿视线推拉（可拉得很近）；
 ##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
 ##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），把上面楼层裁掉；
 ##     far 放得很远（near + FAR_EXTEND），高层俯视时能透过透视看到下面楼层的外墙，有建筑高度感。
 ## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；
-##       左键/右键/中键拖拽平移，WASD/方向键移动，滚轮缩放（透视楼层视图下 = 升降相机高度）。
+##       鸟瞰：右键/中键拖拽环绕（绕商场建筑中心）、左键拖拽 / WASD / 方向键平移、滚轮缩放（沿视线推拉，可拉得很近）；
+##       楼层俯视：左/右/中键拖拽 / WASD / 方向键平移、滚轮缩放（= 升降相机高度，可拉得很近）。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
 ##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图。
 
@@ -17,6 +19,10 @@ const SHOT_FRAMES := 12
 ## 允许把相机平移到楼体轮廓之外（俯视时从外侧斜看能看到下层外墙立面）。
 const PAN_LIMIT_X := 90.0
 const PAN_LIMIT_Z := 75.0
+## 鸟瞰环绕灵敏度（弧度 / 像素）与俯仰角范围（仰角太低会贴地，太高接近正俯视）。
+const OVERVIEW_ORBIT_SENS := 0.006
+const OVERVIEW_PITCH_MIN := 0.08
+const OVERVIEW_PITCH_MAX := 1.50
 
 ## 与预制体一致：承重柱 / 墙高度。
 const COLUMN_HEIGHT := 1.56
@@ -24,17 +30,23 @@ const COLUMN_HEIGHT := 1.56
 const CLIP_EPS := 0.01
 ## 远裁剪面放得很远：保留下面楼层的外墙（透视可见的立面），体现高度感。
 const FAR_EXTEND := 300.0
-## 楼层俯视相机高度（相对目标层楼面）的缩放范围：滚轮缩放 = 升降相机高度（透视）。
-const FLOOR_ABOVE_MIN := 8.0
+## 楼层俯视相机高度（相对目标层楼面）的缩放范围：滚轮缩放 = 升降相机高度（透视），可拉得很近。
+const FLOOR_ABOVE_MIN := 3.0
 const FLOOR_ABOVE_MAX := 160.0
-## 鸟瞰相机沿视线到注视点的距离范围（滚轮缩放 = 沿视线推拉）。
-const OVERVIEW_RADIUS_MIN := 30.0
+## 鸟瞰相机沿视线到注视点的距离范围（滚轮缩放 = 沿视线推拉）；实际可拉近到刚贴着楼体包围盒外沿
+## （_overview_min_radius 动态计算），避免相机钻进楼里。
+const OVERVIEW_RADIUS_MIN := 6.0
 const OVERVIEW_RADIUS_MAX := 500.0
+const ROOF_THICKNESS := 0.12
 
 var _overview_cam: Camera3D = null
 var _overview_pivot: Vector3 = Vector3.ZERO
 var _overview_dir: Vector3 = Vector3.BACK
 var _overview_radius: float = 100.0
+## 鸟瞰环绕参数：绕 building 中心的方位角（绕 Y）与仰角；初始值取自场景里摆好的机位。
+var _overview_yaw: float = 0.0
+var _overview_pitch: float = 0.5
+var _orbiting: bool = false
 var _floor_cam: Camera3D = null
 var _camera: Camera3D = null
 var _floors_root: Node = null
@@ -52,6 +64,9 @@ var _shot_done: bool = false
 var _init_view := ""
 var _init_floor := 0
 var _init_pan := Vector2.ZERO
+var _init_yaw_deg := NAN
+var _init_pitch_deg := NAN
+var _init_radius := NAN
 
 func _ready() -> void:
 	_overview_cam = get_node_or_null("OverviewCamera") as Camera3D
@@ -63,15 +78,26 @@ func _ready() -> void:
 		_overview_pivot = get_meta("overview_pivot", Vector3.ZERO)
 		_overview_dir = _overview_cam.transform.basis.z.normalized()
 		_overview_radius = maxf(1.0, (_overview_cam.position - _overview_pivot).dot(_overview_dir))
+		_overview_pitch = asin(clampf(_overview_dir.y, -1.0, 1.0))
+		_overview_yaw = atan2(_overview_dir.x, _overview_dir.z)
 	if _floor_cam != null:
 		_floor_cam_above = _floor_cam.position.y - _floor_base_y(0)
 	_parse_args()
 	var max_index := _max_floor_index()
 	set_floor_index(clampi(_init_floor, 0, max_index))
 	set_view_mode("floor" if _init_view == "floor" else "overview")
+	if not is_nan(_init_yaw_deg):
+		_overview_yaw = deg_to_rad(_init_yaw_deg)
+	if not is_nan(_init_pitch_deg):
+		_overview_pitch = clampf(deg_to_rad(_init_pitch_deg), OVERVIEW_PITCH_MIN, OVERVIEW_PITCH_MAX)
+	if not is_nan(_init_radius):
+		_overview_radius = clampf(_init_radius, OVERVIEW_RADIUS_MIN, OVERVIEW_RADIUS_MAX)
+	if not is_nan(_init_yaw_deg) or not is_nan(_init_pitch_deg) or not is_nan(_init_radius):
+		if _view_mode == "overview":
+			_apply_overview_orbit()
 	if _init_pan != Vector2.ZERO:
 		_translate_ground(Vector3(_init_pan.x, 0.0, _init_pan.y))
-	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  LMB/RMB/MMB拖拽 或 WASD/方向键=移动  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
+	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  鸟瞰:RMB/MMB=环绕 LMB/WASD=平移  俯视:LMB/RMB/MMB/WASD=平移  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
 
 func _max_floor_index() -> int:
 	if _floors_root == null:
@@ -98,6 +124,7 @@ func set_view_mode(mode: String) -> void:
 	var want := "floor" if mode == "floor" else "overview"
 	_view_mode = want
 	_panning = false
+	_orbiting = false
 	_pan_offset = Vector3.ZERO
 	if want == "floor":
 		_camera = _floor_cam
@@ -107,8 +134,7 @@ func set_view_mode(mode: String) -> void:
 		_floor_cam.current = true
 	else:
 		_camera = _overview_cam
-		_cam_origin = _overview_pivot + _overview_dir * _overview_radius
-		_overview_cam.position = _cam_origin
+		_apply_overview_orbit()
 		_floor_cam.current = false
 		_overview_cam.current = true
 
@@ -185,16 +211,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			_mark_handled()
 		elif mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
-				_panning = true
+				# 鸟瞰：右键/中键拖拽 = 环绕商场建筑；左键拖拽（或楼层俯视下任意键）= 平移
+				if _view_mode == "overview" and mb.button_index != MOUSE_BUTTON_LEFT:
+					_orbiting = true
+				else:
+					_panning = true
 				_last_pos = mb.position
 			else:
 				_panning = false
+				_orbiting = false
 			_mark_handled()
-	elif event is InputEventMouseMotion and _panning:
+	elif event is InputEventMouseMotion and (_panning or _orbiting):
 		var mm: InputEventMouseMotion = event
 		var rel: Vector2 = mm.position - _last_pos
 		_last_pos = mm.position
-		_pan_by_pixels(rel)
+		if _orbiting:
+			_orbit_by_pixels(rel)
+		else:
+			_pan_by_pixels(rel)
 		_mark_handled()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var ke: InputEventKey = event
@@ -216,6 +250,7 @@ func _mark_handled() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_panning = false
+		_orbiting = false
 
 func _zoom_by(factor: float) -> void:
 	if _camera == null:
@@ -225,12 +260,54 @@ func _zoom_by(factor: float) -> void:
 		_floor_cam_above = clampf(_floor_cam_above * factor, FLOOR_ABOVE_MIN, FLOOR_ABOVE_MAX)
 		_apply_floor_view()
 	elif _camera == _overview_cam:
-		# 透视鸟瞰：滚轮缩放 = 沿视线向注视点推拉相机（朝向不变）
-		_overview_radius = clampf(_overview_radius * factor, OVERVIEW_RADIUS_MIN, OVERVIEW_RADIUS_MAX)
-		_cam_origin = _overview_pivot + _overview_dir * _overview_radius
-		_overview_cam.position = _cam_origin + _pan_offset
+		# 透视鸟瞰：滚轮缩放 = 沿视线向注视点推拉相机（可拉得很近；朝向/环绕角度不变）
+		_overview_radius = clampf(_overview_radius * factor, _overview_min_radius(), OVERVIEW_RADIUS_MAX)
+		_apply_overview_orbit()
 	else:
 		_camera.size = clampf(_camera.size * factor, 8.0, 200.0)
+
+## 鸟瞰环绕：拖拽像素 → 绕商场建筑中心（_overview_pivot）改变方位角/仰角，相机始终看向建筑中心。
+func _orbit_by_pixels(rel: Vector2) -> void:
+	if _overview_cam == null:
+		return
+	_overview_yaw -= rel.x * OVERVIEW_ORBIT_SENS
+	_overview_pitch = clampf(_overview_pitch - rel.y * OVERVIEW_ORBIT_SENS, OVERVIEW_PITCH_MIN, OVERVIEW_PITCH_MAX)
+	_apply_overview_orbit()
+
+## 按当前环绕参数（_overview_yaw / _overview_pitch / _overview_radius）放置鸟瞰相机：
+## 相机 = 建筑中心 + 方向 * 半径 + 平移偏移，朝向建筑中心（无滚转）。
+func _apply_overview_orbit() -> void:
+	if _overview_cam == null:
+		return
+	var cp := cos(_overview_pitch)
+	_overview_dir = Vector3(sin(_overview_yaw) * cp, sin(_overview_pitch), cos(_overview_yaw) * cp).normalized()
+	_overview_radius = clampf(_overview_radius, _overview_min_radius(), OVERVIEW_RADIUS_MAX)
+	var look_basis := Basis.looking_at(-_overview_dir, Vector3.UP)
+	_cam_origin = _overview_pivot + _overview_dir * _overview_radius
+	_overview_cam.transform = Transform3D(look_basis, _cam_origin + _pan_offset)
+
+## 鸟瞰相机沿当前环绕方向不钻进楼体的最小半径：从注视中心沿视线方向走到楼体包围盒
+## （x ±w/2、z ±h/2、y 0..屋顶）边界的距离 + 1.5 余量；这样能贴着屋顶/外墙拉得很近又不会穿进楼里。
+func _overview_min_radius() -> float:
+	var half_w := float(get_meta("map_w", 80)) * 0.5
+	var half_d := float(get_meta("map_h", 48)) * 0.5
+	var floors := maxi(1, int(get_meta("floors", 1)))
+	var sh := float(get_meta("story_height", 1.68))
+	var top_y := float(floors - 1) * sh + COLUMN_HEIGHT + ROOF_THICKNESS
+	var exit_r := INF
+	if absf(_overview_dir.x) > 1e-5:
+		var bx: float = half_w if _overview_dir.x > 0.0 else -half_w
+		exit_r = minf(exit_r, (bx - _overview_pivot.x) / _overview_dir.x)
+	if absf(_overview_dir.z) > 1e-5:
+		var bz: float = half_d if _overview_dir.z > 0.0 else -half_d
+		exit_r = minf(exit_r, (bz - _overview_pivot.z) / _overview_dir.z)
+	if _overview_dir.y > 1e-5:
+		exit_r = minf(exit_r, (top_y - _overview_pivot.y) / _overview_dir.y)
+	elif _overview_dir.y < -1e-5:
+		exit_r = minf(exit_r, (0.0 - _overview_pivot.y) / _overview_dir.y)
+	if exit_r == INF or exit_r < 0.0:
+		exit_r = OVERVIEW_RADIUS_MIN
+	return maxf(OVERVIEW_RADIUS_MIN, exit_r + 1.5)
 
 ## 当前相机在目标平面（俯视楼层时为该层楼面，鸟瞰时为地面 y=0）上的每像素世界尺寸。
 func _world_per_pixel() -> float:
@@ -297,6 +374,18 @@ func _parse_args() -> void:
 			var parts: PackedStringArray = a.substr(6).split(",", false)
 			if parts.size() == 2 and parts[0].is_valid_float() and parts[1].is_valid_float():
 				_init_pan = Vector2(parts[0].to_float(), parts[1].to_float())
+		elif a.begins_with("--yaw="):
+			var yv: String = a.substr(6).strip_edges()
+			if yv.is_valid_float():
+				_init_yaw_deg = yv.to_float()
+		elif a.begins_with("--pitch="):
+			var pv: String = a.substr(8).strip_edges()
+			if pv.is_valid_float():
+				_init_pitch_deg = pv.to_float()
+		elif a.begins_with("--radius="):
+			var rv: String = a.substr(9).strip_edges()
+			if rv.is_valid_float():
+				_init_radius = rv.to_float()
 
 func _take_shot() -> void:
 	_shot_done = true
