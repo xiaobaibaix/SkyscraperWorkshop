@@ -128,10 +128,56 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 				by_len[4] += 1
 			elif c.scene_file_path.ends_with("mall_door.tscn"):
 				door_count += 1
-		eq(by_len[4], 6, "room should use six 4-cell wall pieces (north 2 + west 2 + east 2)")
-		eq(by_len[2], 2, "room should use two 2-cell wall pieces beside the door")
-		eq(by_len[1], 2, "room should use two 1-cell wall pieces beside the door")
+		eq(by_len[4], 3, "4x4 house should use three 4-cell wall pieces (north, west, east)")
+		eq(by_len[2], 0, "centered 2-cell door leaves no 2-cell wall piece on the south side")
+		eq(by_len[1], 2, "south side should use two 1-cell wall pieces between columns and door frames")
 		eq(door_count, 2, "room should have a 2-cell wide door opening (2 door frames)")
+
+		# 墙体只能和承重柱接在一起：每段墙沿柱心连线，端点必须落在承重柱上（或接到门框），围成 4×4 房屋。
+		var col_set := {}
+		if cols != null:
+			for cc in cols.get_children():
+				var cp: Vector3 = (cc as Node3D).position
+				col_set[Vector2(round(cp.x), round(cp.z))] = true
+		eq(col_set.size(), 4, "should collect the 4 column positions")
+		if col_set.size() == 4:
+			var min_x := INF
+			var max_x := -INF
+			var min_z := INF
+			var max_z := -INF
+			for k in col_set.keys():
+				min_x = minf(min_x, k.x)
+				max_x = maxf(max_x, k.x)
+				min_z = minf(min_z, k.y)
+				max_z = maxf(max_z, k.y)
+			ok(absf((max_x - min_x) - 4.0) < 1e-4 and absf((max_z - min_z) - 4.0) < 1e-4, "columns should bound a 4x4 house: %fx%f" % [max_x - min_x, max_z - min_z])
+		var door_rects: Array = []
+		for c in walls.get_children():
+			if c.scene_file_path.ends_with("mall_door.tscn"):
+				var dp: Vector3 = (c as Node3D).position
+				door_rects.append(Rect2(dp.x - 0.5, dp.z - 0.5, 1.0, 1.0))
+		for c in walls.get_children():
+			if not String(c.scene_file_path).contains("mall_wall_"):
+				continue
+			var wn := c as Node3D
+			var length := float(int(wn.get_meta("length_cells", 0)))
+			ok(length > 0.0, "wall piece should record length_cells")
+			var dir := Vector2(1.0, 0.0)
+			if absf(absf(wn.rotation.y) - PI * 0.5) < 1e-3:
+				dir = Vector2(0.0, 1.0)
+			var center := Vector2(wn.position.x, wn.position.z)
+			for sg in [-1.0, 1.0]:
+				var end_pt: Vector2 = center + dir * (length * 0.5 * float(sg))
+				var on_column: bool = col_set.has(Vector2(round(end_pt.x), round(end_pt.y)))
+				var on_door := false
+				for dr in door_rects:
+					var rect: Rect2 = dr
+					var on_x_edge: bool = (absf(end_pt.x - rect.position.x) < 1e-3 or absf(end_pt.x - rect.end.x) < 1e-3) and end_pt.y >= rect.position.y - 1e-3 and end_pt.y <= rect.end.y + 1e-3
+					var on_z_edge: bool = (absf(end_pt.y - rect.position.y) < 1e-3 or absf(end_pt.y - rect.end.y) < 1e-3) and end_pt.x >= rect.position.x - 1e-3 and end_pt.x <= rect.end.x + 1e-3
+					if on_x_edge or on_z_edge:
+						on_door = true
+						break
+				ok(on_column or on_door, "wall end must land on a load-bearing column or door frame, got %s (wall %s)" % [str(end_pt), String(wn.name)])
 		room.set("owned", true)
 		ok(walls.visible, "owned room should show walls")
 		room.set("owned", false)
