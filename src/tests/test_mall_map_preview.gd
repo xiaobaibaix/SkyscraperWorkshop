@@ -1,12 +1,13 @@
 extends "res://src/tests/test_base.gd"
 ## 商场平面预览（设计稿）测试：
-##   - src/data/mall_map.json：地图尺寸、楼体轮廓、已购买房间与门洞数据合法
-##   - src/prefabs/mall_*.tscn：承重柱 / 墙壁 / 门框 / 地板预制体存在
-##   - src/scenes/mall_map_preview.tscn：正俯视相机、地板格数、柱网、墙与门框数量
+##   - src/data/mall_map.json：以 8×8 房间单元为粒度的楼体布局、已购买房间与门朝向数据合法
+##   - src/prefabs/room_unit.tscn：8×8 单房间平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)）+ 四周墙壁/门框（owned 控制显示）
+##   - src/scenes/mall_map_preview.tscn：正俯视相机、房间单元数量/位置/owned/门朝向
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_floor_plain", "mall_floor_room", "mall_column", "mall_wall", "mall_door"]
+const PREFABS := ["mall_column", "mall_wall", "mall_door", "room_unit"]
+const DOOR_ROTATION_DEG := {"south": 0.0, "east": 90.0, "north": 180.0, "west": 270.0}
 
 func _load_doc() -> Dictionary:
 	if not FileAccess.file_exists(DATA_PATH):
@@ -14,64 +15,52 @@ func _load_doc() -> Dictionary:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
 	return parsed if parsed is Dictionary else {}
 
+func _count_units(rows: Array) -> int:
+	var n := 0
+	for r in rows:
+		for ch in String(r):
+			if ch == "#":
+				n += 1
+	return n
+
 func test_mall_map_data_is_valid() -> void:
 	var doc := _load_doc()
 	ok(not doc.is_empty(), "mall_map.json should parse")
 	if doc.is_empty():
 		return
-	var w := int(doc.get("w", 0))
-	var h := int(doc.get("h", 0))
-	ok(w >= 24 and h >= 16, "map should be much larger than the old 12x8 floor: %dx%d" % [w, h])
-	var rows: Array = doc.get("footprint", [])
-	eq(rows.size(), h, "footprint row count should match h")
-	var inside := 0
+	eq(int(doc.get("room_size", 0)), 8, "room unit should be 8x8 cells")
+	var rows: Array = doc.get("units", [])
+	ok(rows.size() >= 3, "units layout should have several rows")
+	var units_w := 0
 	for r in rows:
-		var s := String(r)
-		eq(s.length(), w, "footprint row width should match w")
-		for ch in s:
-			if ch == "#":
-				inside += 1
-	ok(inside > 400, "footprint should cover a large mall floor: %d cells" % inside)
-	ok(int(doc.get("column_step", 0)) >= 1, "column_step should be set")
+		units_w = maxi(units_w, String(r).length())
+	ok(units_w >= 4 and rows.size() >= 3, "mall layout should be at least 4x3 room units: %dx%d" % [units_w, rows.size()])
+	for r in rows:
+		eq(String(r).length(), units_w, "every units row should have the same width")
+	var units := _count_units(rows)
+	ok(units >= 12, "mall should consist of at least 12 room units, got %d" % units)
 
-func test_mall_map_rooms_inside_footprint_and_not_overlapping() -> void:
-	var doc := _load_doc()
-	ok(not doc.is_empty(), "mall_map.json should parse")
-	if doc.is_empty():
-		return
-	var w := int(doc.get("w", 0))
-	var h := int(doc.get("h", 0))
-	var rows: Array = doc.get("footprint", [])
-	var rooms: Array = doc.get("rooms", [])
-	ok(rooms.size() >= 4, "should have several purchased rooms")
+	# owned 列表：必须指向存在的房间单元、门朝向合法、不重复
 	var seen := {}
-	for room in rooms:
-		var r: Dictionary = room
-		var rect: Array = r.get("rect", [])
-		eq(rect.size(), 4, "room rect should have 4 values")
-		if rect.size() != 4:
+	var owned: Array = doc.get("owned", [])
+	for o in owned:
+		ok(o is Dictionary, "owned entry should be a Dictionary")
+		if not (o is Dictionary):
 			continue
-		var x0 := int(rect[0])
-		var y0 := int(rect[1])
-		var rw := int(rect[2])
-		var rh := int(rect[3])
-		ok(rw > 0 and rh > 0, "room size should be positive")
-		for y in range(y0, y0 + rh):
-			for x in range(x0, x0 + rw):
-				ok(x >= 0 and x < w and y >= 0 and y < h, "room cell should be in bounds (%d,%d)" % [x, y])
-				if y >= 0 and y < rows.size() and x >= 0 and x < String(rows[y]).length():
-					eq(String(rows[y])[x], "#", "room cell should be inside footprint (%d,%d)" % [x, y])
-				var key := Vector2i(x, y)
-				not_ok(seen.has(key), "rooms should not overlap at %s" % str(key))
-				seen[key] = true
-		for door in r.get("doors", []):
-			var d: Dictionary = door
-			var side := String(d.get("side", ""))
-			ok(side in ["north", "south", "east", "west"], "door side should be valid: " + side)
-			var span_len := rw if side in ["north", "south"] else rh
-			var off := int(d.get("offset", -1))
-			var wid := int(d.get("width", 0))
-			ok(off >= 0 and wid >= 1 and off + wid <= span_len, "door should fit on its wall (%s offset=%d width=%d span=%d)" % [side, off, wid, span_len])
+		var od: Dictionary = o
+		var unit: Array = od.get("unit", [])
+		eq(unit.size(), 2, "owned unit should be [ux, uy]")
+		if unit.size() != 2:
+			continue
+		var ux := int(unit[0])
+		var uy := int(unit[1])
+		ok(ux >= 0 and ux < units_w and uy >= 0 and uy < rows.size(), "owned unit in bounds (%d,%d)" % [ux, uy])
+		if uy >= 0 and uy < rows.size() and ux >= 0 and ux < String(rows[uy]).length():
+			eq(String(rows[uy])[ux], "#", "owned unit should exist in units layout (%d,%d)" % [ux, uy])
+		var key := Vector2i(ux, uy)
+		not_ok(seen.has(key), "owned units should not repeat %s" % str(key))
+		seen[key] = true
+		ok(DOOR_ROTATION_DEG.has(String(od.get("door", ""))), "door side should be valid: " + String(od.get("door", "")))
 
 func test_mall_prefabs_exist() -> void:
 	for n in PREFABS:
@@ -80,28 +69,89 @@ func test_mall_prefabs_exist() -> void:
 		var packed = load(p) if ResourceLoader.exists(p) else null
 		ok(packed is PackedScene, p + " should load as PackedScene")
 
+func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
+	var packed = load("res://src/prefabs/room_unit.tscn")
+	ok(packed is PackedScene, "room_unit.tscn should load")
+	if not (packed is PackedScene):
+		return
+	var room = (packed as PackedScene).instantiate()
+	eq(int(room.get_meta("room_size", 0)), 8, "room unit should be 8x8 cells")
+
+	# 1) 平地板：一整块 8×8 网格、顶面位于 y=0 的平板（不是逐格凸起的地砖）
+	var floor_mi := room.get_node_or_null("Floor") as MeshInstance3D
+	ok(floor_mi != null, "room unit should have a single Floor mesh")
+	if floor_mi != null:
+		var box := floor_mi.mesh as BoxMesh
+		ok(box != null, "Floor should use a BoxMesh")
+		if box != null:
+			ok(is_equal_approx(box.size.x, 8.0) and is_equal_approx(box.size.z, 8.0), "Floor should span 8x8 cells: " + str(box.size))
+			ok(box.size.y <= 0.2, "Floor should be a thin flat plate, not raised tiles: " + str(box.size.y))
+			var top_y: float = floor_mi.position.y + box.size.y * 0.5
+			ok(absf(top_y) < 1e-4, "Floor top surface should be at y=0: " + str(top_y))
+		var floor_meshes := 0
+		for c in room.get_children():
+			if c is MeshInstance3D and String(c.name) != "Floor":
+				floor_meshes += 1
+		eq(floor_meshes, 0, "room unit should not have extra raised tile meshes besides Floor")
+
+	# 2) 4 根承重柱：位于房间内格点 (2,2)/(6,2)/(2,6)/(6,6)，相对房间中心即 (±2, ±2)
+	var cols := room.get_node_or_null("Columns")
+	ok(cols != null, "room unit should contain Columns node")
+	if cols != null:
+		eq(cols.get_child_count(), 4, "room unit should have exactly 4 load-bearing columns")
+		var expected := {}
+		for off in [Vector2i(-2, -2), Vector2i(2, -2), Vector2i(-2, 2), Vector2i(2, 2)]:
+			expected[off] = true
+		var found := {}
+		for c in cols.get_children():
+			var p: Vector3 = (c as Node3D).position
+			var key := Vector2i(int(round(p.x)), int(round(p.z)))
+			ok(expected.has(key), "column should sit on interior lattice point (±2, ±2), got " + str(key))
+			ok(absf(p.x - round(p.x)) < 1e-4 and absf(p.z - round(p.z)) < 1e-4, "column should be on a grid intersection")
+			ok(c.scene_file_path.ends_with("mall_column.tscn"), "column should be an instance of mall_column.tscn")
+			found[key] = true
+		eq(found.size(), 4, "four distinct column positions")
+
+	# 3) 墙壁与门框：owned=false（未购买）时隐藏，只剩平地板 + 承重柱；owned=true 时显示
+	var walls := room.get_node_or_null("Walls") as Node3D
+	ok(walls != null, "room unit should contain Walls node")
+	if walls != null:
+		ok(not walls.visible, "unowned room should not show walls")
+		var wall_count := 0
+		var door_count := 0
+		for c in walls.get_children():
+			if c.scene_file_path.ends_with("mall_wall.tscn"):
+				wall_count += 1
+			elif c.scene_file_path.ends_with("mall_door.tscn"):
+				door_count += 1
+		ok(wall_count >= 28, "room should have walls on all four sides, got %d segments" % wall_count)
+		eq(door_count, 2, "room should have a 2-cell wide door opening (2 door frames)")
+		room.set("owned", true)
+		ok(walls.visible, "owned room should show walls")
+		room.set("owned", false)
+		ok(not walls.visible, "setting owned=false should hide walls again")
+	room.free()
+
 func test_mall_map_preview_scene_structure() -> void:
 	var doc := _load_doc()
 	ok(not doc.is_empty(), "mall_map.json should parse")
 	if doc.is_empty():
 		return
-	var w := int(doc.get("w", 0))
-	var h := int(doc.get("h", 0))
-	var rows: Array = doc.get("footprint", [])
-	var cells := 0
+	var room_size := int(doc.get("room_size", 8))
+	var rows: Array = doc.get("units", [])
+	var units_h := rows.size()
+	var units_w := 0
 	for r in rows:
-		for ch in String(r):
-			if ch == "#":
-				cells += 1
-	var room_cells := 0
-	var door_slots := 0
-	var rooms: Array = doc.get("rooms", [])
-	for room in rooms:
-		var rr: Dictionary = room
-		var rect: Array = rr.get("rect", [0, 0, 0, 0])
-		room_cells += int(rect[2]) * int(rect[3])
-		for door in rr.get("doors", []):
-			door_slots += int((door as Dictionary).get("width", 1))
+		units_w = maxi(units_w, String(r).length())
+	var w := units_w * room_size
+	var h := units_h * room_size
+	var units := _count_units(rows)
+	var owned_map: Dictionary = {}
+	for o in doc.get("owned", []):
+		if o is Dictionary:
+			var unit: Array = (o as Dictionary).get("unit", [0, 0])
+			if unit.size() == 2:
+				owned_map[Vector2i(int(unit[0]), int(unit[1]))] = String((o as Dictionary).get("door", "south"))
 
 	var packed = load(SCENE_PATH)
 	ok(packed is PackedScene, "mall_map_preview.tscn should load")
@@ -109,45 +159,50 @@ func test_mall_map_preview_scene_structure() -> void:
 		return
 	var inst = (packed as PackedScene).instantiate()
 	ok(inst is Node3D, "preview root should be Node3D")
+	eq(int(inst.get_meta("map_w", 0)), w, "preview meta map_w")
+	eq(int(inst.get_meta("map_h", 0)), h, "preview meta map_h")
+	eq(int(inst.get_meta("room_size", 0)), room_size, "preview meta room_size")
+
 	var cam := inst.get_node_or_null("OrthoCamera") as Camera3D
 	ok(cam != null, "preview should contain OrthoCamera")
 	if cam != null:
 		eq(cam.projection, Camera3D.PROJECTION_ORTHOGONAL, "preview camera should be orthographic")
 		ok((-cam.transform.basis.z).is_equal_approx(Vector3.DOWN), "preview camera should look straight down")
 		ok(cam.transform.basis.is_equal_approx(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))), "preview camera should be locked top-down")
-	var map := inst.get_node_or_null("Map")
-	ok(map != null, "preview should contain Map node")
-	if map != null:
-		var fl := map.get_node_or_null("Floor")
-		var cols := map.get_node_or_null("Columns")
-		var walls := map.get_node_or_null("Walls")
-		var doors := map.get_node_or_null("Doors")
-		ok(fl != null and cols != null and walls != null and doors != null, "Map should contain Floor/Columns/Walls/Doors")
-		if fl != null:
-			eq(fl.get_child_count(), cells, "Floor should have one tile per footprint cell")
-			var room_tiles := 0
-			var plain_tiles := 0
-			for c in fl.get_children():
-				if String(c.name).begins_with("Floor_"):
-					if c.scene_file_path.ends_with("mall_floor_room.tscn"):
-						room_tiles += 1
-					elif c.scene_file_path.ends_with("mall_floor_plain.tscn"):
-						plain_tiles += 1
-			eq(room_tiles, room_cells, "room floor tiles should match purchased room cells")
-			eq(plain_tiles, cells - room_cells, "plain floor tiles should match unpurchased cells")
-		if cols != null:
-			ok(cols.get_child_count() > 0, "Columns should be placed")
-			var step := maxi(1, int(doc.get("column_step", 2)))
-			var bad := 0
-			for c in cols.get_children():
-				var p: Vector3 = (c as Node3D).position
-				var gi := int(round(p.x + float(w) / 2.0))
-				var gj := int(round(p.z + float(h) / 2.0))
-				if posmod(gi, step) != 0 or posmod(gj, step) != 0:
-					bad += 1
-			eq(bad, 0, "columns should sit on the column grid (every column_step cells)")
-		if walls != null:
-			ok(walls.get_child_count() > 0, "Walls should be placed around purchased rooms")
-		if doors != null:
-			eq(doors.get_child_count(), door_slots, "Doors should have one frame per door cell")
+
+	var rooms_root := inst.get_node_or_null("Map/Rooms")
+	ok(rooms_root != null, "preview should contain Map/Rooms")
+	if rooms_root != null:
+		eq(rooms_root.get_child_count(), units, "Rooms should contain one room unit per '#' unit")
+		var owned_ok := 0
+		var unowned_ok := 0
+		for c in rooms_root.get_children():
+			var rn := c as Node3D
+			ok(rn.scene_file_path.ends_with("room_unit.tscn"), "room should be a room_unit.tscn instance")
+			var unit_meta = rn.get_meta("unit", null)
+			ok(unit_meta is Vector2i, "room should carry its unit coordinate meta")
+			if not (unit_meta is Vector2i):
+				continue
+			var unit: Vector2i = unit_meta
+			var expected_pos := Vector3(
+				float(unit.x * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
+				0.0,
+				float(unit.y * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
+			ok(rn.position.is_equal_approx(expected_pos), "room unit position should match its grid cell: " + str(unit))
+			var walls := rn.get_node_or_null("Walls") as Node3D
+			if owned_map.has(unit):
+				ok(bool(rn.get("owned")), "owned room should have owned=true: " + str(unit))
+				if walls != null:
+					ok(walls.visible, "owned room should show walls: " + str(unit))
+				var expected_deg := float(DOOR_ROTATION_DEG.get(String(owned_map[unit]), 0.0))
+				var got_deg := rad_to_deg(rn.rotation.y)
+				ok(absf(wrapf(got_deg - expected_deg, -180.0, 180.0)) < 0.01, "owned room door should face %s (rotation %.0f, got %.0f)" % [String(owned_map[unit]), expected_deg, got_deg])
+				owned_ok += 1
+			else:
+				ok(not bool(rn.get("owned")), "unowned room should have owned=false: " + str(unit))
+				if walls != null:
+					ok(not walls.visible, "unowned room should hide walls: " + str(unit))
+				unowned_ok += 1
+		eq(owned_ok, owned_map.size(), "owned room count should match mall_map.json")
+		eq(unowned_ok, units - owned_map.size(), "unowned room count should match mall_map.json")
 	inst.free()

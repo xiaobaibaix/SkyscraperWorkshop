@@ -11,6 +11,7 @@ const OUT_DIR := "res://src/prefabs/"
 const PREFAB_BASE := "res://src/prefabs/prefab_base.gd"
 const MACHINE_PREFAB := "res://src/prefabs/machine_prefab.gd"
 const VERTICAL_BELT_PREFAB := "res://src/prefabs/vertical_belt_prefab.gd"
+const ROOM_UNIT_PREFAB := "res://src/prefabs/room_unit_prefab.gd"
 
 const COL_SLAB := Color(0.09, 0.105, 0.14)
 const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
@@ -42,8 +43,7 @@ const COL_BAR_BG := Color(0.06, 0.07, 0.09)
 const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 
 # ---- 商场楼体部件配色 ----
-const COL_MALL_FLOOR_PLAIN := Color(0.16, 0.18, 0.23)
-const COL_MALL_FLOOR_ROOM := Color(0.30, 0.33, 0.41)
+const COL_ROOM_FLOOR := Color(0.18, 0.20, 0.26)
 const COL_COLUMN_BASE := Color(0.46, 0.49, 0.56)
 const COL_COLUMN_SHAFT := Color(0.66, 0.69, 0.75)
 const COL_COLUMN_CAP := Color(0.86, 0.88, 0.92)
@@ -81,11 +81,10 @@ func _initialize() -> void:
 	_gen_customer()
 	_gen_machine_bar()
 	_gen_stock_block()
-	_gen_mall_floor_plain()
-	_gen_mall_floor_room()
 	_gen_mall_column()
 	_gen_mall_wall()
 	_gen_mall_door()
+	_gen_room_unit()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -133,17 +132,69 @@ func _gen_mall_door() -> void:
 	_box(r, "Mat", Vector3(0.0, 0.035, 0.0), Vector3(0.66, 0.03, 0.30), COL_DOOR_MAT)
 	_save(r, "mall_door.tscn")
 
-# 未购买区域地板：整格 1.0×1.0 深色混凝土地坪（相邻格无缝）。
-func _gen_mall_floor_plain() -> void:
-	var r := _root("MallFloorPlain")
-	_box(r, "Body", Vector3(0.0, -0.05, 0.0), Vector3(1.0, 0.10, 1.0), COL_MALL_FLOOR_PLAIN)
-	_save(r, "mall_floor_plain.tscn")
+# 房间单元（room_unit.tscn）：8×8 格单房间。
+# 一整块 8.0×8.0 平地板（顶面 y=0，相邻房间共面无缝、无凸起）+ 4 根承重柱（室内柱网交点 (±2, ±2)）
+# + Walls 节点（四周墙壁，南侧居中留 2 格门洞并放门框；owned=true 时才显示）。
+func _gen_room_unit() -> void:
+	var r := _root("RoomUnit", ROOM_UNIT_PREFAB)
+	r.set_meta("room_size", 8)
+	_box(r, "Floor", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOM_FLOOR)
 
-# 已购买房间地板：0.92 见方的浅色地砖，比未购买地坪略高一线，铺在深色地坪上。
-func _gen_mall_floor_room() -> void:
-	var r := _root("MallFloorRoom")
-	_box(r, "Body", Vector3(0.0, -0.03, 0.0), Vector3(0.92, 0.10, 0.92), COL_MALL_FLOOR_ROOM)
-	_save(r, "mall_floor_room.tscn")
+	# 4 根承重柱：格子交点 (2,2)/(6,2)/(2,6)/(6,6) 相对房间中心即 (±2, ±2)。
+	var cols := Node3D.new()
+	cols.name = "Columns"
+	r.add_child(cols)
+	var col_scene: PackedScene = load("res://src/prefabs/mall_column.tscn")
+	var col_defs := [
+		["Column_NW", Vector3(-2.0, 0.0, -2.0)],
+		["Column_NE", Vector3(2.0, 0.0, -2.0)],
+		["Column_SW", Vector3(-2.0, 0.0, 2.0)],
+		["Column_SE", Vector3(2.0, 0.0, 2.0)],
+	]
+	for cd in col_defs:
+		var c = col_scene.instantiate()
+		c.name = cd[0]
+		c.position = cd[1]
+		cols.add_child(c)
+
+	# 四周墙壁：每边 8 段（每段长 1 格）；南侧居中 2 格（x=-0.5、0.5）留作门洞。
+	var walls := Node3D.new()
+	walls.name = "Walls"
+	walls.visible = false  # 默认未购买：只有地板 + 承重柱；owned=true 时由 room_unit_prefab.gd 显示
+	r.add_child(walls)
+	var wall_scene: PackedScene = load("res://src/prefabs/mall_wall.tscn")
+	var door_scene: PackedScene = load("res://src/prefabs/mall_door.tscn")
+	for k in 8:
+		var along := -3.5 + float(k)
+		# 北墙 / 南墙（沿 X）
+		var wn = wall_scene.instantiate()
+		wn.name = "Wall_N_%d" % k
+		wn.position = Vector3(along, 0.0, -4.0)
+		walls.add_child(wn)
+		var door_gap: bool = (k == 3 or k == 4)
+		if not door_gap:
+			var ws = wall_scene.instantiate()
+			ws.name = "Wall_S_%d" % k
+			ws.position = Vector3(along, 0.0, 4.0)
+			walls.add_child(ws)
+		# 西墙 / 东墙（绕 Y 旋转 90°，沿 Z）
+		var ww = wall_scene.instantiate()
+		ww.name = "Wall_W_%d" % k
+		ww.position = Vector3(-4.0, 0.0, along)
+		ww.rotation = Vector3(0.0, PI / 2.0, 0.0)
+		walls.add_child(ww)
+		var we = wall_scene.instantiate()
+		we.name = "Wall_E_%d" % k
+		we.position = Vector3(4.0, 0.0, along)
+		we.rotation = Vector3(0.0, PI / 2.0, 0.0)
+		walls.add_child(we)
+	# 南侧门洞：2 格宽双开门门框。
+	for dk in 2:
+		var d = door_scene.instantiate()
+		d.name = "Door_%d" % dk
+		d.position = Vector3(-0.5 + float(dk), 0.0, 4.0)
+		walls.add_child(d)
+	_save(r, "room_unit.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)
