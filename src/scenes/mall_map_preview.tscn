@@ -16,14 +16,14 @@ ambient_light_color = Color(1, 0.95, 0.88, 1)
 ambient_light_sky_contribution = 0.0
 ambient_light_energy = 0.95
 
-[node name="MallMapPreview" type="Node3D" unique_id=80789055]
+[node name="MallMapPreview" type="Node3D" unique_id=1827560915]
 script = ExtResource("1_qoilx")
 metadata/map_w = 80
 metadata/map_h = 48
 metadata/room_size = 8
 metadata/source_data = "res://src/data/mall_map.json"
 
-[node name="OrthoCamera" type="Camera3D" parent="." unique_id=490531116]
+[node name="OrthoCamera" type="Camera3D" parent="." unique_id=1064697731]
 transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 28, 0)
 projection = 1
 current = true
@@ -31,7 +31,7 @@ size = 54.0
 near = 0.1
 far = 200.0
 
-[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1860924337]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=730484928]
 transform = Transform3D(0.7880108, 0.48514786, -0.37903908, 0, 0.6156615, 0.7880107, 0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
 light_color = Color(1, 0.93, 0.8, 1)
 light_energy = 1.25
@@ -40,12 +40,12 @@ shadow_opacity = 0.5
 directional_shadow_mode = 0
 directional_shadow_max_distance = 90.0
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1249584435]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1799916931]
 environment = SubResource("Environment_3en7t")
 
-[node name="Map" type="Node3D" parent="." unique_id=1238099579]
+[node name="Map" type="Node3D" parent="." unique_id=1610645836]
 
-[node name="Rooms" type="Node3D" parent="Map" unique_id=1298676529]
+[node name="Rooms" type="Node3D" parent="Map" unique_id=1546450335]
 
 [node name="Room_2_0" type="Node3D" parent="Map/Rooms" unique_id=1165091342 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -20)
@@ -53,285 +53,285 @@ script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 0)
 
-[node name="Room_3_0" type="Node3D" parent="Map/Rooms" unique_id=324958327 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_0" type="Node3D" parent="Map/Rooms" unique_id=15148345 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 0)
 
-[node name="Room_6_0" type="Node3D" parent="Map/Rooms" unique_id=2047957908 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_0" type="Node3D" parent="Map/Rooms" unique_id=574945944 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 0)
 
-[node name="Room_7_0" type="Node3D" parent="Map/Rooms" unique_id=4329481 instance=ExtResource("2_qr4ga")]
+[node name="Room_7_0" type="Node3D" parent="Map/Rooms" unique_id=1807281712 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(7, 0)
 
-[node name="Room_1_1" type="Node3D" parent="Map/Rooms" unique_id=89145653 instance=ExtResource("2_qr4ga")]
+[node name="Room_1_1" type="Node3D" parent="Map/Rooms" unique_id=1839315310 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 1)
 
-[node name="Room_2_1" type="Node3D" parent="Map/Rooms" unique_id=172315111 instance=ExtResource("2_qr4ga")]
+[node name="Room_2_1" type="Node3D" parent="Map/Rooms" unique_id=918709889 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 1)
 
-[node name="Room_3_1" type="Node3D" parent="Map/Rooms" unique_id=153076544 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_1" type="Node3D" parent="Map/Rooms" unique_id=1474256156 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 1)
 
-[node name="Room_4_1" type="Node3D" parent="Map/Rooms" unique_id=530137389 instance=ExtResource("2_qr4ga")]
+[node name="Room_4_1" type="Node3D" parent="Map/Rooms" unique_id=10019678 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 1)
 
-[node name="Room_5_1" type="Node3D" parent="Map/Rooms" unique_id=2127325458 instance=ExtResource("2_qr4ga")]
+[node name="Room_5_1" type="Node3D" parent="Map/Rooms" unique_id=569265983 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 1)
 
-[node name="Room_6_1" type="Node3D" parent="Map/Rooms" unique_id=1905059293 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_1" type="Node3D" parent="Map/Rooms" unique_id=231201725 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 1)
 
-[node name="Room_7_1" type="Node3D" parent="Map/Rooms" unique_id=625290172 instance=ExtResource("2_qr4ga")]
+[node name="Room_7_1" type="Node3D" parent="Map/Rooms" unique_id=1541964473 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(7, 1)
 
-[node name="Room_8_1" type="Node3D" parent="Map/Rooms" unique_id=1919827966 instance=ExtResource("2_qr4ga")]
+[node name="Room_8_1" type="Node3D" parent="Map/Rooms" unique_id=914134293 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, -12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(8, 1)
 
-[node name="Room_0_2" type="Node3D" parent="Map/Rooms" unique_id=1596531462 instance=ExtResource("2_qr4ga")]
+[node name="Room_0_2" type="Node3D" parent="Map/Rooms" unique_id=7097225 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(0, 2)
 
-[node name="Room_1_2" type="Node3D" parent="Map/Rooms" unique_id=1907912209 instance=ExtResource("2_qr4ga")]
+[node name="Room_1_2" type="Node3D" parent="Map/Rooms" unique_id=1315673580 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 2)
 
-[node name="Room_2_2" type="Node3D" parent="Map/Rooms" unique_id=178240401 instance=ExtResource("2_qr4ga")]
+[node name="Room_2_2" type="Node3D" parent="Map/Rooms" unique_id=1956519978 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 2)
 
-[node name="Room_3_2" type="Node3D" parent="Map/Rooms" unique_id=1357149488 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_2" type="Node3D" parent="Map/Rooms" unique_id=2010976521 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 2)
 
-[node name="Room_4_2" type="Node3D" parent="Map/Rooms" unique_id=1985111797 instance=ExtResource("2_qr4ga")]
+[node name="Room_4_2" type="Node3D" parent="Map/Rooms" unique_id=251471341 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 2)
 
-[node name="Room_5_2" type="Node3D" parent="Map/Rooms" unique_id=1304997919 instance=ExtResource("2_qr4ga")]
+[node name="Room_5_2" type="Node3D" parent="Map/Rooms" unique_id=1630225267 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 2)
 
-[node name="Room_6_2" type="Node3D" parent="Map/Rooms" unique_id=991579376 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_2" type="Node3D" parent="Map/Rooms" unique_id=43075226 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 2)
 
-[node name="Room_7_2" type="Node3D" parent="Map/Rooms" unique_id=183227016 instance=ExtResource("2_qr4ga")]
+[node name="Room_7_2" type="Node3D" parent="Map/Rooms" unique_id=1252151555 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(7, 2)
 
-[node name="Room_8_2" type="Node3D" parent="Map/Rooms" unique_id=591998362 instance=ExtResource("2_qr4ga")]
+[node name="Room_8_2" type="Node3D" parent="Map/Rooms" unique_id=1059478767 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(8, 2)
 
-[node name="Room_9_2" type="Node3D" parent="Map/Rooms" unique_id=1652130316 instance=ExtResource("2_qr4ga")]
+[node name="Room_9_2" type="Node3D" parent="Map/Rooms" unique_id=1893517977 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 0, -4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(9, 2)
 
-[node name="Room_0_3" type="Node3D" parent="Map/Rooms" unique_id=1999836219 instance=ExtResource("2_qr4ga")]
+[node name="Room_0_3" type="Node3D" parent="Map/Rooms" unique_id=1338567228 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(0, 3)
 
-[node name="Room_1_3" type="Node3D" parent="Map/Rooms" unique_id=701636800 instance=ExtResource("2_qr4ga")]
+[node name="Room_1_3" type="Node3D" parent="Map/Rooms" unique_id=166720736 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 3)
 
-[node name="Room_2_3" type="Node3D" parent="Map/Rooms" unique_id=1993368071 instance=ExtResource("2_qr4ga")]
+[node name="Room_2_3" type="Node3D" parent="Map/Rooms" unique_id=1388551451 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 3)
 
-[node name="Room_3_3" type="Node3D" parent="Map/Rooms" unique_id=260370989 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_3" type="Node3D" parent="Map/Rooms" unique_id=679789703 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 3)
 
-[node name="Room_4_3" type="Node3D" parent="Map/Rooms" unique_id=339459422 instance=ExtResource("2_qr4ga")]
+[node name="Room_4_3" type="Node3D" parent="Map/Rooms" unique_id=1762095868 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 3)
 
-[node name="Room_5_3" type="Node3D" parent="Map/Rooms" unique_id=665869017 instance=ExtResource("2_qr4ga")]
+[node name="Room_5_3" type="Node3D" parent="Map/Rooms" unique_id=1737284703 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 3)
 
-[node name="Room_6_3" type="Node3D" parent="Map/Rooms" unique_id=782300868 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_3" type="Node3D" parent="Map/Rooms" unique_id=1883335054 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 3)
 
-[node name="Room_7_3" type="Node3D" parent="Map/Rooms" unique_id=982526107 instance=ExtResource("2_qr4ga")]
+[node name="Room_7_3" type="Node3D" parent="Map/Rooms" unique_id=1291497471 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(7, 3)
 
-[node name="Room_8_3" type="Node3D" parent="Map/Rooms" unique_id=1997123368 instance=ExtResource("2_qr4ga")]
+[node name="Room_8_3" type="Node3D" parent="Map/Rooms" unique_id=1589584084 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(8, 3)
 
-[node name="Room_9_3" type="Node3D" parent="Map/Rooms" unique_id=1671042685 instance=ExtResource("2_qr4ga")]
+[node name="Room_9_3" type="Node3D" parent="Map/Rooms" unique_id=17671963 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 0, 4)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(9, 3)
 
-[node name="Room_1_4" type="Node3D" parent="Map/Rooms" unique_id=870424460 instance=ExtResource("2_qr4ga")]
+[node name="Room_1_4" type="Node3D" parent="Map/Rooms" unique_id=886568725 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(1, 4)
 
-[node name="Room_2_4" type="Node3D" parent="Map/Rooms" unique_id=1369880312 instance=ExtResource("2_qr4ga")]
+[node name="Room_2_4" type="Node3D" parent="Map/Rooms" unique_id=775143814 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(2, 4)
 
-[node name="Room_3_4" type="Node3D" parent="Map/Rooms" unique_id=728770621 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_4" type="Node3D" parent="Map/Rooms" unique_id=2099152759 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 4)
 
-[node name="Room_4_4" type="Node3D" parent="Map/Rooms" unique_id=1073372953 instance=ExtResource("2_qr4ga")]
+[node name="Room_4_4" type="Node3D" parent="Map/Rooms" unique_id=388126273 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 4)
 
-[node name="Room_5_4" type="Node3D" parent="Map/Rooms" unique_id=1588867934 instance=ExtResource("2_qr4ga")]
+[node name="Room_5_4" type="Node3D" parent="Map/Rooms" unique_id=1736667193 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 4)
 
-[node name="Room_6_4" type="Node3D" parent="Map/Rooms" unique_id=935992051 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_4" type="Node3D" parent="Map/Rooms" unique_id=1765415724 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 4)
 
-[node name="Room_7_4" type="Node3D" parent="Map/Rooms" unique_id=183015583 instance=ExtResource("2_qr4ga")]
+[node name="Room_7_4" type="Node3D" parent="Map/Rooms" unique_id=446844475 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(7, 4)
 
-[node name="Room_8_4" type="Node3D" parent="Map/Rooms" unique_id=1072950013 instance=ExtResource("2_qr4ga")]
+[node name="Room_8_4" type="Node3D" parent="Map/Rooms" unique_id=838221449 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28, 0, 12)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(8, 4)
 
-[node name="Room_3_5" type="Node3D" parent="Map/Rooms" unique_id=200100798 instance=ExtResource("2_qr4ga")]
+[node name="Room_3_5" type="Node3D" parent="Map/Rooms" unique_id=1086814974 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 0, 20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(3, 5)
 
-[node name="Room_4_5" type="Node3D" parent="Map/Rooms" unique_id=506035399 instance=ExtResource("2_qr4ga")]
+[node name="Room_4_5" type="Node3D" parent="Map/Rooms" unique_id=853668669 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(4, 5)
 
-[node name="Room_5_5" type="Node3D" parent="Map/Rooms" unique_id=1849449921 instance=ExtResource("2_qr4ga")]
+[node name="Room_5_5" type="Node3D" parent="Map/Rooms" unique_id=1586747513 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(5, 5)
 
-[node name="Room_6_5" type="Node3D" parent="Map/Rooms" unique_id=1295208269 instance=ExtResource("2_qr4ga")]
+[node name="Room_6_5" type="Node3D" parent="Map/Rooms" unique_id=162570736 instance=ExtResource("2_qr4ga")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, 20)
 script = ExtResource("3_hwxs3")
 metadata/room_size = 8
 metadata/unit = Vector2i(6, 5)
 
-[node name="RoomWalls" type="Node3D" parent="Map" unique_id=378538055]
+[node name="RoomWalls" type="Node3D" parent="Map" unique_id=1504449143]
 
 [node name="Wall_hall_N_0" type="Node3D" parent="Map/RoomWalls" unique_id=168447318 instance=ExtResource("4_ljyjm")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, -14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_N_1" type="Node3D" parent="Map/RoomWalls" unique_id=1466694184 instance=ExtResource("4_ljyjm")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -6)
+[node name="Wall_hall_N_1" type="Node3D" parent="Map/RoomWalls" unique_id=535818882 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_N_2" type="Node3D" parent="Map/RoomWalls" unique_id=446983422 instance=ExtResource("4_ljyjm")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -6)
+[node name="Wall_hall_N_2" type="Node3D" parent="Map/RoomWalls" unique_id=1396609196 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_S_3" type="Node3D" parent="Map/RoomWalls" unique_id=1773777824 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_S_3" type="Node3D" parent="Map/RoomWalls" unique_id=1717584611 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
@@ -343,471 +343,495 @@ script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 1
 
-[node name="Wall_hall_S_5" type="Node3D" parent="Map/RoomWalls" unique_id=275887667 instance=ExtResource("6_t7ov7")]
+[node name="Wall_hall_S_5" type="Node3D" parent="Map/RoomWalls" unique_id=30628268 instance=ExtResource("6_t7ov7")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 1
 
-[node name="Wall_hall_S_6" type="Node3D" parent="Map/RoomWalls" unique_id=817398011 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_S_6" type="Node3D" parent="Map/RoomWalls" unique_id=292085141 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_W_7" type="Node3D" parent="Map/RoomWalls" unique_id=1341446866 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_W_7" type="Node3D" parent="Map/RoomWalls" unique_id=1516198642 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -6, 0, -12)
+script = ExtResource("5_6ku5y")
+metadata/kind = "wall"
+metadata/length_cells = 4
+
+[node name="Wall_hall_W_8" type="Node3D" parent="Map/RoomWalls" unique_id=1986804701 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -6, 0, -8)
+script = ExtResource("5_6ku5y")
+metadata/kind = "wall"
+metadata/length_cells = 4
+
+[node name="Wall_hall_W_9" type="Node3D" parent="Map/RoomWalls" unique_id=2115823225 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -6, 0, -4)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_W_8" type="Node3D" parent="Map/RoomWalls" unique_id=1557272624 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_W_10" type="Node3D" parent="Map/RoomWalls" unique_id=982733915 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -6, 0, 0)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_W_9" type="Node3D" parent="Map/RoomWalls" unique_id=1338025756 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_W_11" type="Node3D" parent="Map/RoomWalls" unique_id=1271282099 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -6, 0, 4)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_E_10" type="Node3D" parent="Map/RoomWalls" unique_id=605207845 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_E_12" type="Node3D" parent="Map/RoomWalls" unique_id=288097247 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6, 0, -12)
+script = ExtResource("5_6ku5y")
+metadata/kind = "wall"
+metadata/length_cells = 4
+
+[node name="Wall_hall_E_13" type="Node3D" parent="Map/RoomWalls" unique_id=147995580 instance=ExtResource("4_ljyjm")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6, 0, -8)
+script = ExtResource("5_6ku5y")
+metadata/kind = "wall"
+metadata/length_cells = 4
+
+[node name="Wall_hall_E_14" type="Node3D" parent="Map/RoomWalls" unique_id=181427806 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6, 0, -4)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_E_11" type="Node3D" parent="Map/RoomWalls" unique_id=436054399 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_E_15" type="Node3D" parent="Map/RoomWalls" unique_id=1109261427 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6, 0, 0)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="Wall_hall_E_12" type="Node3D" parent="Map/RoomWalls" unique_id=787371912 instance=ExtResource("4_ljyjm")]
+[node name="Wall_hall_E_16" type="Node3D" parent="Map/RoomWalls" unique_id=1875745915 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 6, 0, 4)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="RoomDoors" type="Node3D" parent="Map" unique_id=8756758]
+[node name="RoomDoors" type="Node3D" parent="Map" unique_id=982862770]
 
 [node name="Door_hall_S_0" type="Node3D" parent="Map/RoomDoors" unique_id=1430947423 instance=ExtResource("7_op3op")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "door"
 
-[node name="Door_hall_S_1" type="Node3D" parent="Map/RoomDoors" unique_id=1008254745 instance=ExtResource("7_op3op")]
+[node name="Door_hall_S_1" type="Node3D" parent="Map/RoomDoors" unique_id=932246439 instance=ExtResource("7_op3op")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "door"
 
-[node name="OuterWalls" type="Node3D" parent="Map" unique_id=1061468183]
+[node name="OuterWalls" type="Node3D" parent="Map" unique_id=834919057]
 
-[node name="OuterWall_N_2_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1898577207 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_2_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1545884208 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_2_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1532913000 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_2_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1072795295 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_2_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=127470765 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_2_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1314744093 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -24, 0, -22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_2_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=600932453 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_2_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1989605756 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -24, 0, -18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_3_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1501682179 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_3_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1779993908 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_3_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=730805606 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_3_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=598353277 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_3_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=825818937 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_3_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=937088149 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -8, 0, -22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_3_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1134037715 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_3_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=110333496 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -8, 0, -18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_6_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=526827991 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_6_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=158390036 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_6_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1823771089 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_6_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=807726939 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_6_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1847858267 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_6_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1156265652 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 8, 0, -22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_6_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=555949673 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_6_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1260608919 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 8, 0, -18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_7_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=850012918 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_7_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=11340985 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_7_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=1927239403 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_7_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=540267118 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 0, -24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_7_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=328448861 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_7_0_A" type="Node3D" parent="Map/OuterWalls" unique_id=1255790070 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 24, 0, -22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_7_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=867514871 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_7_0_B" type="Node3D" parent="Map/OuterWalls" unique_id=463670434 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 24, 0, -18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_1_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=936461547 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_1_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1342619921 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_1_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=168974420 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_1_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=222947924 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_1_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1311964761 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_1_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=220062328 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32, 0, -14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_1_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1895287560 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_1_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1131143786 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32, 0, -10)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_4_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1284008169 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_4_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1044994359 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_4_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1510299364 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_4_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=414416639 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_5_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1360140446 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_5_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=98693238 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_5_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=251786611 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_5_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=264781183 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_8_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=319700663 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_8_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=1709119246 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_8_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1291232668 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_8_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1012333396 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, -16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_8_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=586094236 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_8_1_A" type="Node3D" parent="Map/OuterWalls" unique_id=948022160 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 32, 0, -14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_8_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1237824347 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_8_1_B" type="Node3D" parent="Map/OuterWalls" unique_id=1326536246 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 32, 0, -10)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_0_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=342988463 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_0_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=39619955 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -38, 0, -8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_0_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=816816549 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_0_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=1839233727 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 0, -8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_0_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=717704691 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_0_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=1952709257 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -40, 0, -6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_0_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=1998659264 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_0_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=1985861461 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -40, 0, -2)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_9_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=1067382883 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_9_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=317387336 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0, -8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_9_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=1777255317 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_N_9_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=2061740483 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38, 0, -8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_9_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=2101773949 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_9_2_A" type="Node3D" parent="Map/OuterWalls" unique_id=344819292 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, -6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_9_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=2072861589 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_9_2_B" type="Node3D" parent="Map/OuterWalls" unique_id=1057649588 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, -2)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_0_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=518623654 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_0_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1200271452 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -38, 0, 8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_0_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=526180134 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_0_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=2139077183 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 0, 8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_0_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1327098317 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_0_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1023612171 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -40, 0, 2)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_0_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=1652648917 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_0_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=160147000 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -40, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_9_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1802012515 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_9_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1052489636 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0, 8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_9_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=121303771 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_9_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=1528072703 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38, 0, 8)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_9_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=1586032533 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_9_3_A" type="Node3D" parent="Map/OuterWalls" unique_id=744272075 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, 2)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_9_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=987673983 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_9_3_B" type="Node3D" parent="Map/OuterWalls" unique_id=464800998 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, 6)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_1_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=215667946 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_1_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=721385476 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -30, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_1_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=606606191 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_1_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=1068386774 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_1_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=2103939069 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_1_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=912960692 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32, 0, 10)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_1_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=442746407 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_1_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=846243343 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -32, 0, 14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_2_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=1172575596 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_2_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=368172724 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_2_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=174716488 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_2_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=132351606 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_7_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=634929922 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_7_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=1240109251 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_7_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=115021714 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_7_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=1226031809 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_8_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=683751202 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_8_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=169771937 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_8_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=1509721743 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_8_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=349788703 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 0, 16)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_8_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=803880972 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_8_4_A" type="Node3D" parent="Map/OuterWalls" unique_id=1937591270 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 32, 0, 10)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_8_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=1505176702 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_8_4_B" type="Node3D" parent="Map/OuterWalls" unique_id=190104923 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 32, 0, 14)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_3_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=748848176 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_3_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=967757234 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_3_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=1855299824 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_3_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=1383922174 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_3_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=1172385365 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_3_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=348191952 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -16, 0, 18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_W_3_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=868951499 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_W_3_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=433250348 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -16, 0, 22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_4_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=1804950868 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_4_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=930388111 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_4_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=1038262807 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_4_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=118240690 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_5_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=1104869618 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_5_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=729062407 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_5_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=776361654 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_5_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=534071154 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_6_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=2142388882 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_6_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=594598821 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_S_6_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=505850143 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_S_6_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=956169096 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 24)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_6_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=1077715990 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_6_5_A" type="Node3D" parent="Map/OuterWalls" unique_id=272701976 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 16, 0, 18)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_6_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=1857676094 instance=ExtResource("4_ljyjm")]
+[node name="OuterWall_E_6_5_B" type="Node3D" parent="Map/OuterWalls" unique_id=196676727 instance=ExtResource("4_ljyjm")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 16, 0, 22)
 script = ExtResource("5_6ku5y")
 metadata/kind = "wall"
