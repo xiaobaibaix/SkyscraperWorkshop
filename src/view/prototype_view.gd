@@ -17,6 +17,7 @@ const Protocol = preload("res://src/core/protocol.gd")
 
 # ---- 预制体场景（res://src/prefabs/）----
 const PREFAB_SLAB: PackedScene = preload("res://src/prefabs/slab.tscn")
+const PREFAB_FLOOR_BASE: PackedScene = preload("res://src/prefabs/floor_base.tscn")
 const PREFAB_TILE_BASE: PackedScene = preload("res://src/prefabs/tile_base.tscn")
 const PREFAB_BELT: PackedScene = preload("res://src/prefabs/belt.tscn")
 const PREFAB_SPLITTER: PackedScene = preload("res://src/prefabs/splitter.tscn")
@@ -150,6 +151,11 @@ var _static_h: int = 0
 var _static_machines: Array[Vector2i] = []
 var _static_shelves: Array = []  # [{anchor: Vector2i, second: Vector2i, center: Vector3}]
 var _static_checkouts: Array[Vector2i] = []  # 当前楼层的收银台 / 自动收银机格
+## 楼层底座（Slab 楼板 + Tiles 整片地砖）：1F 初始尺寸复用场景里预建的 StaticFloor/FloorBase，
+## 其它楼层或扩面积后才用预制体重建；内容物体叠在底座上面，重建内容时不动它。
+var _floor_base: Node3D = null
+## 底座的地砖节点（tile_base 预制体实例），按 idx = y * w + x 索引，用于按格子类型着色。
+var _floor_tiles: Array[Node3D] = []
 # 性能缓存：网格只在 world.tick 变化（命令生效）或切层时才可能改变；动态实体同理。
 var _last_sig_tick: int = -1
 var _last_sig_floor: int = -1
@@ -319,8 +325,18 @@ func _ensure_scene() -> void:
 		_state_mats[k] = _get_mat(STATE_COLORS[k], 1.1)
 	_stock_mat = _get_mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
 
+	# 初始光照取场景里预建的灯光 / 环境参数（编辑器里看到的就是初始画面），之后按昼夜阶段插值。
+	_cur_bg = _env.background_color
+	_cur_amb = _env.ambient_light_color
+	_cur_amb_e = _env.ambient_light_energy
+	if _light != null:
+		_cur_sun = _light.light_color
+		_cur_sun_e = _light.light_energy
+
 	# 根节点：静态几何体与动态实体分开（场景里有就复用，没有就创建）。
 	_static_root = _ensure_root("StaticFloor", self)
+	_floor_base = _static_root.get_node_or_null("FloorBase") as Node3D
+	_floor_tiles.clear()
 	# 悬停预览：放在静态层之上，静态层重建不影响它；默认隐藏。
 	_hover_root = _ensure_root("HoverPreview", self)
 	_hover_root.visible = false
@@ -491,7 +507,6 @@ func _free_children(node: Node3D) -> void:
 func _rebuild_static() -> void:
 	if _static_root == null:
 		return
-	_free_children(_static_root)
 	_static_machines.clear()
 	_static_shelves.clear()
 	_static_checkouts.clear()
@@ -499,23 +514,27 @@ func _rebuild_static() -> void:
 	_static_h = 0
 	var grid = _get_grid()
 	if grid == null or not grid.has_method("get_kind") or not grid.has_method("get_floor_size"):
+		_drop_floor_base()
+		_clear_static_content()
 		return
 	var size = grid.get_floor_size(_floor)
 	if not (size is Vector2i):
+		_drop_floor_base()
+		_clear_static_content()
 		return
 	var w: int = int((size as Vector2i).x)
 	var h: int = int((size as Vector2i).y)
 	if w <= 0 or h <= 0:
+		_drop_floor_base()
+		_clear_static_content()
 		return
 	_static_w = w
 	_static_h = h
 
-	# 楼板底座（slab 预制体是 1×1×1 的方块，按楼层尺寸缩放）。
-	var slab = PREFAB_SLAB.instantiate()
-	if slab is Node3D:
-		(slab as Node3D).position = Vector3(0.0, -0.17, 0.0)
-		(slab as Node3D).scale = Vector3(float(w) + 0.5, 0.12, float(h) + 0.5)
-		_static_root.add_child(slab)
+	# 地板（楼板 + 每格地砖）：优先复用场景里预建的 FloorBase（floor_base.tscn，尺寸 = 初始大楼大小）；
+	# 只有切到其它楼层或大楼扩面积后才按预制体重建底座。内容物体每次清空后叠放在底座上面。
+	_ensure_floor_base(w, h)
+	_clear_static_content()
 
 	for y in h:
 		for x in w:
@@ -524,14 +543,19 @@ func _rebuild_static() -> void:
 			var dir: int = int(grid.get_dir(_floor, cell)) if grid.has_method("get_dir") else Protocol.DIR_NONE
 			var pos: Vector3 = _cell_world(x, y, w, h)
 
-			if kind == Protocol.TILE_SHELF:
-				_build_shelf_cell(grid, cell, dir, pos, w, h)
-				continue
+			# 每格地砖底座（FloorBase 里的 tile_base 预制体实例，按格子类型着色；缺格时回退到现场实例化）。
+			var tile: Node3D = _floor_tile_at(x, y, w)
+			if tile != null:
+				if tile.has_method("set_node_color"):
+					tile.call("set_node_color", "Body", _base_color_for(kind))
+			else:
+				var fallback = _spawn_at(PREFAB_TILE_BASE, pos + Vector3(0.0, -0.05, 0.0))
+				if fallback != null and fallback.has_method("set_node_color"):
+					fallback.call("set_node_color", "Body", _base_color_for(kind))
 
-			# 每格地砖底座（tile_base 预制体，按格子类型着色）。
-			var tile = _spawn_at(PREFAB_TILE_BASE, pos + Vector3(0.0, -0.05, 0.0))
-			if tile != null and tile.has_method("set_node_color"):
-				tile.call("set_node_color", "Body", _base_color_for(kind))
+			if kind == Protocol.TILE_SHELF:
+				_build_shelf_cell(grid, cell, dir, w, h)
+				continue
 
 			match kind:
 				Protocol.TILE_BELT:
@@ -571,10 +595,125 @@ func _rebuild_static() -> void:
 				_:
 					pass
 
+# ---- 楼层底座（预建的 FloorBase 复用 / 按需重建）----
+
+## 清掉静态层里的内容物体，保留楼层底座 FloorBase。
+func _clear_static_content() -> void:
+	if _static_root == null:
+		return
+	for c in _static_root.get_children():
+		if c == _floor_base:
+			continue
+		_static_root.remove_child(c)
+		c.queue_free()
+
+func _drop_floor_base() -> void:
+	if _floor_base != null and is_instance_valid(_floor_base):
+		if _floor_base.get_parent() == _static_root:
+			_static_root.remove_child(_floor_base)
+		_floor_base.queue_free()
+	_floor_base = null
+	_floor_tiles.clear()
+
+## 确保当前楼层的底座（Slab + Tiles）存在并与 (floor, w, h) 匹配。
+## 1F 初始尺寸直接复用场景里预建的 FloorBase（prototype_view.tscn → StaticFloor/FloorBase）；
+## 尺寸不符（扩面积）或其它楼层时才用预制体搭一份同结构的底座。
+func _ensure_floor_base(w: int, h: int) -> void:
+	var existing: Node3D = _floor_base
+	if existing == null or not is_instance_valid(existing) or existing.get_parent() != _static_root:
+		existing = _static_root.get_node_or_null("FloorBase") as Node3D
+	if existing != null and _floor_base_matches(existing, _floor, w, h):
+		_floor_base = existing
+		if existing.get_index() != 0:
+			_static_root.move_child(existing, 0)
+		_adopt_floor_tiles(existing, w, h)
+		return
+	if existing != null:
+		if existing.get_parent() == _static_root:
+			_static_root.remove_child(existing)
+		existing.queue_free()
+	_floor_base = null
+	_floor_tiles.clear()
+	var node: Node3D = null
+	if _floor == 0 and PREFAB_FLOOR_BASE != null:
+		var inst = PREFAB_FLOOR_BASE.instantiate()
+		if inst is Node3D and _floor_base_matches(inst as Node3D, _floor, w, h):
+			node = inst as Node3D
+		elif inst != null:
+			inst.free()
+	if node == null:
+		node = _build_floor_base(w, h)
+	node.name = "FloorBase"
+	_static_root.add_child(node)
+	_static_root.move_child(node, 0)
+	_floor_base = node
+	_adopt_floor_tiles(node, w, h)
+
+func _floor_base_matches(node: Node3D, floor: int, w: int, h: int) -> bool:
+	if node == null:
+		return false
+	if node.get_node_or_null("Slab") == null or node.get_node_or_null("Tiles") == null:
+		return false
+	var mf = node.get_meta("floor", -1)
+	var mw = node.get_meta("grid_w", 0)
+	var mh = node.get_meta("grid_h", 0)
+	if not (mf is int or mf is float) or not (mw is int or mw is float) or not (mh is int or mh is float):
+		return false
+	return int(mf) == floor and int(mw) == w and int(mh) == h
+
+## 非预建情况下的通用底座：slab + 每格 tile_base 预制体，节点结构与 floor_base.tscn 一致（Slab + Tiles/Tile_x_y）。
+func _build_floor_base(w: int, h: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "FloorBase"
+	root.set_meta("floor", _floor)
+	root.set_meta("grid_w", w)
+	root.set_meta("grid_h", h)
+	var slab = PREFAB_SLAB.instantiate()
+	if slab is Node3D:
+		var s3: Node3D = slab as Node3D
+		s3.name = "Slab"
+		s3.position = Vector3(0.0, -0.17, 0.0)
+		s3.scale = Vector3(float(w) + 0.5, 0.12, float(h) + 0.5)
+		root.add_child(s3)
+	var tiles := Node3D.new()
+	tiles.name = "Tiles"
+	root.add_child(tiles)
+	for y in h:
+		for x in w:
+			var t = PREFAB_TILE_BASE.instantiate()
+			if t is Node3D:
+				var t3: Node3D = t as Node3D
+				t3.name = "Tile_%d_%d" % [x, y]
+				t3.position = _cell_world(x, y, w, h) + Vector3(0.0, -0.05, 0.0)
+				tiles.add_child(t3)
+	return root
+
+func _adopt_floor_tiles(node: Node3D, w: int, h: int) -> void:
+	_floor_tiles.clear()
+	_floor_tiles.resize(w * h)
+	var tiles_node: Node = node.get_node_or_null("Tiles") if node != null else null
+	if tiles_node == null:
+		return
+	for y in h:
+		for x in w:
+			var t := tiles_node.get_node_or_null("Tile_%d_%d" % [x, y]) as Node3D
+			_floor_tiles[y * w + x] = t
+
+func _floor_tile_at(x: int, y: int, w: int) -> Node3D:
+	var idx: int = y * w + x
+	if idx < 0 or idx >= _floor_tiles.size():
+		return null
+	var t: Node3D = _floor_tiles[idx]
+	if t == null or not is_instance_valid(t):
+		return null
+	return t
+
 func _base_color_for(kind: int) -> Color:
 	match kind:
 		Protocol.TILE_EMPTY:
 			return COL_TILE_EMPTY
+		Protocol.TILE_SHELF:
+			return COL_SHELF_BASE
 		Protocol.TILE_WALKWAY:
 			return COL_WALK_BASE
 		Protocol.TILE_ENTRANCE:
@@ -610,11 +749,8 @@ func _spawn_arrow_at(packed: PackedScene, pos: Vector3, dir: int) -> Node3D:
 		node.call("set_arrow_dir", dir)
 	return node
 
-func _build_shelf_cell(grid, cell: Vector2i, dir: int, pos: Vector3, w: int, h: int) -> void:
-	# 货架占 1×2 两格：两格都铺棕色底砖，仅在锚点格放一个 shelf 预制体（默认沿 X，N/S 时旋转 90°）。
-	var base_node = _spawn_at(PREFAB_TILE_BASE, pos + Vector3(0.0, -0.05, 0.0))
-	if base_node != null and base_node.has_method("set_node_color"):
-		base_node.call("set_node_color", "Body", COL_SHELF_BASE)
+func _build_shelf_cell(grid, cell: Vector2i, dir: int, w: int, h: int) -> void:
+	# 货架占 1×2 两格：两格地砖已在主循环铺好并染成棕色，仅在锚点格放一个 shelf 预制体（默认沿 X，N/S 时旋转 90°）。
 	if not _is_shelf_anchor(grid, _floor, cell, dir):
 		return
 	var second: Vector2i = cell

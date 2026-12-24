@@ -4,6 +4,8 @@ extends SceneTree
 ## 生成后的 .tscn 才是预制体的唯一来源：可直接在 Godot 编辑器里改节点、网格、材质。
 ## 只有在需要整体重建这批基础预制体时才手动运行：
 ##   godot --headless --path . --script res://tools/gen_prefabs.gd
+## 只重建部分场景时用 `-- --only=floor_base,prototype_view`（逗号分隔，按输出文件名不带扩展名匹配），
+## 避免改动其它预制体里随机生成的节点 unique_id。
 
 const OUT_DIR := "res://src/prefabs/"
 const PREFAB_BASE := "res://src/prefabs/prefab_base.gd"
@@ -40,8 +42,12 @@ const COL_BAR_BG := Color(0.06, 0.07, 0.09)
 const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 
 var _mats: Dictionary = {}
+var _only: PackedStringArray = PackedStringArray()
 
 func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--only="):
+			_only = a.substr(7).split(",", false)
 	_gen_slab()
 	_gen_tile_base()
 	_gen_belt("belt.tscn", "Belt", COL_BELT)
@@ -64,6 +70,7 @@ func _initialize() -> void:
 	_gen_customer()
 	_gen_machine_bar()
 	_gen_stock_block()
+	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
 	quit()
@@ -202,12 +209,63 @@ func _gen_stock_block() -> void:
 	mi.material_override = _mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
 	_save(mi, "stock_block.tscn")
 
-## 3D 视图场景骨架（src/view/prototype_view.tscn）：相机、太阳、环境、静态/动态根节点都摆在场景里，
-## 编辑器打开 main.tscn 即可看到结构；prototype_view.gd 运行时优先复用这些节点。
+## 初始楼层底座（res://src/prefabs/floor_base.tscn）：楼板 + 初始楼层的整片地砖（每格一块 tile_base 预制体），
+## 预先摆在静态层里，在编辑器里直接能看到地板和初始大楼大小；运行时尺寸一致就直接复用，不再运行时生成。
+## 尺寸与 balance.json 的 starting_floor_w / starting_floor_h 保持一致（改平衡数值后重新生成即可）。
+func _gen_floor_base() -> void:
+	var size := _starting_floor_size()
+	var w: int = size.x
+	var h: int = size.y
+	var root := Node3D.new()
+	root.name = "FloorBase"
+	root.set_meta("floor", 0)
+	root.set_meta("grid_w", w)
+	root.set_meta("grid_h", h)
+
+	var slab_scene = load("res://src/prefabs/slab.tscn")
+	var slab = slab_scene.instantiate() as Node3D
+	slab.name = "Slab"
+	slab.position = Vector3(0.0, -0.17, 0.0)
+	slab.scale = Vector3(float(w) + 0.5, 0.12, float(h) + 0.5)
+	root.add_child(slab)
+
+	var tile_scene = load("res://src/prefabs/tile_base.tscn")
+	var tiles := Node3D.new()
+	tiles.name = "Tiles"
+	root.add_child(tiles)
+	for y in h:
+		for x in w:
+			var t = tile_scene.instantiate() as Node3D
+			t.name = "Tile_%d_%d" % [x, y]
+			t.position = Vector3(float(x) - float(w) / 2.0 + 0.5, -0.05, float(y) - float(h) / 2.0 + 0.5)
+			tiles.add_child(t)
+	_save(root, "floor_base.tscn")
+
+func _starting_floor_size() -> Vector2i:
+	var w := 12
+	var h := 8
+	var f := FileAccess.open("res://src/data/balance.json", FileAccess.READ)
+	if f != null:
+		var data = JSON.parse_string(f.get_as_text())
+		if data is Dictionary:
+			var bal = (data as Dictionary).get("balance", data)
+			if bal is Dictionary:
+				w = int(bal.get("starting_floor_w", w))
+				h = int(bal.get("starting_floor_h", h))
+	if w <= 0:
+		w = 12
+	if h <= 0:
+		h = 8
+	return Vector2i(w, h)
+
+## 3D 视图场景骨架（src/view/prototype_view.tscn）：相机、太阳、环境、预建地板、静态/动态根节点都摆在场景里，
+## 编辑器打开 main.tscn 即可看到灯光下的整层地板；prototype_view.gd 运行时优先复用这些节点。
 func _gen_prototype_view() -> void:
 	var root := Node3D.new()
 	root.name = "PrototypeView"
-	root.set_script(load("res://src/view/prototype_view.gd"))
+	var view_script = load("res://src/view/prototype_view.gd")
+	root.set_script(view_script)
+	var cm: Dictionary = view_script.get_script_constant_map() if view_script != null else {}
 
 	# 相机：与 prototype_view.gd 的 CAM_OFFSET / _compute_cam_basis() 保持一致。
 	var offset := Vector3(0.0, 15.5, 8.0)
@@ -224,25 +282,26 @@ func _gen_prototype_view() -> void:
 	cam.transform = Transform3D(Basis(right, up, backward), offset)
 	root.add_child(cam)
 
-	# 平行光（初始为夜班参数，运行时会按昼夜平滑过渡）。
+	# 平行光：场景里预建为白班（DAY）参数，方便编辑器里直接看到受光效果；
+	# 运行时会按 S10 昼夜阶段在 DAY / NIGHT 两组参数之间平滑过渡（数值见 prototype_view.gd）。
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
-	sun.light_color = Color(0.55, 0.66, 0.95)
-	sun.light_energy = 0.50
+	sun.light_color = cm.get("DAY_SUN", Color(1.0, 0.93, 0.80))
+	sun.light_energy = float(cm.get("DAY_SUN_E", 1.25))
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 60.0
 	sun.shadow_opacity = 0.5
 	root.add_child(sun)
 
-	# 环境：背景色 + 颜色环境光。
+	# 环境：背景色 + 颜色环境光（同样预建为白班参数）。
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.043, 0.071, 0.133)
+	env.background_color = cm.get("DAY_BG", Color(0.76, 0.87, 0.94))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.32, 0.40, 0.62)
-	env.ambient_light_energy = 0.65
+	env.ambient_light_color = cm.get("DAY_AMB", Color(1.0, 0.95, 0.88))
+	env.ambient_light_energy = float(cm.get("DAY_AMB_E", 0.95))
 	env.ambient_light_sky_contribution = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	var we := WorldEnvironment.new()
@@ -250,10 +309,15 @@ func _gen_prototype_view() -> void:
 	we.environment = env
 	root.add_child(we)
 
-	# 根节点：静态几何体 / 悬停预览 / 动态实体对象池。
+	# 根节点：静态几何体（内含预建的初始楼层底座 FloorBase）/ 悬停预览 / 动态实体对象池。
 	var static_root := Node3D.new()
 	static_root.name = "StaticFloor"
 	root.add_child(static_root)
+	var floor_scene = load("res://src/prefabs/floor_base.tscn")
+	if floor_scene is PackedScene:
+		var fb = (floor_scene as PackedScene).instantiate()
+		fb.name = "FloorBase"
+		static_root.add_child(fb)
 	var hover := Node3D.new()
 	hover.name = "HoverPreview"
 	hover.visible = false
@@ -341,6 +405,9 @@ func _save(root: Node, file_name: String) -> void:
 	_save_to(root, OUT_DIR + file_name)
 
 func _save_to(root: Node, path: String) -> void:
+	if not _only.is_empty() and not _only.has(path.get_file().get_basename()):
+		root.free()
+		return
 	_own(root, root)
 	var ps := PackedScene.new()
 	var err: int = ps.pack(root)
@@ -356,4 +423,7 @@ func _save_to(root: Node, path: String) -> void:
 func _own(node: Node, owner: Node) -> void:
 	for c in node.get_children():
 		c.owner = owner
+		# 实例化的子场景（slab / tile_base 等）整体保存为一个实例节点，不改写其内部节点的归属。
+		if c != owner and c.scene_file_path != "":
+			continue
 		_own(c, owner)

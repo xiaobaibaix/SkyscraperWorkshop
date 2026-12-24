@@ -501,3 +501,113 @@ func test_main_scene_wiring_runs_through_day_settlement() -> void:
 	eq(main.hud._cash_label.text, "现金 %d" % int(econ.get_cash()), "main HUD cash label after refresh")
 	ok(main.hud._settle_body.get_child_count() > 1, "main HUD should render settlement summary after day settled")
 	main.free()
+
+# ---------------------------------------------------------------------------
+# 预建场景（地板 / 初始大楼尺寸 / 灯光）
+# ---------------------------------------------------------------------------
+
+func _read_balance_start_size() -> Vector2i:
+	var f := FileAccess.open("res://src/data/balance.json", FileAccess.READ)
+	if f != null:
+		var data = JSON.parse_string(f.get_as_text())
+		if data is Dictionary:
+			var bal = (data as Dictionary).get("balance", data)
+			if bal is Dictionary:
+				return Vector2i(int(bal.get("starting_floor_w", 0)), int(bal.get("starting_floor_h", 0)))
+	return Vector2i.ZERO
+
+func test_prebuilt_floor_base_matches_balance_and_is_visible_in_scene() -> void:
+	var balance_size: Vector2i = _read_balance_start_size()
+	ok(balance_size.x > 0 and balance_size.y > 0, "balance.json should define starting_floor_w/h")
+	eq(balance_size, Vector2i(12, 8), "default starting building size")
+
+	# 1) floor_base.tscn：楼板 + 初始楼层整片地砖，元数据记录楼层与网格尺寸
+	var fb_path := "res://src/prefabs/floor_base.tscn"
+	ok(ResourceLoader.exists(fb_path), "missing prefab: " + fb_path)
+	var fb_packed = load(fb_path) if ResourceLoader.exists(fb_path) else null
+	ok(fb_packed is PackedScene, "floor_base.tscn should load as PackedScene")
+	if fb_packed is PackedScene:
+		var fb = (fb_packed as PackedScene).instantiate()
+		eq(int(fb.get_meta("floor", -1)), 0, "floor_base meta floor")
+		eq(int(fb.get_meta("grid_w", 0)), balance_size.x, "floor_base meta grid_w should match balance starting_floor_w")
+		eq(int(fb.get_meta("grid_h", 0)), balance_size.y, "floor_base meta grid_h should match balance starting_floor_h")
+		var slab := fb.get_node_or_null("Slab") as Node3D
+		ok(slab != null, "floor_base should contain prebuilt Slab")
+		if slab != null:
+			ok(slab.scale.x >= float(balance_size.x), "slab should cover floor width: " + str(slab.scale))
+			ok(slab.scale.z >= float(balance_size.y), "slab should cover floor depth: " + str(slab.scale))
+		var tiles := fb.get_node_or_null("Tiles")
+		ok(tiles != null, "floor_base should contain Tiles node")
+		if tiles != null:
+			eq(tiles.get_child_count(), balance_size.x * balance_size.y, "floor_base should prebuild every cell tile")
+			var t00 := tiles.get_node_or_null("Tile_0_0") as Node3D
+			ok(t00 != null, "Tile_0_0 should exist")
+			if t00 != null:
+				ok(t00.position.is_equal_approx(Vector3(-float(balance_size.x) / 2.0 + 0.5, -0.05, -float(balance_size.y) / 2.0 + 0.5)), "Tile_0_0 position: " + str(t00.position))
+			var tlast := tiles.get_node_or_null("Tile_%d_%d" % [balance_size.x - 1, balance_size.y - 1]) as Node3D
+			ok(tlast != null, "last cell tile should exist")
+		fb.free()
+
+	# 2) prototype_view.tscn：StaticFloor 下预建 FloorBase；灯光为白班预设
+	var view_packed = load("res://src/view/prototype_view.tscn")
+	ok(view_packed is PackedScene, "prototype_view.tscn should load")
+	if not (view_packed is PackedScene):
+		return
+	var v = (view_packed as PackedScene).instantiate()
+	var sf := v.get_node_or_null("StaticFloor") as Node3D
+	ok(sf != null, "prototype_view should contain StaticFloor")
+	var prebuilt := sf.get_node_or_null("FloorBase") as Node3D if sf != null else null
+	ok(prebuilt != null, "prototype_view.tscn should contain prebuilt FloorBase under StaticFloor")
+	var sun := v.get_node_or_null("Sun") as DirectionalLight3D
+	ok(sun != null, "Sun light should be prebuilt in scene")
+	if sun != null:
+		ok(sun.light_energy > 0.9, "prebuilt Sun should use DAY preset (energy): %f" % sun.light_energy)
+		ok(sun.light_color.r > sun.light_color.b, "prebuilt Sun should be warm DAY color")
+	var we := v.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	ok(we != null and we.environment != null, "WorldEnvironment should be prebuilt in scene")
+	if we != null and we.environment != null:
+		ok(we.environment.ambient_light_energy > 0.8, "prebuilt environment should use DAY preset")
+		ok(we.environment.background_color.r > 0.5 and we.environment.background_color.b > 0.5, "prebuilt background should be bright DAY color")
+	v.free()
+
+func test_view_reuses_prebuilt_floor_and_rebuilds_on_size_change() -> void:
+	var world = _make_world()
+	var grid = world.get_system("S1_grid")
+	var size: Vector2i = grid.get_floor_size(0) if grid != null and grid.has_method("get_floor_size") else Vector2i(12, 8)
+	var view_packed = load("res://src/view/prototype_view.tscn") as PackedScene
+	ok(view_packed != null, "prototype_view.tscn should load")
+	if view_packed == null:
+		return
+	var v = view_packed.instantiate()
+	var sf := v.get_node_or_null("StaticFloor") as Node3D
+	var prebuilt := sf.get_node_or_null("FloorBase") if sf != null else null
+	ok(prebuilt != null, "prebuilt FloorBase should exist before setup")
+	v.setup(world)
+	ok(sf != null and sf.get_node_or_null("FloorBase") == prebuilt, "runtime setup should reuse the prebuilt FloorBase node")
+	ok(not is_instance_valid(prebuilt) or prebuilt.get_parent() == sf, "prebuilt FloorBase should stay under StaticFloor")
+	eq(v._floor_tiles.size(), size.x * size.y, "runtime should adopt every prebuilt tile")
+	ok(sf.get_child_count() > 1, "content objects should be added above the floor base")
+
+	# 预建地砖按格子类型着色（入口 (4,3) 应为入口底色）
+	var idx: int = 3 * size.x + 4
+	var tile: Node3D = v._floor_tiles[idx] if idx < v._floor_tiles.size() else null
+	ok(tile != null, "entrance tile should be present")
+	if tile != null:
+		var body := tile.get_node_or_null("Body") as MeshInstance3D
+		var mat = body.material_override if body != null else null
+		ok(mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_color.is_equal_approx(v._base_color_for(Protocol.TILE_ENTRANCE)),
+				"prebuilt tile should be tinted by tile kind")
+	v.free()
+
+	# 尺寸与预建不符（其它楼层 / 扩面积）时，按预制体重建同结构的 FloorBase
+	var v2 = PrototypeView.new()
+	v2.setup(world)
+	ok(v2._floor_base != null, "direct view should also build a FloorBase")
+	eq(v2._floor_tiles.size(), size.x * size.y, "direct view floor tile count")
+	v2._ensure_floor_base(size.x + 2, size.y)
+	ok(v2._floor_base != null and int(v2._floor_base.get_meta("grid_w", 0)) == size.x + 2, "FloorBase should rebuild for a different grid size")
+	eq(v2._floor_tiles.size(), (size.x + 2) * size.y, "rebuilt FloorBase tile count")
+	ok(v2._floor_base.get_node_or_null("Slab") != null, "rebuilt FloorBase should contain a Slab")
+	var tiles_node: Node = v2._floor_base.get_node_or_null("Tiles")
+	ok(tiles_node != null and tiles_node.get_child_count() == (size.x + 2) * size.y, "rebuilt FloorBase should contain every tile")
+	v2.free()

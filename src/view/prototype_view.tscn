@@ -1,19 +1,20 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://src/view/prototype_view.gd" id="1_oc2kl"]
+[ext_resource type="Script" path="res://src/view/prototype_view.gd" id="1_tsmms"]
+[ext_resource type="PackedScene" path="res://src/prefabs/floor_base.tscn" id="2_gib8b"]
 
-[sub_resource type="Environment" id="Environment_tsmms"]
+[sub_resource type="Environment" id="Environment_yktvd"]
 background_mode = 1
-background_color = Color(0.043, 0.071, 0.133, 1)
+background_color = Color(0.76, 0.87, 0.94, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.32, 0.4, 0.62, 1)
+ambient_light_color = Color(1, 0.95, 0.88, 1)
 ambient_light_sky_contribution = 0.0
-ambient_light_energy = 0.65
+ambient_light_energy = 0.95
 
-[node name="PrototypeView" type="Node3D" unique_id=199970378]
-script = ExtResource("1_oc2kl")
+[node name="PrototypeView" type="Node3D" unique_id=725261867]
+script = ExtResource("1_tsmms")
 
-[node name="OrthoCamera" type="Camera3D" parent="." unique_id=1182659653]
+[node name="OrthoCamera" type="Camera3D" parent="." unique_id=2068164071]
 transform = Transform3D(1, 0, 0, 0, 0.45864293, 0.8886206, 0, -0.8886207, 0.4586429, 0, 15.5, 8)
 projection = 1
 current = true
@@ -21,29 +22,34 @@ size = 15.0
 near = 0.1
 far = 200.0
 
-[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1163255121]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1148452173]
 transform = Transform3D(0.7880108, 0.48514786, -0.37903908, 0, 0.6156615, 0.7880107, 0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
-light_color = Color(0.55, 0.66, 0.95, 1)
-light_energy = 0.5
+light_color = Color(1, 0.93, 0.8, 1)
+light_energy = 1.25
 shadow_enabled = true
 shadow_opacity = 0.5
 directional_shadow_mode = 0
 directional_shadow_max_distance = 60.0
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1963986352]
-environment = SubResource("Environment_tsmms")
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=879069452]
+environment = SubResource("Environment_yktvd")
 
-[node name="StaticFloor" type="Node3D" parent="." unique_id=1466985754]
+[node name="StaticFloor" type="Node3D" parent="." unique_id=457316746]
 
-[node name="HoverPreview" type="Node3D" parent="." unique_id=1335989224]
+[node name="FloorBase" type="Node3D" parent="StaticFloor" unique_id=828550445 instance=ExtResource("2_gib8b")]
+metadata/floor = 0
+metadata/grid_w = 12
+metadata/grid_h = 8
+
+[node name="HoverPreview" type="Node3D" parent="." unique_id=95594844]
 visible = false
 
-[node name="DynamicEntities" type="Node3D" parent="." unique_id=917956818]
+[node name="DynamicEntities" type="Node3D" parent="." unique_id=143575971]
 
-[node name="ItemPool" type="Node3D" parent="DynamicEntities" unique_id=1989735924]
+[node name="ItemPool" type="Node3D" parent="DynamicEntities" unique_id=1151085320]
 
-[node name="CustomerPool" type="Node3D" parent="DynamicEntities" unique_id=62144196]
+[node name="CustomerPool" type="Node3D" parent="DynamicEntities" unique_id=145724454]
 
-[node name="MachineBarPool" type="Node3D" parent="DynamicEntities" unique_id=981141227]
+[node name="MachineBarPool" type="Node3D" parent="DynamicEntities" unique_id=100409568]
 
-[node name="ShelfStockPool" type="Node3D" parent="DynamicEntities" unique_id=972538824]
+[node name="ShelfStockPool" type="Node3D" parent="DynamicEntities" unique_id=1530741785]
