@@ -2,12 +2,13 @@ extends "res://src/tests/test_base.gd"
 ## 商场平面预览（设计稿）测试：
 ##   - src/data/mall_map.json：以 8×8 地板单元为粒度的楼体布局、已购买房间区域 rooms（相邻地板单元矩形 + 门洞）合法
 ##   - src/prefabs/room_unit.tscn：8×8 平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)），不含墙体
+##   - src/prefabs/room_unit_bare.tscn：无柱地板变体（只有 8×8 平地板，用于露天/露台位置）
 ##   - src/prefabs/mall_wall_1/2/4：分单元墙体，与承重柱等高
 ##   - src/scenes/mall_map_preview.tscn：10 层堆叠；每层地板单元 + 外围墙；1F 另有房间墙体/门框（2F+ 只有外墙 + 承重柱）
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit"]
+const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare"]
 const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
@@ -213,6 +214,24 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 	ok(room.get_child_count() == 2, "room unit should only contain Floor and Columns, got %d children" % room.get_child_count())
 	room.free()
 
+func test_room_unit_bare_prefab_has_floor_without_columns() -> void:
+	var packed = load("res://src/prefabs/room_unit_bare.tscn")
+	ok(packed is PackedScene, "room_unit_bare.tscn should load")
+	if not (packed is PackedScene):
+		return
+	var room = (packed as PackedScene).instantiate()
+	eq(int(room.get_meta("room_size", 0)), 8, "bare floor unit should be 8x8 cells")
+	var floor_mi := room.get_node_or_null("Floor") as MeshInstance3D
+	ok(floor_mi != null, "bare floor unit should have a Floor mesh")
+	if floor_mi != null:
+		var box := floor_mi.mesh as BoxMesh
+		ok(box != null, "bare Floor should use a BoxMesh")
+		if box != null:
+			ok(is_equal_approx(box.size.x, 8.0) and is_equal_approx(box.size.z, 8.0), "bare Floor should span 8x8 cells: " + str(box.size))
+			ok(absf(floor_mi.position.y + box.size.y * 0.5) < 1e-4, "bare Floor top surface should be at y=0")
+	ok(room.get_node_or_null("Columns") == null, "bare floor unit should not have load-bearing columns")
+	eq(room.get_child_count(), 1, "bare floor unit should only contain the Floor mesh")
+
 ## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
 func _prefab_top_y(root: Node) -> float:
 	var top := -INF
@@ -396,21 +415,51 @@ func test_mall_map_preview_scene_structure() -> void:
 		var rooms_root := floor_node.get_node_or_null("Rooms")
 		ok(rooms_root != null, "Floor_%d should contain Rooms" % (fi + 1))
 		if rooms_root != null:
-			eq(rooms_root.get_child_count(), floor_units, "Floor_%d Rooms should contain one room_unit per '#' floor unit" % (fi + 1))
+			eq(rooms_root.get_child_count(), floor_units, "Floor_%d Rooms should contain one floor unit per '#' floor unit" % (fi + 1))
+			# 上方没有楼层覆盖的露天单元 → 无柱地板变体；其余（含顶层）→ 地板 + 4 根承重柱
+			var next_rows = layouts[fi + 1]["rows"] if fi + 1 < floors_count else null
+			var expected_bare := 0
+			for uy in units_h:
+				for ux in units_w:
+					var here: bool = ux < String(floor_rows[uy]).length() and String(floor_rows[uy])[ux] == "#"
+					if not here:
+						continue
+					var covered := true
+					if next_rows != null:
+						var nr: Array = next_rows
+						covered = uy < nr.size() and ux < String(nr[uy]).length() and String(nr[uy])[ux] == "#"
+					if not covered:
+						expected_bare += 1
+			var got_bare := 0
+			var got_columns := 0
 			for c in rooms_root.get_children():
 				var rn := c as Node3D
-				ok(rn.scene_file_path.ends_with("room_unit.tscn"), "floor unit should be a room_unit.tscn instance")
+				var is_bare := rn.scene_file_path.ends_with("room_unit_bare.tscn")
+				var is_room := rn.scene_file_path.ends_with("room_unit.tscn")
+				ok(is_bare or is_room, "floor unit should be a room_unit.tscn or room_unit_bare.tscn instance")
 				ok(rn.get_node_or_null("Walls") == null, "floor unit instances should not carry their own walls")
+				if is_bare:
+					got_bare += 1
+					ok(rn.get_node_or_null("Columns") == null, "Floor_%d bare unit should have no columns" % (fi + 1))
+				else:
+					got_columns += 1
+					ok(rn.get_node_or_null("Columns") != null, "Floor_%d covered unit should keep its columns" % (fi + 1))
 				var unit_meta = rn.get_meta("unit", null)
 				ok(unit_meta is Vector2i, "floor unit should carry its unit coordinate meta")
 				if unit_meta is Vector2i:
 					var unit: Vector2i = unit_meta
 					ok(unit.y >= 0 and unit.y < floor_rows.size() and unit.x >= 0 and unit.x < String(floor_rows[unit.y]).length() and String(floor_rows[unit.y])[unit.x] == "#", "Floor_%d unit %s should exist in the tier layout" % [fi + 1, str(unit)])
+					if next_rows != null and unit.y >= 0 and unit.y < units_h and unit.x >= 0 and unit.x < units_w:
+						var nr2: Array = next_rows
+						var cov2: bool = unit.y < nr2.size() and unit.x < String(nr2[unit.y]).length() and String(nr2[unit.y])[unit.x] == "#"
+						eq(is_bare, not cov2, "Floor_%d unit %s should use bare floor iff not covered by the floor above" % [fi + 1, str(unit)])
 					var expected_pos := Vector3(
 						float(unit.x * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
 						0.0,
 						float(unit.y * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
 					ok(rn.position.is_equal_approx(expected_pos), "floor unit position should match its grid cell: " + str(unit))
+			eq(got_bare, expected_bare, "Floor_%d open-air (bare floor) unit count" % (fi + 1))
+			eq(got_columns, floor_units - expected_bare, "Floor_%d column-bearing unit count" % (fi + 1))
 
 		# 每层：外围墙（沿该层自己的收进平面轮廓外圈，每段暴露边两块 mall_wall_4）
 		var outer := floor_node.get_node_or_null("OuterWalls")

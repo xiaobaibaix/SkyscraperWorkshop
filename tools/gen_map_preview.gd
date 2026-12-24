@@ -19,6 +19,7 @@ const DATA_PATH := "res://src/data/mall_map.json"
 const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
 const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
+const PREFAB_ROOM_UNIT_BARE := "res://src/prefabs/room_unit_bare.tscn"
 const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
 const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
@@ -66,6 +67,11 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 房间单元预制体缺失: %s" % PREFAB_ROOM_UNIT)
 		quit(1)
 		return
+	var bare_scene = load(PREFAB_ROOM_UNIT_BARE)
+	if not (bare_scene is PackedScene):
+		push_error("[gen_map_preview] 无柱地板单元预制体缺失: %s" % PREFAB_ROOM_UNIT_BARE)
+		quit(1)
+		return
 	var wall_scenes := {}
 	for n in [1, 2, 4]:
 		var ws = load(PREFAB_WALL % n)
@@ -79,11 +85,11 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 门框预制体缺失: %s" % PREFAB_DOOR)
 		quit(1)
 		return
-	var root := _build(doc, room_scene, wall_scenes, door_scene)
+	var root := _build(doc, room_scene, bare_scene, wall_scenes, door_scene)
 	_save(root)
 	quit(0)
 
-func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
+func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
 	var story_height := float(doc.get("story_height", 1.68))
 	var rows_raw = doc.get("units", [])
@@ -165,39 +171,50 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 	floors_root.name = "Floors"
 	map.add_child(floors_root)
 
+	# 每层平面（按分段展开）；用于判断某层某单元上方是否有楼层覆盖（无覆盖=露天，用无柱地板单元）
+	var floor_rows_list: Array = []
+	var floor_insets: Array = []
+	for t in tiers:
+		var ti_inset := int(t["inset"])
+		var ti_rows := _inset_rows(rows, units_w, units_h, ti_inset)
+		for k in int(t["floors"]):
+			if floor_rows_list.size() >= floors_count:
+				break
+			floor_rows_list.append(ti_rows)
+			floor_insets.append(ti_inset)
+
 	var total_units := 0
+	var total_bare := 0
 	var total_outer := 0
 	var total_room_walls := 0
 	var total_room_doors := 0
-	var fi := 0
-	for t in tiers:
-		var tier_inset := int(t["inset"])
-		var tier_rows := _inset_rows(rows, units_w, units_h, tier_inset)
-		for k in int(t["floors"]):
-			if fi >= floors_count:
-				break
-			var floor_node := Node3D.new()
-			floor_node.name = "Floor_%d" % (fi + 1)
-			floor_node.position = Vector3(0.0, float(fi) * story_height, 0.0)
-			floor_node.set_meta("floor", fi)
-			floor_node.set_meta("inset", tier_inset)
-			floors_root.add_child(floor_node)
+	for fi in floors_count:
+		var tier_rows: Array = floor_rows_list[fi]
+		var tier_inset := int(floor_insets[fi])
+		var next_rows = floor_rows_list[fi + 1] if fi + 1 < floors_count else null
+		var floor_node := Node3D.new()
+		floor_node.name = "Floor_%d" % (fi + 1)
+		floor_node.position = Vector3(0.0, float(fi) * story_height, 0.0)
+		floor_node.set_meta("floor", fi)
+		floor_node.set_meta("inset", tier_inset)
+		floors_root.add_child(floor_node)
 
-			# 地板单元（平地板 + 4 根承重柱）：按该层所在分段的收进平面布置
-			total_units += _add_floor_units(floor_node, room_scene, tier_rows, units_w, units_h, room_size, w, h)
-			# 外围墙：沿该层自己的平面轮廓外圈（每段暴露单元边 8 格 = 两块 4 格墙）
-			total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
-			# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
-			if fi == 0:
-				var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
-				total_room_walls += int(rc.get("walls", 0))
-				total_room_doors += int(rc.get("doors", 0))
-			fi += 1
+		# 地板单元：上方有楼层覆盖 → 地板 + 4 根承重柱（room_unit）；露天（上方无覆盖）→ 无柱地板变体（room_unit_bare）
+		var uc := _add_floor_units(floor_node, room_scene, bare_scene, tier_rows, next_rows, units_w, units_h, room_size, w, h)
+		total_units += int(uc.get("total", 0))
+		total_bare += int(uc.get("bare", 0))
+		# 外围墙：沿该层自己的平面轮廓外圈（每段暴露单元边 8 格 = 两块 4 格墙）
+		total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
+		# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
+		if fi == 0:
+			var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
+			total_room_walls += int(rc.get("walls", 0))
+			total_room_doors += int(rc.get("doors", 0))
 
 	var tier_desc := ""
 	for t in tiers:
 		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_outer, total_room_walls, total_room_doors])
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors])
 	return root
 
 ## 按分段收进量生成某层的单元平面：把 base units 限制在外接矩形内缩 inset 个单元后的区域内，
@@ -273,17 +290,31 @@ func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
 	cam.current = false
 	root.add_child(cam)
 
-func _add_floor_units(parent: Node3D, room_scene: PackedScene, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int) -> int:
+## 布置某层的地板单元：next_rows 为 null（顶层）或该单元在上一层平面里也存在 → 地板 + 4 根承重柱（room_unit）；
+## 否则该单元上方露天（露台/屋面）→ 无柱地板变体（room_unit_bare）。
+func _add_floor_units(parent: Node3D, room_scene: PackedScene, bare_scene: PackedScene, rows: Array, next_rows, units_w: int, units_h: int, room_size: int, w: int, h: int) -> Dictionary:
 	var rooms_root := Node3D.new()
 	rooms_root.name = "Rooms"
 	parent.add_child(rooms_root)
 	var count := 0
+	var bare := 0
 	for uy in units_h:
 		for ux in units_w:
 			if not _unit_present(rows, units_w, units_h, ux, uy):
 				continue
-			var rn := room_scene.instantiate() as Node3D
-			rn.name = "Room_%d_%d" % [ux, uy]
+			var is_open := false
+			if next_rows != null:
+				var nr: Array = next_rows
+				is_open = not _unit_present(nr, units_w, units_h, ux, uy)
+			var rn: Node3D
+			if is_open:
+				rn = bare_scene.instantiate() as Node3D
+				rn.name = "Bare_%d_%d" % [ux, uy]
+				rn.set_meta("open_air", true)
+				bare += 1
+			else:
+				rn = room_scene.instantiate() as Node3D
+				rn.name = "Room_%d_%d" % [ux, uy]
 			rn.position = Vector3(
 				float(ux * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
 				0.0,
@@ -291,7 +322,7 @@ func _add_floor_units(parent: Node3D, room_scene: PackedScene, rows: Array, unit
 			rn.set_meta("unit", Vector2i(ux, uy))
 			rooms_root.add_child(rn)
 			count += 1
-	return count
+	return {"total": count, "bare": bare}
 
 func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scene: PackedScene) -> int:
 	var outer_root := Node3D.new()

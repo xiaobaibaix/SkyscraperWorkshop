@@ -87,6 +87,7 @@ func _initialize() -> void:
 	_gen_mall_wall(4)
 	_gen_mall_door()
 	_gen_room_unit()
+	_gen_room_unit_bare()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -172,6 +173,15 @@ func _gen_room_unit() -> void:
 	# 房间单元本身只有平地板 + 4 根承重柱；墙体是独立的分单元预制体（mall_wall_1/2/4 + mall_door），
 	# 由布局在已购买房间“最外圈的承重柱”之间沿柱心连线拼出房间（例如 2×2 个地板单元 → 12×12 外墙圈）。
 	_save(r, "room_unit.tscn")
+
+# 无柱地板单元变体（room_unit_bare.tscn）：只有一整块 8×8 平地板，没有承重柱。
+# 用于露天/露台位置（下层被收进后露出来的屋面，上方没有楼层覆盖）。
+func _gen_room_unit_bare() -> void:
+	var r := _root("RoomUnitBare")
+	r.set_meta("room_size", 8)
+	r.set_meta("kind", "bare_floor")
+	_box(r, "Floor", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOM_FLOOR)
+	_save(r, "room_unit_bare.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)
