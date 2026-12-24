@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2e81t"]
+albedo_color = Color(0.06, 0.07, 0.09, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_cog6j"]
+size = Vector3(0.62, 0.055, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xmhx8"]
+albedo_color = Color(0.6, 0.62, 0.66, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.6, 0.62, 0.66, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ve26w"]
+size = Vector3(1, 0.07, 0.14)
+
+[node name="MachineBar" type="Node3D" unique_id=548521977]
+
+[node name="Bg" type="MeshInstance3D" parent="." unique_id=1186389463]
+material_override = SubResource("StandardMaterial3D_2e81t")
+mesh = SubResource("BoxMesh_cog6j")
+
+[node name="Fill" type="MeshInstance3D" parent="." unique_id=2057259630]
+material_override = SubResource("StandardMaterial3D_xmhx8")
+mesh = SubResource("BoxMesh_ve26w")

@@ -1,0 +1,290 @@
+extends SceneTree
+## 一次性生成 src/prefabs/*.tscn 的构建脚本（不是运行时逻辑）。
+##
+## 生成后的 .tscn 才是预制体的唯一来源：可直接在 Godot 编辑器里改节点、网格、材质。
+## 只有在需要整体重建这批基础预制体时才手动运行：
+##   godot --headless --path . --script res://tools/gen_prefabs.gd
+
+const OUT_DIR := "res://src/prefabs/"
+const PREFAB_BASE := "res://src/prefabs/prefab_base.gd"
+const MACHINE_PREFAB := "res://src/prefabs/machine_prefab.gd"
+const VERTICAL_BELT_PREFAB := "res://src/prefabs/vertical_belt_prefab.gd"
+
+const COL_SLAB := Color(0.09, 0.105, 0.14)
+const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
+const COL_BELT := Color(0.36, 0.44, 0.56)
+const COL_SPLITTER := Color(0.29, 0.50, 0.55)
+const COL_MERGER := Color(0.42, 0.43, 0.67)
+const COL_BELT_ARROW := Color(0.88, 0.93, 1.0)
+const COL_VERT_PILLAR := Color(0.17, 0.62, 0.42)
+const COL_VERT_UP := Color(0.50, 0.93, 0.65)
+const COL_SOURCE := Color(0.25, 0.68, 0.36)
+const COL_SOURCE_ARROW := Color(0.68, 0.96, 0.76)
+const COL_RECYCLE_SCRAP := Color(0.48, 0.51, 0.56)
+const COL_RECYCLE_CASH := Color(0.62, 0.60, 0.52)
+const COL_SHELF := Color(0.48, 0.30, 0.15)
+const COL_SHELF_TOP := Color(0.66, 0.47, 0.28)
+const COL_WALK_PAD := Color(0.80, 0.83, 0.87)
+const COL_ENTRANCE := Color(0.27, 0.72, 0.42)
+const COL_EXIT := Color(0.82, 0.32, 0.28)
+const COL_ESC := Color(0.57, 0.40, 0.78)
+const COL_CHECKOUT := Color(0.24, 0.74, 0.80)
+const COL_CHECKOUT_TOP := Color(0.84, 0.97, 0.98)
+const COL_AUTO := Color(0.17, 0.62, 0.62)
+const COL_AUTO_TOP := Color(0.74, 0.95, 0.93)
+const COL_MACHINE_MILL := Color(0.55, 0.36, 0.17)
+const ITEM_DEFAULT_COLOR := Color(0.85, 0.87, 0.90)
+const CUSTOMER_DEFAULT_COLOR := Color(0.44, 0.83, 1.0)
+const STATE_DEFAULT_COLOR := Color(0.60, 0.62, 0.66)
+const COL_BAR_BG := Color(0.06, 0.07, 0.09)
+const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
+
+var _mats: Dictionary = {}
+
+func _initialize() -> void:
+	_gen_slab()
+	_gen_tile_base()
+	_gen_belt("belt.tscn", "Belt", COL_BELT)
+	_gen_belt("splitter.tscn", "Splitter", COL_SPLITTER)
+	_gen_belt("merger.tscn", "Merger", COL_MERGER)
+	_gen_vertical_belt()
+	_gen_machine()
+	_gen_source()
+	_gen_shelf()
+	_gen_recycle("recycle_scrap.tscn", "RecycleScrap", COL_RECYCLE_SCRAP, Color(0.24, 0.26, 0.30))
+	_gen_recycle("recycle_cash.tscn", "RecycleCash", COL_RECYCLE_CASH, Color(0.96, 0.84, 0.35))
+	_gen_gate("entrance.tscn", "Entrance", COL_ENTRANCE)
+	_gen_gate("exit.tscn", "Exit", COL_EXIT)
+	_gen_escalator()
+	_gen_checkout()
+	_gen_auto_checkout()
+	_gen_walkway_pad()
+	_gen_hover_demolish()
+	_gen_item()
+	_gen_customer()
+	_gen_machine_bar()
+	_gen_stock_block()
+	print("[gen_prefabs] done")
+	quit()
+
+# ---------------------------------------------------------------------------
+# 场景生成
+# ---------------------------------------------------------------------------
+
+func _gen_slab() -> void:
+	var r := _root("Slab")
+	_box(r, "Body", Vector3.ZERO, Vector3.ONE, COL_SLAB)
+	_save(r, "slab.tscn")
+
+func _gen_tile_base() -> void:
+	var r := _root("TileBase")
+	_box(r, "Body", Vector3.ZERO, Vector3(0.94, 0.1, 0.94), COL_TILE_EMPTY)
+	_save(r, "tile_base.tscn")
+
+func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
+	var r := _root(root_name)
+	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), body_color)
+	_cone(r, "Arrow", Vector3(0.0, 0.24, 0.0), COL_BELT_ARROW)
+	_save(r, file_name)
+
+func _gen_vertical_belt() -> void:
+	var r := _root("VerticalBelt", VERTICAL_BELT_PREFAB)
+	_cylinder(r, "Pillar", Vector3(0.0, 0.48, 0.0), Vector3(1.0, 0.96, 1.0), COL_VERT_PILLAR, 0.18)
+	_cone(r, "Arrow", Vector3(0.0, 1.13, 0.0), COL_VERT_UP, 0.35)
+	_save(r, "vertical_belt.tscn")
+
+func _gen_machine() -> void:
+	var r := _root("Machine", MACHINE_PREFAB)
+	var col: Color = COL_MACHINE_MILL
+	_box(r, "Body", Vector3(0.0, 0.33, 0.0), Vector3(0.78, 0.66, 0.78), col)
+	_box(r, "Top", Vector3(0.0, 0.72, 0.0), Vector3(0.5, 0.12, 0.5), col.lightened(0.22))
+	_cylinder(r, "Chimney", Vector3(0.24, 0.9, -0.2), Vector3(0.5, 0.24, 0.5), col.lightened(0.1))
+	_save(r, "machine.tscn")
+
+func _gen_source() -> void:
+	var r := _root("Source")
+	_box(r, "Body", Vector3(0.0, 0.29, 0.0), Vector3(0.76, 0.58, 0.76), COL_SOURCE)
+	_box(r, "Top", Vector3(0.0, 0.62, 0.0), Vector3(0.46, 0.08, 0.46), COL_SOURCE.lightened(0.2))
+	_cone(r, "Arrow", Vector3(0.0, 0.84, 0.0), COL_SOURCE_ARROW, 0.25)
+	_save(r, "source.tscn")
+
+func _gen_shelf() -> void:
+	var r := _root("Shelf")
+	_box(r, "Body", Vector3(0.0, 0.27, 0.0), Vector3(1.86, 0.5, 0.76), COL_SHELF)
+	_box(r, "Top", Vector3(0.0, 0.56, 0.0), Vector3(1.86, 0.08, 0.86), COL_SHELF_TOP)
+	_box(r, "PostA", Vector3(-0.5, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
+	_box(r, "PostB", Vector3(0.5, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
+	_save(r, "shelf.tscn")
+
+func _gen_recycle(file_name: String, root_name: String, col: Color, tag_col: Color) -> void:
+	var r := _root(root_name)
+	_box(r, "Body", Vector3(0.0, 0.28, 0.0), Vector3(0.74, 0.56, 0.74), col)
+	_box(r, "Top", Vector3(0.0, 0.62, 0.0), Vector3(0.44, 0.12, 0.44), col.lightened(0.24))
+	_box(r, "Tag", Vector3(0.0, 0.72, 0.0), Vector3(0.2, 0.08, 0.2), tag_col, 0.25)
+	_cone(r, "Arrow", Vector3(0.0, 0.9, 0.0), col.lightened(0.3), 0.2)
+	_save(r, file_name)
+
+func _gen_gate(file_name: String, root_name: String, col: Color) -> void:
+	var r := _root(root_name)
+	_box(r, "Body", Vector3(0.0, 0.03, 0.0), Vector3(0.84, 0.06, 0.84), col.lightened(0.14))
+	_box(r, "AccentL", Vector3(-0.34, 0.25, 0.0), Vector3(0.1, 0.5, 0.62), col)
+	_box(r, "AccentR", Vector3(0.34, 0.25, 0.0), Vector3(0.1, 0.5, 0.62), col)
+	_box(r, "AccentTop", Vector3(0.0, 0.52, 0.0), Vector3(0.78, 0.08, 0.14), col.lightened(0.18))
+	_save(r, file_name)
+
+func _gen_escalator() -> void:
+	var r := _root("Escalator")
+	_box(r, "Body", Vector3(0.0, 0.2, 0.0), Vector3(0.66, 0.12, 0.98), COL_ESC, 0.0, Vector3(deg_to_rad(-20.0), 0.0, 0.0))
+	_box(r, "AccentL", Vector3(-0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
+	_box(r, "AccentR", Vector3(0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
+	_save(r, "escalator.tscn")
+
+func _gen_checkout() -> void:
+	var r := _root("Checkout")
+	_box(r, "Body", Vector3(0.0, 0.25, 0.0), Vector3(0.82, 0.5, 0.62), COL_CHECKOUT)
+	_box(r, "Accent", Vector3(0.2, 0.6, 0.0), Vector3(0.26, 0.2, 0.28), COL_CHECKOUT_TOP, 0.25)
+	_box(r, "AccentScreen", Vector3(0.2, 0.74, 0.0), Vector3(0.18, 0.1, 0.06), COL_CHECKOUT_TOP.lightened(0.2), 0.4)
+	_save(r, "checkout.tscn")
+
+func _gen_auto_checkout() -> void:
+	var r := _root("AutoCheckout")
+	_box(r, "Body", Vector3(0.0, 0.31, 0.0), Vector3(0.72, 0.62, 0.72), COL_AUTO)
+	_box(r, "Accent", Vector3(0.0, 0.68, -0.08), Vector3(0.44, 0.12, 0.36), COL_AUTO_TOP)
+	_box(r, "AccentScreen", Vector3(0.0, 0.78, -0.14), Vector3(0.3, 0.16, 0.08), COL_AUTO_TOP.lightened(0.1), 0.3, Vector3(deg_to_rad(-14.0), 0.0, 0.0))
+	_save(r, "auto_checkout.tscn")
+
+func _gen_walkway_pad() -> void:
+	var r := _root("WalkwayPad")
+	_box(r, "Body", Vector3(0.0, 0.02, 0.0), Vector3(0.82, 0.04, 0.82), COL_WALK_PAD)
+	_save(r, "walkway_pad.tscn")
+
+func _gen_hover_demolish() -> void:
+	var r := _root("HoverDemolish")
+	var col: Color = Color(1.0, 0.24, 0.22)
+	_box(r, "Body", Vector3(0.0, 0.42, 0.0), Vector3(0.92, 0.84, 0.92), col)
+	_box(r, "Accent", Vector3(0.0, 0.87, 0.0), Vector3(0.92, 0.06, 0.92), col.lightened(0.45))
+	_save(r, "hover_demolish.tscn")
+
+func _gen_item() -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "Item"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.2, 0.16, 0.2)
+	mi.mesh = mesh
+	mi.material_override = _mat(ITEM_DEFAULT_COLOR, 0.20)
+	_save(mi, "item.tscn")
+
+func _gen_customer() -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "Customer"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.2
+	mesh.height = 0.42
+	mesh.radial_segments = 16
+	mesh.rings = 8
+	mi.mesh = mesh
+	mi.material_override = _mat(CUSTOMER_DEFAULT_COLOR, 0.30)
+	_save(mi, "customer.tscn")
+
+func _gen_machine_bar() -> void:
+	var r := _root("MachineBar", "")
+	_box(r, "Bg", Vector3.ZERO, Vector3(0.62, 0.055, 0.10), COL_BAR_BG)
+	_box(r, "Fill", Vector3.ZERO, Vector3(1.0, 0.07, 0.14), STATE_DEFAULT_COLOR, 1.0)
+	_save(r, "machine_bar.tscn")
+
+func _gen_stock_block() -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "StockBlock"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.24, 0.15, 0.24)
+	mi.mesh = mesh
+	mi.material_override = _mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
+	_save(mi, "stock_block.tscn")
+
+# ---------------------------------------------------------------------------
+# 构造辅助
+# ---------------------------------------------------------------------------
+
+func _mat(color: Color, emission: float = 0.0) -> StandardMaterial3D:
+	var key := "%d:%d" % [color.to_rgba32(), int(round(emission * 100.0))]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.82
+	m.metallic = 0.0
+	if emission > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = emission
+	_mats[key] = m
+	return m
+
+func _root(node_name: String, script_path: String = PREFAB_BASE) -> Node3D:
+	var root := Node3D.new()
+	root.name = node_name
+	if script_path != "":
+		root.set_script(load(script_path))
+	return root
+
+func _box(parent: Node3D, node_name: String, pos: Vector3, size: Vector3, color: Color, emission: float = 0.0, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = _mat(color, emission)
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+func _cone(parent: Node3D, node_name: String, pos: Vector3, color: Color, emission: float = 0.0) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.0
+	mesh.bottom_radius = 0.14
+	mesh.height = 0.28
+	mesh.radial_segments = 12
+	mesh.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = _mat(color, emission)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+func _cylinder(parent: Node3D, node_name: String, pos: Vector3, scale_v: Vector3, color: Color, emission: float = 0.0) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.14
+	mesh.bottom_radius = 0.17
+	mesh.height = 1.0
+	mesh.radial_segments = 12
+	mesh.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = _mat(color, emission)
+	mi.position = pos
+	mi.scale = scale_v
+	parent.add_child(mi)
+	return mi
+
+func _save(root: Node, file_name: String) -> void:
+	_own(root, root)
+	var ps := PackedScene.new()
+	var err: int = ps.pack(root)
+	if err != OK:
+		push_error("[gen_prefabs] pack failed (%d): %s" % [err, file_name])
+		root.free()
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
+	var path: String = OUT_DIR + file_name
+	err = ResourceSaver.save(ps, path)
+	print("[gen_prefabs] %s -> %s" % [path, "ok" if err == OK else "ERR %d" % err])
+	root.free()
+
+func _own(node: Node, owner: Node) -> void:
+	for c in node.get_children():
+		c.owner = owner
+		_own(c, owner)

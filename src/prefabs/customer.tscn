@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_4ac5w"]
+albedo_color = Color(0.44, 0.83, 1, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.44, 0.83, 1, 1)
+emission_energy_multiplier = 0.3
+
+[sub_resource type="SphereMesh" id="SphereMesh_ax86n"]
+radius = 0.2
+height = 0.42
+radial_segments = 16
+rings = 8
+
+[node name="Customer" type="MeshInstance3D" unique_id=405197560]
+material_override = SubResource("StandardMaterial3D_4ac5w")
+mesh = SubResource("SphereMesh_ax86n")

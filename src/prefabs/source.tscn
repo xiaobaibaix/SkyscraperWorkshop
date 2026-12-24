@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_hal6h"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sdyrm"]
+albedo_color = Color(0.25, 0.68, 0.36, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_hy85l"]
+size = Vector3(0.76, 0.58, 0.76)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8pq37"]
+albedo_color = Color(0.4, 0.744, 0.48800004, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_i0732"]
+size = Vector3(0.46, 0.08, 0.46)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_p2cdo"]
+albedo_color = Color(0.68, 0.96, 0.76, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.68, 0.96, 0.76, 1)
+emission_energy_multiplier = 0.25
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_7wmtj"]
+top_radius = 0.0
+bottom_radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 1
+
+[node name="Source" type="Node3D" unique_id=1553025026]
+script = ExtResource("1_hal6h")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=737945364]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.29, 0)
+material_override = SubResource("StandardMaterial3D_sdyrm")
+mesh = SubResource("BoxMesh_hy85l")
+
+[node name="Top" type="MeshInstance3D" parent="." unique_id=1727884924]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, 0)
+material_override = SubResource("StandardMaterial3D_8pq37")
+mesh = SubResource("BoxMesh_i0732")
+
+[node name="Arrow" type="MeshInstance3D" parent="." unique_id=198017936]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.84, 0)
+material_override = SubResource("StandardMaterial3D_p2cdo")
+mesh = SubResource("CylinderMesh_7wmtj")

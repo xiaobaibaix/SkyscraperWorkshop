@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ek5se"]
+albedo_color = Color(0.93, 0.72, 0.3, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.93, 0.72, 0.3, 1)
+emission_energy_multiplier = 0.25
+
+[sub_resource type="BoxMesh" id="BoxMesh_itnw0"]
+size = Vector3(0.24, 0.15, 0.24)
+
+[node name="StockBlock" type="MeshInstance3D" unique_id=432130756]
+material_override = SubResource("StandardMaterial3D_ek5se")
+mesh = SubResource("BoxMesh_itnw0")

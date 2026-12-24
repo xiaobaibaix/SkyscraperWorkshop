@@ -9,10 +9,35 @@ extends Node3D
 ##   get_floor_count() -> int
 ##
 ## 坐标映射：格子 (x, y) → Vector3(x - w/2.0 + 0.5, 0, y - h/2.0 + 0.5)；1 格 = 1.0 世界单位；y 轴向上。
-## 所有可视化均为程序化基础几何体（Box / Cylinder / Sphere）+ 彩色 StandardMaterial3D，无外部美术资源。
+## 外观约定：场景内物体的几何体与基础材质全部来自 res://src/prefabs/*.tscn 预制体场景
+## （可在编辑器里直接改节点/网格/材质），这里只负责实例化、摆位、按方向/类型/状态切换属性。
 ## 对 S2 / S4 / S7 / S8 / S10 的读取全部做 null / has_method 防护：系统缺失或方法未实现时只是不显示对应内容。
 
 const Protocol = preload("res://src/core/protocol.gd")
+
+# ---- 预制体场景（res://src/prefabs/）----
+const PREFAB_SLAB: PackedScene = preload("res://src/prefabs/slab.tscn")
+const PREFAB_TILE_BASE: PackedScene = preload("res://src/prefabs/tile_base.tscn")
+const PREFAB_BELT: PackedScene = preload("res://src/prefabs/belt.tscn")
+const PREFAB_SPLITTER: PackedScene = preload("res://src/prefabs/splitter.tscn")
+const PREFAB_MERGER: PackedScene = preload("res://src/prefabs/merger.tscn")
+const PREFAB_VERTICAL_BELT: PackedScene = preload("res://src/prefabs/vertical_belt.tscn")
+const PREFAB_MACHINE: PackedScene = preload("res://src/prefabs/machine.tscn")
+const PREFAB_SOURCE: PackedScene = preload("res://src/prefabs/source.tscn")
+const PREFAB_SHELF: PackedScene = preload("res://src/prefabs/shelf.tscn")
+const PREFAB_RECYCLE_SCRAP: PackedScene = preload("res://src/prefabs/recycle_scrap.tscn")
+const PREFAB_RECYCLE_CASH: PackedScene = preload("res://src/prefabs/recycle_cash.tscn")
+const PREFAB_ENTRANCE: PackedScene = preload("res://src/prefabs/entrance.tscn")
+const PREFAB_EXIT: PackedScene = preload("res://src/prefabs/exit.tscn")
+const PREFAB_ESCALATOR: PackedScene = preload("res://src/prefabs/escalator.tscn")
+const PREFAB_CHECKOUT: PackedScene = preload("res://src/prefabs/checkout.tscn")
+const PREFAB_AUTO_CHECKOUT: PackedScene = preload("res://src/prefabs/auto_checkout.tscn")
+const PREFAB_WALKWAY_PAD: PackedScene = preload("res://src/prefabs/walkway_pad.tscn")
+const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/hover_demolish.tscn")
+const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/item.tscn")
+const PREFAB_CUSTOMER: PackedScene = preload("res://src/prefabs/customer.tscn")
+const PREFAB_MACHINE_BAR: PackedScene = preload("res://src/prefabs/machine_bar.tscn")
+const PREFAB_STOCK_BLOCK: PackedScene = preload("res://src/prefabs/stock_block.tscn")
 
 # ---- 尺度与相机 ----
 const CELL_SIZE := 1.0
@@ -41,51 +66,18 @@ const CHECKOUT_APPROACH_RADIUS := 0.95
 const CHECKOUT_FRONT_RADIUS := 0.45
 const CHECKOUT_QUEUE_SPACING := 0.34
 
-# ---- 静态几何配色 ----
-const COL_SLAB := Color(0.09, 0.105, 0.14)
+# ---- 地砖底色（运行时按格子类型给 tile_base 预制体的 Body 节点着色）----
 const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
 const COL_TILE_DARK := Color(0.21, 0.235, 0.29)
-const COL_BELT := Color(0.36, 0.44, 0.56)
-const COL_SPLITTER := Color(0.29, 0.50, 0.55)
-const COL_MERGER := Color(0.42, 0.43, 0.67)
-const COL_BELT_ARROW := Color(0.88, 0.93, 1.0)
-const COL_VERT_PILLAR := Color(0.17, 0.62, 0.42)
-const COL_VERT_UP := Color(0.50, 0.93, 0.65)
-const COL_VERT_DOWN := Color(0.43, 0.74, 0.93)
-const COL_SOURCE_BASE := Color(0.13, 0.27, 0.18)
-const COL_SOURCE := Color(0.25, 0.68, 0.36)
-const COL_SOURCE_ARROW := Color(0.68, 0.96, 0.76)
-const COL_RECYCLE_BASE := Color(0.21, 0.23, 0.26)
-const COL_RECYCLE_SCRAP := Color(0.48, 0.51, 0.56)
-const COL_RECYCLE_CASH := Color(0.62, 0.60, 0.52)
 const COL_SHELF_BASE := Color(0.31, 0.21, 0.12)
-const COL_SHELF := Color(0.48, 0.30, 0.15)
-const COL_SHELF_TOP := Color(0.66, 0.47, 0.28)
 const COL_WALK_BASE := Color(0.67, 0.70, 0.75)
-const COL_WALK_PAD := Color(0.80, 0.83, 0.87)
 const COL_ENTRANCE_BASE := Color(0.14, 0.40, 0.23)
-const COL_ENTRANCE := Color(0.27, 0.72, 0.42)
 const COL_EXIT_BASE := Color(0.46, 0.17, 0.15)
-const COL_EXIT := Color(0.82, 0.32, 0.28)
 const COL_ESC_BASE := Color(0.32, 0.22, 0.47)
-const COL_ESC := Color(0.57, 0.40, 0.78)
 const COL_CHECKOUT_BASE := Color(0.10, 0.38, 0.42)
-const COL_CHECKOUT := Color(0.24, 0.74, 0.80)
-const COL_CHECKOUT_TOP := Color(0.84, 0.97, 0.98)
 const COL_AUTO_BASE := Color(0.09, 0.34, 0.35)
-const COL_AUTO := Color(0.17, 0.62, 0.62)
-const COL_AUTO_TOP := Color(0.74, 0.95, 0.93)
-
-## 机器配色：mill 棕、kneader 蓝、bread_oven 橙、cake_oven 粉、recycler 灰。
-const MACHINE_COLORS := {
-	"mill": Color(0.55, 0.36, 0.17),
-	"kneader": Color(0.24, 0.44, 0.77),
-	"bread_oven": Color(0.88, 0.50, 0.18),
-	"cake_oven": Color(0.88, 0.44, 0.65),
-	"scrap_recycler": Color(0.48, 0.51, 0.56),
-	"cash_recycler": Color(0.62, 0.60, 0.52),
-}
-const MACHINE_DEFAULT_COLOR := Color(0.60, 0.62, 0.66)
+const COL_SOURCE_BASE := Color(0.13, 0.27, 0.18)
+const COL_RECYCLE_BASE := Color(0.21, 0.23, 0.26)
 
 ## 物品配色：wheat 黄、flour 白、dough 米色、bread 橙棕、cake 粉红、recyclable 灰、scrap 深灰。
 const ITEM_COLORS := {
@@ -115,7 +107,6 @@ const STATE_COLORS := {
 	"idle": Color(0.91, 0.82, 0.39),
 }
 const STATE_DEFAULT_COLOR := Color(0.60, 0.62, 0.66)
-const COL_BAR_BG := Color(0.06, 0.07, 0.09)
 const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 
 # ---- 昼夜配色 ----
@@ -166,12 +157,7 @@ var _dyn_valid: bool = false
 var _last_dyn_tick: int = -1
 var _last_dyn_floor: int = -1
 
-# ---- 共享网格 / 材质（按颜色缓存，避免重复创建）----
-var _mesh_box: BoxMesh = null
-var _mesh_cone: CylinderMesh = null
-var _mesh_cyl: CylinderMesh = null
-var _mesh_item: BoxMesh = null
-var _mesh_customer: SphereMesh = null
+# ---- 动态实体共享材质（按类型/状态缓存，避免重复创建；几何体来自预制体）----
 var _mat_cache: Dictionary = {}
 var _item_mats: Dictionary = {}
 var _item_mat_default: StandardMaterial3D = null
@@ -179,7 +165,6 @@ var _cust_mats: Dictionary = {}
 var _cust_mat_default: StandardMaterial3D = null
 var _state_mats: Dictionary = {}
 var _state_mat_default: StandardMaterial3D = null
-var _bar_bg_mat: StandardMaterial3D = null
 var _stock_mat: StandardMaterial3D = null
 
 # ---- 动态对象池 ----
@@ -319,34 +304,7 @@ func _ensure_scene() -> void:
 	_world_env.environment = _env
 	add_child(_world_env)
 
-	# 共享网格。
-	_mesh_box = BoxMesh.new()
-	_mesh_box.size = Vector3.ONE
-
-	_mesh_cone = CylinderMesh.new()
-	_mesh_cone.top_radius = 0.0
-	_mesh_cone.bottom_radius = 0.14
-	_mesh_cone.height = 0.28
-	_mesh_cone.radial_segments = 12
-	_mesh_cone.rings = 1
-
-	_mesh_cyl = CylinderMesh.new()
-	_mesh_cyl.top_radius = 0.14
-	_mesh_cyl.bottom_radius = 0.17
-	_mesh_cyl.height = 1.0
-	_mesh_cyl.radial_segments = 12
-	_mesh_cyl.rings = 1
-
-	_mesh_item = BoxMesh.new()
-	_mesh_item.size = Vector3(0.2, 0.16, 0.2)
-
-	_mesh_customer = SphereMesh.new()
-	_mesh_customer.radius = 0.2
-	_mesh_customer.height = 0.42
-	_mesh_customer.radial_segments = 16
-	_mesh_customer.rings = 8
-
-	# 动态实体共享材质（按类型/状态预建）。
+	# 动态实体共享材质（按类型/状态预建；几何体来自预制体场景）。
 	_item_mat_default = _get_mat(ITEM_DEFAULT_COLOR, 0.20)
 	for k in ITEM_COLORS.keys():
 		_item_mats[k] = _get_mat(ITEM_COLORS[k], 0.24)
@@ -356,7 +314,6 @@ func _ensure_scene() -> void:
 	_state_mat_default = _get_mat(STATE_DEFAULT_COLOR, 1.0)
 	for k in STATE_COLORS.keys():
 		_state_mats[k] = _get_mat(STATE_COLORS[k], 1.1)
-	_bar_bg_mat = _get_mat(COL_BAR_BG, 0.0)
 	_stock_mat = _get_mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
 
 	# 根节点：静态几何体与动态实体分开。
@@ -547,8 +504,12 @@ func _rebuild_static() -> void:
 	_static_w = w
 	_static_h = h
 
-	# 楼板底座。
-	_add_box(_static_root, Vector3(0.0, -0.17, 0.0), Vector3(float(w) + 0.5, 0.12, float(h) + 0.5), COL_SLAB)
+	# 楼板底座（slab 预制体是 1×1×1 的方块，按楼层尺寸缩放）。
+	var slab = PREFAB_SLAB.instantiate()
+	if slab is Node3D:
+		(slab as Node3D).position = Vector3(0.0, -0.17, 0.0)
+		(slab as Node3D).scale = Vector3(float(w) + 0.5, 0.12, float(h) + 0.5)
+		_static_root.add_child(slab)
 
 	for y in h:
 		for x in w:
@@ -561,47 +522,45 @@ func _rebuild_static() -> void:
 				_build_shelf_cell(grid, cell, dir, pos, w, h)
 				continue
 
-			# 每格地砖底座（0.94 见方，留出细缝显示楼板色）。
-			_add_box(_static_root, pos + Vector3(0.0, -0.05, 0.0), Vector3(0.94, 0.1, 0.94), _base_color_for(kind))
+			# 每格地砖底座（tile_base 预制体，按格子类型着色）。
+			var tile = _spawn_at(PREFAB_TILE_BASE, pos + Vector3(0.0, -0.05, 0.0))
+			if tile != null and tile.has_method("set_node_color"):
+				tile.call("set_node_color", "Body", _base_color_for(kind))
 
 			match kind:
 				Protocol.TILE_BELT:
-					_add_box(_static_root, pos + Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_BELT)
-					if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
-						_add_cone(_static_root, pos + Vector3(0.0, 0.24, 0.0), COL_BELT_ARROW, _dir_rotation(dir))
+					_spawn_arrow_at(PREFAB_BELT, pos, dir)
 				Protocol.TILE_SPLITTER:
-					_add_box(_static_root, pos + Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_SPLITTER)
-					if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
-						_add_cone(_static_root, pos + Vector3(0.0, 0.24, 0.0), COL_BELT_ARROW, _dir_rotation(dir))
+					_spawn_arrow_at(PREFAB_SPLITTER, pos, dir)
 				Protocol.TILE_MERGER:
-					_add_box(_static_root, pos + Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_MERGER)
-					if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
-						_add_cone(_static_root, pos + Vector3(0.0, 0.24, 0.0), COL_BELT_ARROW, _dir_rotation(dir))
+					_spawn_arrow_at(PREFAB_MERGER, pos, dir)
 				Protocol.TILE_VERTICAL_BELT:
-					_build_vertical_belt(pos, dir)
+					var vb = _spawn_at(PREFAB_VERTICAL_BELT, pos)
+					if vb != null and vb.has_method("configure"):
+						vb.call("configure", dir)
 				Protocol.TILE_MACHINE:
 					_build_machine(grid, cell, pos)
 					_static_machines.append(cell)
 				Protocol.TILE_SOURCE:
-					_build_source(pos, dir)
+					_spawn_arrow_at(PREFAB_SOURCE, pos, dir)
 					_static_machines.append(cell)
 				Protocol.TILE_RECYCLE_SCRAP:
-					_build_recycle(pos, dir, false)
+					_spawn_arrow_at(PREFAB_RECYCLE_SCRAP, pos, dir)
 				Protocol.TILE_RECYCLE_CASH:
-					_build_recycle(pos, dir, true)
+					_spawn_arrow_at(PREFAB_RECYCLE_CASH, pos, dir)
 				Protocol.TILE_WALKWAY:
-					_add_box(_static_root, pos + Vector3(0.0, 0.02, 0.0), Vector3(0.82, 0.04, 0.82), COL_WALK_PAD)
+					_spawn_at(PREFAB_WALKWAY_PAD, pos)
 				Protocol.TILE_ENTRANCE:
-					_build_gate(pos, COL_ENTRANCE)
+					_spawn_at(PREFAB_ENTRANCE, pos)
 				Protocol.TILE_EXIT:
-					_build_gate(pos, COL_EXIT)
+					_spawn_at(PREFAB_EXIT, pos)
 				Protocol.TILE_ESCALATOR:
-					_build_escalator(pos)
+					_spawn_at(PREFAB_ESCALATOR, pos)
 				Protocol.TILE_CHECKOUT:
-					_build_checkout(pos, false)
+					_spawn_at(PREFAB_CHECKOUT, pos)
 					_static_checkouts.append(cell)
 				Protocol.TILE_AUTO_CHECKOUT:
-					_build_checkout(pos, true)
+					_spawn_at(PREFAB_AUTO_CHECKOUT, pos)
 					_static_checkouts.append(cell)
 				_:
 					pass
@@ -628,9 +587,28 @@ func _base_color_for(kind: int) -> Color:
 			return COL_RECYCLE_BASE
 	return COL_TILE_DARK
 
+# ---- 预制体实例化辅助 ----
+
+## 实例化预制体并挂到静态层，pos 为所在格子中心的世界坐标。
+func _spawn_at(packed: PackedScene, pos: Vector3) -> Node3D:
+	var node = packed.instantiate()
+	if node is Node3D:
+		(node as Node3D).position = pos
+	_static_root.add_child(node)
+	return node as Node3D
+
+## 实例化带 Arrow 子节点的预制体（传送带 / 进货口 / 回收机），并让箭头指向 dir。
+func _spawn_arrow_at(packed: PackedScene, pos: Vector3, dir: int) -> Node3D:
+	var node: Node3D = _spawn_at(packed, pos)
+	if node != null and node.has_method("set_arrow_dir"):
+		node.call("set_arrow_dir", dir)
+	return node
+
 func _build_shelf_cell(grid, cell: Vector2i, dir: int, pos: Vector3, w: int, h: int) -> void:
-	# 货架占 1×2 两格：两格都铺棕色底砖，仅在锚点格生成长方体。
-	_add_box(_static_root, pos + Vector3(0.0, -0.05, 0.0), Vector3(0.94, 0.1, 0.94), COL_SHELF_BASE)
+	# 货架占 1×2 两格：两格都铺棕色底砖，仅在锚点格放一个 shelf 预制体（默认沿 X，N/S 时旋转 90°）。
+	var base_node = _spawn_at(PREFAB_TILE_BASE, pos + Vector3(0.0, -0.05, 0.0))
+	if base_node != null and base_node.has_method("set_node_color"):
+		base_node.call("set_node_color", "Body", COL_SHELF_BASE)
 	if not _is_shelf_anchor(grid, _floor, cell, dir):
 		return
 	var second: Vector2i = cell
@@ -640,15 +618,9 @@ func _build_shelf_cell(grid, cell: Vector2i, dir: int, pos: Vector3, w: int, h: 
 	var b_pos: Vector3 = _cell_world(second.x, second.y, w, h)
 	var center: Vector3 = (a_pos + b_pos) * 0.5
 	var along_x: bool = dir == Protocol.DIR_EAST or dir == Protocol.DIR_WEST or dir < 0 or dir > 3
-	var body_size: Vector3 = Vector3(1.86, 0.5, 0.76) if along_x else Vector3(0.76, 0.5, 1.86)
-	_add_box(_static_root, center + Vector3(0.0, 0.27, 0.0), body_size, COL_SHELF)
-	var top_size: Vector3 = Vector3(1.86, 0.08, 0.86) if along_x else Vector3(0.86, 0.08, 1.86)
-	_add_box(_static_root, center + Vector3(0.0, 0.56, 0.0), top_size, COL_SHELF_TOP)
-	# 货架两端立柱（轻微装饰）。
-	var post_a: Vector3 = a_pos
-	var post_b: Vector3 = b_pos
-	_add_box(_static_root, post_a + Vector3(0.0, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
-	_add_box(_static_root, post_b + Vector3(0.0, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
+	var node: Node3D = _spawn_at(PREFAB_SHELF, center)
+	if node != null and not along_x:
+		node.rotation.y = PI * 0.5
 	_static_shelves.append({"anchor": cell, "second": second, "center": center})
 
 func _is_shelf_anchor(grid, floor: int, cell: Vector2i, dir: int) -> bool:
@@ -671,95 +643,10 @@ func _is_shelf_anchor(grid, floor: int, cell: Vector2i, dir: int) -> bool:
 		return true
 	return false
 
-func _build_vertical_belt(pos: Vector3, dir: int) -> void:
-	# 绿色细柱 + 上/下箭头（dir: VERT_UP=0 / VERT_DOWN=1）。
-	_add_mesh(_static_root, _mesh_cyl, pos + Vector3(0.0, 0.48, 0.0), Vector3(1.0, 0.96, 1.0), COL_VERT_PILLAR, Vector3.ZERO, 0.18)
-	if dir == Protocol.VERT_DOWN:
-		_add_cone(_static_root, pos + Vector3(0.0, 1.14, 0.0), COL_VERT_DOWN, Vector3(PI, 0.0, 0.0), 0.35)
-	else:
-		_add_cone(_static_root, pos + Vector3(0.0, 1.12, 0.0), COL_VERT_UP, Vector3.ZERO, 0.35)
-
 func _build_machine(grid, cell: Vector2i, pos: Vector3) -> void:
-	var meta: Dictionary = _read_meta(grid, _floor, cell)
-	var col: Color = _machine_color(meta, cell)
-	# 机器主体 0.78 见方 + 顶盖。
-	_add_box(_static_root, pos + Vector3(0.0, 0.33, 0.0), Vector3(0.78, 0.66, 0.78), col)
-	_add_box(_static_root, pos + Vector3(0.0, 0.72, 0.0), Vector3(0.5, 0.12, 0.5), col.lightened(0.22))
-	# 小烟囱（右侧）增强机器辨识度。
-	_add_mesh(_static_root, _mesh_cyl, pos + Vector3(0.24, 0.9, -0.2), Vector3(0.5, 0.24, 0.5), col.lightened(0.1), Vector3.ZERO, 0.0)
-
-func _build_source(pos: Vector3, dir: int) -> void:
-	# 绿色方块 + 方向箭头。
-	_add_box(_static_root, pos + Vector3(0.0, 0.29, 0.0), Vector3(0.76, 0.58, 0.76), COL_SOURCE)
-	_add_box(_static_root, pos + Vector3(0.0, 0.62, 0.0), Vector3(0.46, 0.08, 0.46), COL_SOURCE.lightened(0.2))
-	if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
-		_add_cone(_static_root, pos + Vector3(0.0, 0.84, 0.0), COL_SOURCE_ARROW, _dir_rotation(dir), 0.25)
-
-func _build_recycle(pos: Vector3, dir: int, is_cash: bool) -> void:
-	var col: Color = COL_RECYCLE_CASH if is_cash else COL_RECYCLE_SCRAP
-	_add_box(_static_root, pos + Vector3(0.0, 0.28, 0.0), Vector3(0.74, 0.56, 0.74), col)
-	_add_box(_static_root, pos + Vector3(0.0, 0.62, 0.0), Vector3(0.44, 0.12, 0.44), col.lightened(0.24))
-	# 顶面小标记：废料回收为深色方块，低价回收为亮色小方块。
-	var tag_col: Color = Color(0.96, 0.84, 0.35) if is_cash else Color(0.24, 0.26, 0.30)
-	_add_box(_static_root, pos + Vector3(0.0, 0.72, 0.0), Vector3(0.2, 0.08, 0.2), tag_col, Vector3.ZERO, 0.25)
-	if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
-		_add_cone(_static_root, pos + Vector3(0.0, 0.9, 0.0), col.lightened(0.3), _dir_rotation(dir), 0.2)
-
-func _build_gate(pos: Vector3, col: Color) -> void:
-	# 入口 / 出口：彩色地垫 + 两根立柱。
-	_add_box(_static_root, pos + Vector3(0.0, 0.03, 0.0), Vector3(0.84, 0.06, 0.84), col.lightened(0.14))
-	_add_box(_static_root, pos + Vector3(-0.34, 0.25, 0.0), Vector3(0.1, 0.5, 0.62), col)
-	_add_box(_static_root, pos + Vector3(0.34, 0.25, 0.0), Vector3(0.1, 0.5, 0.62), col)
-	_add_box(_static_root, pos + Vector3(0.0, 0.52, 0.0), Vector3(0.78, 0.08, 0.14), col.lightened(0.18))
-
-func _build_escalator(pos: Vector3) -> void:
-	# 紫色斜板 + 两侧扶手。
-	_add_box(_static_root, pos + Vector3(0.0, 0.2, 0.0), Vector3(0.66, 0.12, 0.98), COL_ESC, Vector3(deg_to_rad(-20.0), 0.0, 0.0))
-	_add_box(_static_root, pos + Vector3(-0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
-	_add_box(_static_root, pos + Vector3(0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
-
-func _build_checkout(pos: Vector3, is_auto: bool) -> void:
-	if is_auto:
-		# 自动收银机：青色方柜 + 顶屏。
-		_add_box(_static_root, pos + Vector3(0.0, 0.31, 0.0), Vector3(0.72, 0.62, 0.72), COL_AUTO)
-		_add_box(_static_root, pos + Vector3(0.0, 0.68, -0.08), Vector3(0.44, 0.12, 0.36), COL_AUTO_TOP)
-		_add_box(_static_root, pos + Vector3(0.0, 0.78, -0.14), Vector3(0.3, 0.16, 0.08), COL_AUTO_TOP.lightened(0.1), Vector3(deg_to_rad(-14.0), 0.0, 0.0), 0.3)
-	else:
-		# 收银台：青色柜台 + 收银机。
-		_add_box(_static_root, pos + Vector3(0.0, 0.25, 0.0), Vector3(0.82, 0.5, 0.62), COL_CHECKOUT)
-		_add_box(_static_root, pos + Vector3(0.2, 0.6, 0.0), Vector3(0.26, 0.2, 0.28), COL_CHECKOUT_TOP, Vector3.ZERO, 0.25)
-		_add_box(_static_root, pos + Vector3(0.2, 0.74, 0.0), Vector3(0.18, 0.1, 0.06), COL_CHECKOUT_TOP.lightened(0.2), Vector3.ZERO, 0.4)
-
-# ---- 几何体辅助 ----
-
-func _add_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, rot: Vector3 = Vector3.ZERO, emission: float = 0.0) -> MeshInstance3D:
-	return _add_mesh(parent, _mesh_box, pos, size, color, rot, emission)
-
-func _add_cone(parent: Node3D, pos: Vector3, color: Color, rot: Vector3 = Vector3.ZERO, emission: float = 0.0) -> MeshInstance3D:
-	return _add_mesh(parent, _mesh_cone, pos, Vector3.ONE, color, rot, emission)
-
-func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, scale: Vector3, color: Color, rot: Vector3 = Vector3.ZERO, emission: float = 0.0) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _get_mat(color, emission)
-	mi.position = pos
-	mi.scale = scale
-	mi.rotation = rot
-	parent.add_child(mi)
-	return mi
-
-## 2D 方向 → 锥体（默认指向 +Y）的欧拉旋转。
-func _dir_rotation(dir: int) -> Vector3:
-	match dir:
-		Protocol.DIR_NORTH:
-			return Vector3(-PI / 2.0, 0.0, 0.0)
-		Protocol.DIR_EAST:
-			return Vector3(0.0, 0.0, -PI / 2.0)
-		Protocol.DIR_SOUTH:
-			return Vector3(PI / 2.0, 0.0, 0.0)
-		Protocol.DIR_WEST:
-			return Vector3(0.0, 0.0, PI / 2.0)
-	return Vector3.ZERO
+	var node: Node3D = _spawn_at(PREFAB_MACHINE, pos)
+	if node != null and node.has_method("configure"):
+		node.call("configure", _machine_id_at(grid, cell))
 
 func _machine_id_from_meta(meta: Dictionary) -> String:
 	if meta.is_empty():
@@ -771,16 +658,17 @@ func _machine_id_from_meta(meta: Dictionary) -> String:
 				return s
 	return ""
 
-func _machine_color(meta: Dictionary, cell: Vector2i) -> Color:
+## 机器 ID：优先 S1 格子 meta，缺失时退回 S4 的机器状态查询（若有）。
+func _machine_id_at(grid, cell: Vector2i) -> String:
+	var meta: Dictionary = _read_meta(grid, _floor, cell)
 	var mid: String = _machine_id_from_meta(meta)
 	if mid == "":
-		# meta 缺失时退回 S4 的机器状态查询（若有）。
 		var prod = _get_system("S4_production")
 		if prod != null and prod.has_method("get_machine_state"):
 			var st = prod.get_machine_state(_floor, cell)
 			if st is Dictionary:
 				mid = String((st as Dictionary).get("machine", ""))
-	return MACHINE_COLORS.get(mid, MACHINE_DEFAULT_COLOR)
+	return mid
 
 # ============================================================================
 # 动态实体刷新（对象池）
@@ -798,8 +686,9 @@ func _ensure_item_pool() -> void:
 	if not _item_nodes.is_empty():
 		return
 	for _i in MAX_ITEMS:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _mesh_item
+		var mi := PREFAB_ITEM.instantiate() as MeshInstance3D
+		if mi == null:
+			break
 		mi.material_override = _item_mat_default
 		mi.visible = false
 		_item_root.add_child(mi)
@@ -913,17 +802,16 @@ func _read_milli(d: Dictionary) -> float:
 func _ensure_bar_pool(needed: int) -> void:
 	var target: int = mini(needed, MAX_MACHINE_BARS)
 	while _bar_nodes.size() < target:
-		var root := Node3D.new()
+		# machine_bar 预制体：Bg（底条）+ Fill（填充条），几何体在 .tscn 中定义。
+		var root := PREFAB_MACHINE_BAR.instantiate() as Node3D
+		if root == null:
+			break
+		var fill := root.get_node_or_null("Fill") as MeshInstance3D
+		if fill == null:
+			root.free()
+			break
 		root.visible = false
-		var bg := MeshInstance3D.new()
-		bg.mesh = _mesh_box
-		bg.material_override = _bar_bg_mat
-		bg.scale = Vector3(0.62, 0.055, 0.10)
-		root.add_child(bg)
-		var fill := MeshInstance3D.new()
-		fill.mesh = _mesh_box
 		fill.material_override = _state_mat_default
-		root.add_child(fill)
 		_bar_root.add_child(root)
 		_bar_nodes.append(root)
 		_bar_fills.append(fill)
@@ -965,7 +853,7 @@ func _update_machine_bars() -> void:
 		root.visible = true
 		var full_w: float = 0.56
 		var bar_w: float = full_w * maxf(ratio, 0.06)
-		fill.scale = Vector3(bar_w, 0.07, 0.14)
+		fill.scale = Vector3(bar_w, 1.0, 1.0)
 		fill.position = Vector3(-full_w * 0.5 + bar_w * 0.5, 0.012, 0.03)
 		fill.material_override = _state_mats.get(state, _state_mat_default)
 		fill.visible = true
@@ -980,8 +868,9 @@ func _ensure_customer_pool() -> void:
 	if not _cust_nodes.is_empty():
 		return
 	for _i in MAX_CUSTOMERS:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _mesh_customer
+		var mi := PREFAB_CUSTOMER.instantiate() as MeshInstance3D
+		if mi == null:
+			break
 		mi.material_override = _cust_mat_default
 		mi.visible = false
 		_cust_root.add_child(mi)
@@ -1113,10 +1002,10 @@ func _ensure_stock_pool() -> void:
 	if not _stock_nodes.is_empty():
 		return
 	for _i in MAX_SHELF_BLOCKS:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _mesh_box
+		var mi := PREFAB_STOCK_BLOCK.instantiate() as MeshInstance3D
+		if mi == null:
+			break
 		mi.material_override = _stock_mat
-		mi.scale = Vector3(0.24, 0.15, 0.24)
 		mi.visible = false
 		_stock_root.add_child(mi)
 		_stock_nodes.append(mi)
@@ -1425,22 +1314,40 @@ func _hover_mat(valid: bool, accent: bool) -> StandardMaterial3D:
 	_hover_mats[key] = m
 	return m
 
-func _hover_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	return _add_hover_mesh(parent, _mesh_box, pos, size, mat, rot)
-
-func _hover_cone(parent: Node3D, pos: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO, scl: float = 1.5) -> MeshInstance3D:
-	return _add_hover_mesh(parent, _mesh_cone, pos, Vector3(scl, scl, scl), mat, rot)
-
-func _add_hover_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, scale_v: Vector3, mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.scale = scale_v
-	mi.rotation = rot
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	return mi
+## 悬停预览用哪个预制体（直接复用正式物体预制体，再用高亮材质覆盖颜色）。
+func _hover_prefab_for(kind: int) -> PackedScene:
+	match kind:
+		Protocol.TILE_BELT:
+			return PREFAB_BELT
+		Protocol.TILE_VERTICAL_BELT:
+			return PREFAB_VERTICAL_BELT
+		Protocol.TILE_MACHINE:
+			return PREFAB_MACHINE
+		Protocol.TILE_SHELF:
+			return PREFAB_SHELF
+		Protocol.TILE_SOURCE:
+			return PREFAB_SOURCE
+		Protocol.TILE_SPLITTER:
+			return PREFAB_SPLITTER
+		Protocol.TILE_MERGER:
+			return PREFAB_MERGER
+		Protocol.TILE_RECYCLE_SCRAP:
+			return PREFAB_RECYCLE_SCRAP
+		Protocol.TILE_RECYCLE_CASH:
+			return PREFAB_RECYCLE_CASH
+		Protocol.TILE_WALKWAY:
+			return PREFAB_WALKWAY_PAD
+		Protocol.TILE_ENTRANCE:
+			return PREFAB_ENTRANCE
+		Protocol.TILE_EXIT:
+			return PREFAB_EXIT
+		Protocol.TILE_ESCALATOR:
+			return PREFAB_ESCALATOR
+		Protocol.TILE_CHECKOUT:
+			return PREFAB_CHECKOUT
+		Protocol.TILE_AUTO_CHECKOUT:
+			return PREFAB_AUTO_CHECKOUT
+	return PREFAB_WALKWAY_PAD
 
 func _build_hover(cell: Vector2i, valid: bool, kind: int, dir: int, sz: Vector2i) -> void:
 	if _hover_root == null:
@@ -1448,78 +1355,39 @@ func _build_hover(cell: Vector2i, valid: bool, kind: int, dir: int, sz: Vector2i
 	var w: int = sz.x
 	var h: int = sz.y
 	var pos: Vector3 = _cell_world(cell.x, cell.y, w, h)
-	var body: StandardMaterial3D = _hover_mat(valid, false)
-	var accent: StandardMaterial3D = _hover_mat(valid, true)
 	var has_2d_dir: bool = dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST
 
-	# 拆除工具（kind=-1）：红色半透明覆盖整格，带亮色顶板（无论 valid 均以红色表达拆除）。
+	# 拆除工具（kind=-1）：红色半透明覆盖整格（无论 valid 均以红色表达拆除）。
 	if kind < 0:
-		var dem_body: StandardMaterial3D = _hover_mat(false, false)
-		var dem_accent: StandardMaterial3D = _hover_mat(false, true)
-		_hover_box(_hover_root, pos + Vector3(0.0, 0.42, 0.0), Vector3(0.92, 0.84, 0.92), dem_body)
-		_hover_box(_hover_root, pos + Vector3(0.0, 0.87, 0.0), Vector3(0.92, 0.06, 0.92), dem_accent)
+		var dem = PREFAB_HOVER_DEMOLISH.instantiate()
+		if dem is Node3D:
+			(dem as Node3D).position = pos
+		_hover_root.add_child(dem)
+		if dem.has_method("apply_hover_materials"):
+			dem.call("apply_hover_materials", _hover_mat(false, false), _hover_mat(false, true))
 		return
 
-	match kind:
-		Protocol.TILE_BELT, Protocol.TILE_SPLITTER, Protocol.TILE_MERGER:
-			# 扁平带面 + 方向箭头。
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.12, 0.0), Vector3(0.86, 0.12, 0.86), body)
-			if has_2d_dir:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 0.36, 0.0), accent, _dir_rotation(dir))
-		Protocol.TILE_VERTICAL_BELT:
-			# 高柱 + 上/下箭头（dir: VERT_UP=0 / VERT_DOWN=1）。
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.60, 0.0), Vector3(0.34, 1.16, 0.34), body)
-			if dir == Protocol.VERT_DOWN:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 1.26, 0.0), accent, Vector3(PI, 0.0, 0.0))
-			else:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 1.26, 0.0), accent, Vector3.ZERO)
-		Protocol.TILE_MACHINE:
-			# 机器方块 + 顶盖 + 输出方向箭头。
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.40, 0.0), Vector3(0.80, 0.78, 0.80), body)
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.84, 0.0), Vector3(0.52, 0.14, 0.52), accent)
-			if has_2d_dir:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 1.10, 0.0), accent, _dir_rotation(dir))
-		Protocol.TILE_SOURCE:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.35, 0.0), Vector3(0.78, 0.68, 0.78), body)
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.72, 0.0), Vector3(0.48, 0.08, 0.48), accent)
-			if has_2d_dir:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 0.98, 0.0), accent, _dir_rotation(dir))
-		Protocol.TILE_SHELF:
-			# 1×2 长条：锚点 cell + dir 指向第二格。
+	var packed: PackedScene = _hover_prefab_for(kind)
+	if packed == null:
+		return
+	var node = packed.instantiate()
+	if node is Node3D:
+		var n3: Node3D = node as Node3D
+		var npos: Vector3 = pos
+		if kind == Protocol.TILE_SHELF:
+			# 1×2 货架：放在两格中点，N/S 方向旋转 90°。
 			var second: Vector2i = cell
 			if has_2d_dir:
 				second = cell + Protocol.DIR_VECTORS[dir]
-			var second_pos: Vector3 = _cell_world(second.x, second.y, w, h)
-			var center: Vector3 = (pos + second_pos) * 0.5
-			var along_x: bool = dir == Protocol.DIR_EAST or dir == Protocol.DIR_WEST or not has_2d_dir
-			var body_size: Vector3 = Vector3(1.86, 0.52, 0.78) if along_x else Vector3(0.78, 0.52, 1.86)
-			_hover_box(_hover_root, center + Vector3(0.0, 0.30, 0.0), body_size, body)
-			var top_size: Vector3 = Vector3(1.88, 0.08, 0.86) if along_x else Vector3(0.86, 0.08, 1.88)
-			_hover_box(_hover_root, center + Vector3(0.0, 0.60, 0.0), top_size, accent)
-			if has_2d_dir:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 0.86, 0.0), accent, _dir_rotation(dir), 1.2)
-		Protocol.TILE_RECYCLE_SCRAP, Protocol.TILE_RECYCLE_CASH:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.32, 0.0), Vector3(0.76, 0.64, 0.76), body)
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.68, 0.0), Vector3(0.44, 0.10, 0.44), accent)
-			if has_2d_dir:
-				_hover_cone(_hover_root, pos + Vector3(0.0, 0.92, 0.0), accent, _dir_rotation(dir))
-		Protocol.TILE_WALKWAY:
-			# 动线薄片。
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.04, 0.0), Vector3(0.86, 0.08, 0.86), body)
-		Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.05, 0.0), Vector3(0.86, 0.10, 0.86), body)
-			_hover_box(_hover_root, pos + Vector3(-0.34, 0.32, 0.0), Vector3(0.10, 0.52, 0.62), accent)
-			_hover_box(_hover_root, pos + Vector3(0.34, 0.32, 0.0), Vector3(0.10, 0.52, 0.62), accent)
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.60, 0.0), Vector3(0.78, 0.08, 0.14), accent)
-		Protocol.TILE_ESCALATOR:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.25, 0.0), Vector3(0.66, 0.14, 0.98), body, Vector3(deg_to_rad(-20.0), 0.0, 0.0))
-			_hover_box(_hover_root, pos + Vector3(-0.38, 0.32, 0.0), Vector3(0.08, 0.38, 1.0), accent)
-			_hover_box(_hover_root, pos + Vector3(0.38, 0.32, 0.0), Vector3(0.08, 0.38, 1.0), accent)
-		Protocol.TILE_CHECKOUT:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.28, 0.0), Vector3(0.82, 0.54, 0.64), body)
-			_hover_box(_hover_root, pos + Vector3(0.2, 0.64, 0.0), Vector3(0.26, 0.20, 0.28), accent)
-		Protocol.TILE_AUTO_CHECKOUT:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.34, 0.0), Vector3(0.74, 0.66, 0.74), body)
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.74, -0.08), Vector3(0.44, 0.12, 0.36), accent)
-		_:
-			_hover_box(_hover_root, pos + Vector3(0.0, 0.10, 0.0), Vector3(0.86, 0.16, 0.86), body)
+			npos = (pos + _cell_world(second.x, second.y, w, h)) * 0.5
+			if has_2d_dir and (dir == Protocol.DIR_NORTH or dir == Protocol.DIR_SOUTH):
+				n3.rotation.y = PI * 0.5
+		n3.position = npos
+	_hover_root.add_child(node)
+	# 先按方向/上下切换预制体部件（箭头朝向等），再用高亮材质统一覆盖颜色。
+	if kind == Protocol.TILE_VERTICAL_BELT and node.has_method("configure"):
+		node.call("configure", dir)
+	elif has_2d_dir and node.has_method("set_arrow_dir"):
+		node.call("set_arrow_dir", dir)
+	if node.has_method("apply_hover_materials"):
+		node.call("apply_hover_materials", _hover_mat(valid, false), _hover_mat(valid, true))

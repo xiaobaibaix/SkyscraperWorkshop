@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/machine_prefab.gd" id="1_j0vxl"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gx81n"]
+albedo_color = Color(0.55, 0.36, 0.17, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_nj87u"]
+size = Vector3(0.78, 0.66, 0.78)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ih74j"]
+albedo_color = Color(0.649, 0.5008, 0.35259998, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_7xrp7"]
+size = Vector3(0.5, 0.12, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kqn4f"]
+albedo_color = Color(0.595, 0.42400002, 0.253, 1)
+roughness = 0.82
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_aiff3"]
+top_radius = 0.14
+bottom_radius = 0.17
+height = 1.0
+radial_segments = 12
+rings = 1
+
+[node name="Machine" type="Node3D" unique_id=1964300157]
+script = ExtResource("1_j0vxl")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1709837310]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.33, 0)
+material_override = SubResource("StandardMaterial3D_gx81n")
+mesh = SubResource("BoxMesh_nj87u")
+
+[node name="Top" type="MeshInstance3D" parent="." unique_id=135107467]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+material_override = SubResource("StandardMaterial3D_ih74j")
+mesh = SubResource("BoxMesh_7xrp7")
+
+[node name="Chimney" type="MeshInstance3D" parent="." unique_id=2114511191]
+transform = Transform3D(0.5, 0, 0, 0, 0.24, 0, 0, 0, 0.5, 0.24, 0.9, -0.2)
+material_override = SubResource("StandardMaterial3D_kqn4f")
+mesh = SubResource("CylinderMesh_aiff3")

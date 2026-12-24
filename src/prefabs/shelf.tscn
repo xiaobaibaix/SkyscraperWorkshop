@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_2sqj7"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eobum"]
+albedo_color = Color(0.48, 0.3, 0.15, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_mcsru"]
+size = Vector3(1.86, 0.5, 0.76)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_18evv"]
+albedo_color = Color(0.66, 0.47, 0.28, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_drrug"]
+size = Vector3(1.86, 0.08, 0.86)
+
+[sub_resource type="BoxMesh" id="BoxMesh_1kyt7"]
+size = Vector3(0.1, 0.72, 0.1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_k0eas"]
+size = Vector3(0.1, 0.72, 0.1)
+
+[node name="Shelf" type="Node3D" unique_id=1421013942]
+script = ExtResource("1_2sqj7")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1935814418]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.27, 0)
+material_override = SubResource("StandardMaterial3D_eobum")
+mesh = SubResource("BoxMesh_mcsru")
+
+[node name="Top" type="MeshInstance3D" parent="." unique_id=1559653096]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.56, 0)
+material_override = SubResource("StandardMaterial3D_18evv")
+mesh = SubResource("BoxMesh_drrug")
+
+[node name="PostA" type="MeshInstance3D" parent="." unique_id=2056392834]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0.36, 0)
+material_override = SubResource("StandardMaterial3D_18evv")
+mesh = SubResource("BoxMesh_1kyt7")
+
+[node name="PostB" type="MeshInstance3D" parent="." unique_id=533711507]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.36, 0)
+material_override = SubResource("StandardMaterial3D_18evv")
+mesh = SubResource("BoxMesh_k0eas")

@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_l6iyn"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_om0vq"]
+albedo_color = Color(0.16, 0.18, 0.23, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_rnbly"]
+size = Vector3(0.94, 0.1, 0.94)
+
+[node name="TileBase" type="Node3D" unique_id=1064802315]
+script = ExtResource("1_l6iyn")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=450983270]
+material_override = SubResource("StandardMaterial3D_om0vq")
+mesh = SubResource("BoxMesh_rnbly")

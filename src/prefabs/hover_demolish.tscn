@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_yfaw7"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_a5hmr"]
+albedo_color = Color(1, 0.24, 0.22, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_5ewpg"]
+size = Vector3(0.92, 0.84, 0.92)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_313en"]
+albedo_color = Color(1, 0.58199996, 0.571, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_8kqr5"]
+size = Vector3(0.92, 0.06, 0.92)
+
+[node name="HoverDemolish" type="Node3D" unique_id=712400582]
+script = ExtResource("1_yfaw7")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=2119958279]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+material_override = SubResource("StandardMaterial3D_a5hmr")
+mesh = SubResource("BoxMesh_5ewpg")
+
+[node name="Accent" type="MeshInstance3D" parent="." unique_id=277202723]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.87, 0)
+material_override = SubResource("StandardMaterial3D_313en")
+mesh = SubResource("BoxMesh_8kqr5")
