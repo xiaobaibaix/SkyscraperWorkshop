@@ -44,6 +44,7 @@ const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
 
 # ---- 商场楼体部件配色 ----
 const COL_ROOM_FLOOR := Color(0.18, 0.20, 0.26)
+const COL_ROOF := Color(0.25, 0.27, 0.34)
 const COL_COLUMN_BASE := Color(0.46, 0.49, 0.56)
 const COL_COLUMN_SHAFT := Color(0.66, 0.69, 0.75)
 const COL_COLUMN_CAP := Color(0.86, 0.88, 0.92)
@@ -88,6 +89,7 @@ func _initialize() -> void:
 	_gen_mall_door()
 	_gen_room_unit()
 	_gen_room_unit_bare()
+	_gen_roof_unit()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -182,6 +184,15 @@ func _gen_room_unit_bare() -> void:
 	r.set_meta("kind", "bare_floor")
 	_box(r, "Floor", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOM_FLOOR)
 	_save(r, "room_unit_bare.tscn")
+
+# 屋顶板单元（roof_unit.tscn）：顶层楼顶的一整块 8×8 平板（厚 0.12，顶面在本节点 y=0），
+# 实例放到顶层柱/墙顶（基地+1.56）处即成为顶楼楼顶，盖住整个顶层平面。
+func _gen_roof_unit() -> void:
+	var r := _root("RoofUnit")
+	r.set_meta("room_size", 8)
+	r.set_meta("kind", "roof")
+	_box(r, "Roof", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOF)
+	_save(r, "roof_unit.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)

@@ -20,11 +20,14 @@ const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
 const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
 const PREFAB_ROOM_UNIT_BARE := "res://src/prefabs/room_unit_bare.tscn"
+const PREFAB_ROOF_UNIT := "res://src/prefabs/roof_unit.tscn"
 const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
 const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
 ## 柱 / 墙高度（与预制体一致，用于相机取景）。
 const COLUMN_HEIGHT := 1.56
+## 楼板 / 屋顶板厚度（顶层楼顶放在柱/墙顶之上，底面与柱顶齐平）。
+const ROOF_THICKNESS := 0.12
 ## 楼层俯视相机：透视投影（垂直视场角 FLOOR_CAM_FOV），近裁剪面切在本层柱/墙顶略下一点（上一层楼板底面之下），
 ## 把上面楼层裁掉；远裁剪面放得很远（near + FAR_EXTEND），让高层俯视时能透过透视看到下面楼层的外墙，有高度感。
 const FLOOR_CAM_FOV := 50.0
@@ -72,6 +75,11 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 无柱地板单元预制体缺失: %s" % PREFAB_ROOM_UNIT_BARE)
 		quit(1)
 		return
+	var roof_scene = load(PREFAB_ROOF_UNIT)
+	if not (roof_scene is PackedScene):
+		push_error("[gen_map_preview] 屋顶板预制体缺失: %s" % PREFAB_ROOF_UNIT)
+		quit(1)
+		return
 	var wall_scenes := {}
 	for n in [1, 2, 4]:
 		var ws = load(PREFAB_WALL % n)
@@ -85,11 +93,11 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 门框预制体缺失: %s" % PREFAB_DOOR)
 		quit(1)
 		return
-	var root := _build(doc, room_scene, bare_scene, wall_scenes, door_scene)
+	var root := _build(doc, room_scene, bare_scene, roof_scene, wall_scenes, door_scene)
 	_save(root)
 	quit(0)
 
-func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
+func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, roof_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
 	var story_height := float(doc.get("story_height", 1.68))
 	var rows_raw = doc.get("units", [])
@@ -188,6 +196,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, w
 	var total_outer := 0
 	var total_room_walls := 0
 	var total_room_doors := 0
+	var top_floor_node: Node3D = null
 	for fi in floors_count:
 		var tier_rows: Array = floor_rows_list[fi]
 		var tier_inset := int(floor_insets[fi])
@@ -198,6 +207,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, w
 		floor_node.set_meta("floor", fi)
 		floor_node.set_meta("inset", tier_inset)
 		floors_root.add_child(floor_node)
+		top_floor_node = floor_node
 
 		# 地板单元：上方有楼层覆盖 → 地板 + 4 根承重柱（room_unit）；露天（上方无覆盖）→ 无柱地板变体（room_unit_bare）
 		var uc := _add_floor_units(floor_node, room_scene, bare_scene, tier_rows, next_rows, units_w, units_h, room_size, w, h)
@@ -211,10 +221,33 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, w
 			total_room_walls += int(rc.get("walls", 0))
 			total_room_doors += int(rc.get("doors", 0))
 
+	# ---- 顶楼楼顶：盖住顶层（最后一层）平面的一整块屋面板，底面落在顶层柱/墙顶（1.56）上、顶面 +0.12 ----
+	# 挂在顶层 Floor_N 节点下（局部 y = COLUMN_HEIGHT + ROOF_THICKNESS）；楼层俯视顶层的 near 切面在 1.55，
+	# 会把屋顶裁掉，不影响看顶层内部；鸟瞰时则是完整的楼顶。
+	var roof_count := 0
+	if top_floor_node != null:
+		var top_rows: Array = floor_rows_list[floors_count - 1]
+		var roof_root := Node3D.new()
+		roof_root.name = "Roof"
+		top_floor_node.add_child(roof_root)
+		for uy in units_h:
+			for ux in units_w:
+				if not _unit_present(top_rows, units_w, units_h, ux, uy):
+					continue
+				var rf := roof_scene.instantiate() as Node3D
+				rf.name = "Roof_%d_%d" % [ux, uy]
+				rf.position = Vector3(
+					float(ux * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
+					COLUMN_HEIGHT + ROOF_THICKNESS,
+					float(uy * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
+				rf.set_meta("unit", Vector2i(ux, uy))
+				roof_root.add_child(rf)
+				roof_count += 1
+
 	var tier_desc := ""
 	for t in tiers:
 		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors])
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count])
 	return root
 
 ## 按分段收进量生成某层的单元平面：把 base units 限制在外接矩形内缩 inset 个单元后的区域内，
@@ -235,7 +268,7 @@ func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
 
 ## 正交鸟瞰相机：从南偏东上方看向整栋楼；自动把楼体包围盒投影居中并取正交 size。
 func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story_height: float) -> void:
-	var building_top := float(floors_count - 1) * story_height + COLUMN_HEIGHT
+	var building_top := float(floors_count - 1) * story_height + COLUMN_HEIGHT + ROOF_THICKNESS
 	var target := Vector3(0.0, building_top * 0.45, 0.0)
 	var dir := CAM_DIR.normalized()
 	var cam_pos := target + dir * CAM_DISTANCE

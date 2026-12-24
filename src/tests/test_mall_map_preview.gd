@@ -3,12 +3,13 @@ extends "res://src/tests/test_base.gd"
 ##   - src/data/mall_map.json：以 8×8 地板单元为粒度的楼体布局、已购买房间区域 rooms（相邻地板单元矩形 + 门洞）合法
 ##   - src/prefabs/room_unit.tscn：8×8 平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)），不含墙体
 ##   - src/prefabs/room_unit_bare.tscn：无柱地板变体（只有 8×8 平地板，用于露天/露台位置）
+##   - src/prefabs/roof_unit.tscn：屋顶板单元（8×8 平板，盖住顶层形成楼顶）
 ##   - src/prefabs/mall_wall_1/2/4：分单元墙体，与承重柱等高
 ##   - src/scenes/mall_map_preview.tscn：10 层堆叠；每层地板单元 + 外围墙；1F 另有房间墙体/门框（2F+ 只有外墙 + 承重柱）
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare"]
+const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare", "roof_unit"]
 const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
@@ -232,6 +233,25 @@ func test_room_unit_bare_prefab_has_floor_without_columns() -> void:
 	ok(room.get_node_or_null("Columns") == null, "bare floor unit should not have load-bearing columns")
 	eq(room.get_child_count(), 1, "bare floor unit should only contain the Floor mesh")
 
+func test_roof_unit_prefab_is_flat_slab() -> void:
+	var packed = load("res://src/prefabs/roof_unit.tscn")
+	ok(packed is PackedScene, "roof_unit.tscn should load")
+	if not (packed is PackedScene):
+		return
+	var rf = (packed as PackedScene).instantiate()
+	eq(int(rf.get_meta("room_size", 0)), 8, "roof unit should be 8x8 cells")
+	var rm := rf.get_node_or_null("Roof") as MeshInstance3D
+	ok(rm != null, "roof unit should have a Roof mesh")
+	if rm != null:
+		var box := rm.mesh as BoxMesh
+		ok(box != null, "roof should use a BoxMesh")
+		if box != null:
+			ok(is_equal_approx(box.size.x, 8.0) and is_equal_approx(box.size.z, 8.0), "roof slab should span 8x8 cells: " + str(box.size))
+			ok(absf(box.size.y - 0.12) < 1e-4, "roof slab thickness should be 0.12: %f" % box.size.y)
+			ok(absf(rm.position.y + box.size.y * 0.5) < 1e-4, "roof slab top surface should be at local y=0")
+	ok(rf.get_node_or_null("Columns") == null, "roof unit should not have columns")
+	eq(rf.get_child_count(), 1, "roof unit should only contain the roof slab")
+
 ## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
 func _prefab_top_y(root: Node) -> float:
 	var top := -INF
@@ -410,6 +430,23 @@ func test_mall_map_preview_scene_structure() -> void:
 		var floor_rows: Array = layout["rows"]
 		var floor_units := _count_units(floor_rows)
 		eq(int(floor_node.get_meta("inset", -1)), int(layout["inset"]), "Floor_%d meta inset" % (fi + 1))
+
+		# 顶层楼顶：只有最后一层有 Roof 节点，盖住顶层平面，板底落在柱/墙顶（1.56）、板顶 +0.12
+		var roof_node := floor_node.get_node_or_null("Roof")
+		if fi == floors_count - 1:
+			ok(roof_node != null, "top floor should have a Roof node")
+			if roof_node != null:
+				eq(roof_node.get_child_count(), floor_units, "Roof should cover every top-floor unit")
+				for rc in roof_node.get_children():
+					ok(rc.scene_file_path.ends_with("roof_unit.tscn"), "roof slab should be a roof_unit.tscn instance")
+					var rn3 := rc as Node3D
+					var rmesh := rn3.get_node_or_null("Roof") as MeshInstance3D
+					var thick := 0.12
+					if rmesh != null and rmesh.mesh is BoxMesh:
+						thick = (rmesh.mesh as BoxMesh).size.y
+					ok(absf((rn3.position.y - thick) - 1.56) < 1e-3, "roof slab bottom should sit on top-floor column/wall top (1.56): %.3f" % (rn3.position.y - thick))
+		else:
+			ok(roof_node == null, "Floor_%d should not have a Roof node (only the top floor is roofed)" % (fi + 1))
 
 		# 每层：地板单元（平地板 + 4 根承重柱），数量 = 该层收进后平面的 '#' 单元数
 		var rooms_root := floor_node.get_node_or_null("Rooms")
