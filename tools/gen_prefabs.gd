@@ -53,6 +53,13 @@ const COL_TERRAIN_ROAD_DASH := Color(0.88, 0.86, 0.78)
 const COL_TREE_TRUNK := Color(0.36, 0.26, 0.18)
 const COL_TREE_LOW := Color(0.24, 0.48, 0.26)
 const COL_TREE_HIGH := Color(0.33, 0.59, 0.32)
+# 大门 / 人行道配色
+const COL_GATE_ACCENT := Color(0.78, 0.34, 0.26)
+const COL_GATE_ACCENT_LIGHT := Color(0.90, 0.58, 0.48)
+const COL_GATE_GLASS := Color(0.56, 0.78, 0.86)
+const COL_GATE_FRAME := Color(0.30, 0.25, 0.22)
+const COL_SIDEWALK := Color(0.80, 0.79, 0.76)
+const COL_SIDEWALK_CURB := Color(0.58, 0.58, 0.60)
 const COL_COLUMN_BASE := Color(0.46, 0.49, 0.56)
 const COL_COLUMN_SHAFT := Color(0.66, 0.69, 0.75)
 const COL_COLUMN_CAP := Color(0.86, 0.88, 0.92)
@@ -103,6 +110,9 @@ func _initialize() -> void:
 	_gen_terrain_road_h()
 	_gen_terrain_road_v()
 	_gen_terrain_tree()
+	_gen_mall_gate()
+	_gen_terrain_sidewalk()
+	_gen_terrain_crosswalk()
 	_gen_floor_base()
 	_gen_prototype_view()
 	print("[gen_prefabs] done")
@@ -254,6 +264,55 @@ func _gen_terrain_tree() -> void:
 	var high := _cone(r, "FoliageHigh", Vector3(0.0, 2.10, 0.0), COL_TREE_HIGH)
 	high.scale = Vector3(3.4, 3.2, 3.4)
 	_save(r, "terrain_tree.tscn")
+
+# ---- 大门 / 人行道（1F 南翼主入口） ------------------------------------------------
+# 主大门（mall_gate.tscn）：墙体变体，长 8 格（= 两片 4 格墙）、高 1.56（与承重柱/墙等高）。
+# 两端为门柱，上方为门楣 + 门头招牌带，前方（+Z 外侧）挑出雨棚；门洞内为一排玻璃门 + 竖框。
+func _gen_mall_gate() -> void:
+	var r := _root("MallGate")
+	r.set_meta("kind", "gate")
+	r.set_meta("length_cells", 8)
+	# 两端门柱（比普通墙略厚）
+	_box(r, "Pylon_L", Vector3(-3.5, 0.78, 0.0), Vector3(1.0, 1.56, 0.36), COL_WALL_BODY)
+	_box(r, "Pylon_R", Vector3(3.5, 0.78, 0.0), Vector3(1.0, 1.56, 0.36), COL_WALL_BODY)
+	_box(r, "Pylon_L_Top", Vector3(-3.5, 1.53, 0.0), Vector3(1.0, 0.06, 0.42), COL_WALL_TOP)
+	_box(r, "Pylon_R_Top", Vector3(3.5, 1.53, 0.0), Vector3(1.0, 0.06, 0.42), COL_WALL_TOP)
+	# 门楣（横跨整个 8 格）+ 顶压条
+	_box(r, "Lintel", Vector3(0.0, 1.41, 0.0), Vector3(8.0, 0.30, 0.34), COL_WALL_BODY)
+	_box(r, "Lintel_Top", Vector3(0.0, 1.53, 0.0), Vector3(8.0, 0.06, 0.40), COL_WALL_TOP)
+	# 门头招牌带（朝外 +Z）
+	_box(r, "Sign", Vector3(0.0, 1.40, 0.20), Vector3(4.8, 0.24, 0.10), COL_GATE_ACCENT)
+	_box(r, "Sign_Trim", Vector3(0.0, 1.50, 0.20), Vector3(4.8, 0.04, 0.12), COL_GATE_ACCENT_LIGHT)
+	# 入口雨棚（向门外 +Z 挑出）
+	_box(r, "Canopy", Vector3(0.0, 1.20, 0.78), Vector3(6.6, 0.10, 1.36), COL_GATE_ACCENT)
+	_box(r, "Canopy_Edge", Vector3(0.0, 1.21, 1.44), Vector3(6.6, 0.14, 0.12), COL_GATE_ACCENT_LIGHT)
+	# 玻璃门与竖框（门洞 6 格宽，夹在两根门柱之间）
+	_box(r, "Glass", Vector3(0.0, 0.55, 0.02), Vector3(6.0, 1.10, 0.10), COL_GATE_GLASS)
+	for i in 5:
+		_box(r, "Mullion_%d" % i, Vector3(-2.0 + float(i), 0.55, 0.05), Vector3(0.08, 1.12, 0.16), COL_GATE_FRAME)
+	_box(r, "Transom", Vector3(0.0, 1.06, 0.05), Vector3(6.0, 0.07, 0.16), COL_GATE_FRAME)
+	_save(r, "mall_gate.tscn")
+
+# 人行道（terrain_sidewalk.tscn）：8 格宽 × 12 格长，从大门一直铺到南侧路边，两侧带路缘石。
+func _gen_terrain_sidewalk() -> void:
+	var r := _root("TerrainSidewalk")
+	r.set_meta("kind", "terrain")
+	_box(r, "Body", Vector3(0.0, -0.05, 0.0), Vector3(8.0, 0.06, 12.0), COL_SIDEWALK)
+	_box(r, "Curb_L", Vector3(-3.875, -0.03, 0.0), Vector3(0.25, 0.08, 12.0), COL_SIDEWALK_CURB)
+	_box(r, "Curb_R", Vector3(3.875, -0.03, 0.0), Vector3(0.25, 0.08, 12.0), COL_SIDEWALK_CURB)
+	var i := 0
+	for z in [-4.5, -1.5, 1.5, 4.5]:
+		_box(r, "Joint_%d" % i, Vector3(0.0, -0.02, float(z)), Vector3(7.5, 0.01, 0.06), COL_SIDEWALK_CURB)
+		i += 1
+	_save(r, "terrain_sidewalk.tscn")
+
+# 人行横道（terrain_crosswalk.tscn）：跨 8 格宽马路的斑马线（6 条白条）。
+func _gen_terrain_crosswalk() -> void:
+	var r := _root("TerrainCrosswalk")
+	r.set_meta("kind", "terrain")
+	for i in 6:
+		_box(r, "Stripe_%d" % i, Vector3(0.0, -0.07, -3.0 + float(i) * 1.2), Vector3(5.4, 0.02, 0.55), COL_TERRAIN_ROAD_DASH)
+	_save(r, "terrain_crosswalk.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)

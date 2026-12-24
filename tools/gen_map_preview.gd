@@ -26,6 +26,9 @@ const PREFAB_TERRAIN_PLAZA := "res://src/prefabs/terrain_plaza.tscn"
 const PREFAB_TERRAIN_ROAD_H := "res://src/prefabs/terrain_road_h.tscn"
 const PREFAB_TERRAIN_ROAD_V := "res://src/prefabs/terrain_road_v.tscn"
 const PREFAB_TERRAIN_TREE := "res://src/prefabs/terrain_tree.tscn"
+const PREFAB_TERRAIN_SIDEWALK := "res://src/prefabs/terrain_sidewalk.tscn"
+const PREFAB_TERRAIN_CROSSWALK := "res://src/prefabs/terrain_crosswalk.tscn"
+const PREFAB_MALL_GATE := "res://src/prefabs/mall_gate.tscn"
 
 ## 室外场地尺寸（与 terrain_*.tscn 预制体一致）：草地基底、铺装广场、环路位置与地面高度。
 const TERRAIN_GROUND_W := 150.0
@@ -94,7 +97,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var terrain_scenes := {}
-	for tdef in [["ground", PREFAB_TERRAIN_GROUND], ["plaza", PREFAB_TERRAIN_PLAZA], ["road_h", PREFAB_TERRAIN_ROAD_H], ["road_v", PREFAB_TERRAIN_ROAD_V], ["tree", PREFAB_TERRAIN_TREE]]:
+	for tdef in [["ground", PREFAB_TERRAIN_GROUND], ["plaza", PREFAB_TERRAIN_PLAZA], ["road_h", PREFAB_TERRAIN_ROAD_H], ["road_v", PREFAB_TERRAIN_ROAD_V], ["tree", PREFAB_TERRAIN_TREE], ["sidewalk", PREFAB_TERRAIN_SIDEWALK], ["crosswalk", PREFAB_TERRAIN_CROSSWALK], ["gate", PREFAB_MALL_GATE]]:
 		var ts = load(String(tdef[1]))
 		if not (ts is PackedScene):
 			push_error("[gen_map_preview] 地形预制体缺失: %s" % String(tdef[1]))
@@ -200,6 +203,25 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 	floors_root.name = "Floors"
 	map.add_child(floors_root)
 
+	# 大门（墙体变体，仅指定层）：数据给出 层号 + 所在边 + 世界坐标中心/宽度；外墙在该跨度内不再放普通墙片，改放大门预制体
+	var gates: Array = []
+	var gates_raw = doc.get("gates", [])
+	if gates_raw is Array:
+		for gt in gates_raw:
+			if gt is Dictionary:
+				var gd: Dictionary = gt
+				var gc: Array = gd.get("center", [])
+				if gc.size() == 2:
+					var gside := String(gd.get("side", "south")).to_lower()
+					gates.append({
+						"id": String(gd.get("id", "gate%d" % gates.size())),
+						"floor": int(gd.get("floor", 0)),
+						"code": String(SIDE_CODE.get(gside, "S")),
+						"x": float(gc[0]),
+						"z": float(gc[1]),
+						"width": float(gd.get("width", 8)),
+					})
+
 	# 每层平面（按分段展开）；用于判断某层某单元上方是否有楼层覆盖（无覆盖=露天，用无柱地板单元）
 	var floor_rows_list: Array = []
 	var floor_insets: Array = []
@@ -217,6 +239,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 	var total_outer := 0
 	var total_room_walls := 0
 	var total_room_doors := 0
+	var total_gates := 0
 	var top_floor_node: Node3D = null
 	for fi in floors_count:
 		var tier_rows: Array = floor_rows_list[fi]
@@ -234,8 +257,32 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 		var uc := _add_floor_units(floor_node, room_scene, bare_scene, tier_rows, next_rows, units_w, units_h, room_size, w, h)
 		total_units += int(uc.get("total", 0))
 		total_bare += int(uc.get("bare", 0))
+		# 该层的大门（墙体变体）：占用的外圈跨度内跳过普通墙片
+		var floor_gates: Array = []
+		for gt in gates:
+			if int(gt["floor"]) == fi:
+				floor_gates.append(gt)
 		# 外围墙：沿该层自己的平面轮廓外圈（每段暴露单元边 8 格 = 两块 4 格墙）
-		total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
+		total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene, floor_gates)
+		# 大门实例（挂在楼层节点下）
+		if not floor_gates.is_empty():
+			var gate_scene: PackedScene = terrain_scenes["gate"]
+			for gt in floor_gates:
+				var gd2: Dictionary = gt
+				var gn := gate_scene.instantiate() as Node3D
+				gn.name = "Gate_%s" % String(gd2["id"])
+				var gcode := String(gd2["code"])
+				var grot := 0.0
+				if gcode == "N":
+					grot = PI
+				elif gcode == "E":
+					grot = PI / 2.0
+				elif gcode == "W":
+					grot = -PI / 2.0
+				gn.position = Vector3(float(gd2["x"]), 0.0, float(gd2["z"]))
+				gn.rotation = Vector3(0.0, grot, 0.0)
+				floor_node.add_child(gn)
+				total_gates += 1
 		# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
 		if fi == 0:
 			var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
@@ -271,7 +318,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 	var tier_desc := ""
 	for t in tiers:
 		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d trees=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count, tree_count])
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d gates=%d trees=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count, total_gates, tree_count])
 	return root
 
 ## 室外环境：草地基底、铺装广场、环路（南北横向 + 东西纵向）和行道树，全部实例化 terrain_*.tscn 预制体。
@@ -298,6 +345,15 @@ func _add_terrain(root: Node3D, scenes: Dictionary) -> int:
 		rnode.name = String(rd[0])
 		rnode.position = rd[2]
 		roads.add_child(rnode)
+	# 通往大门的人行道（8 格宽，从大门 z=24 铺到南侧路边 z=36）+ 南侧马路上的斑马线
+	var sidewalk = (scenes["sidewalk"] as PackedScene).instantiate() as Node3D
+	sidewalk.name = "Sidewalk"
+	sidewalk.position = Vector3(0.0, 0.0, 30.0)
+	terrain.add_child(sidewalk)
+	var crosswalk = (scenes["crosswalk"] as PackedScene).instantiate() as Node3D
+	crosswalk.name = "Crosswalk"
+	crosswalk.position = Vector3(0.0, 0.0, 40.0)
+	terrain.add_child(crosswalk)
 	var trees_root := Node3D.new()
 	trees_root.name = "Trees"
 	terrain.add_child(trees_root)
@@ -429,7 +485,7 @@ func _add_floor_units(parent: Node3D, room_scene: PackedScene, bare_scene: Packe
 			count += 1
 	return {"total": count, "bare": bare}
 
-func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scene: PackedScene) -> int:
+func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scene: PackedScene, gates: Array = []) -> int:
 	var outer_root := Node3D.new()
 	outer_root.name = "OuterWalls"
 	parent.add_child(outer_root)
@@ -467,6 +523,8 @@ func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, r
 						"E":
 							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
 							rot_y = PI / 2.0
+					if _pos_in_gate(pos, side, gates):
+						continue
 					var ow = wall_scene.instantiate() as Node3D
 					ow.name = "OuterWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
 					ow.position = pos
@@ -474,6 +532,21 @@ func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, r
 					outer_root.add_child(ow)
 					count += 1
 	return count
+
+## 外圈墙片中心是否落在大门跨度内（同一条边线上且沿边方向距大门中心不超过半宽）。
+func _pos_in_gate(pos: Vector3, side: String, gates: Array) -> bool:
+	for gt in gates:
+		var gd: Dictionary = gt
+		if String(gd["code"]) != side:
+			continue
+		var half_w: float = float(gd["width"]) * 0.5
+		if side == "N" or side == "S":
+			if absf(pos.z - float(gd["z"])) < 1e-3 and absf(pos.x - float(gd["x"])) <= half_w - 0.01:
+				return true
+		else:
+			if absf(pos.x - float(gd["x"])) < 1e-3 and absf(pos.z - float(gd["z"])) <= half_w - 0.01:
+				return true
+	return false
 
 ## 已购买房间的墙体/门框：沿房间区域最外圈承重柱的柱心连线围合（4 格片柱到柱，门洞跨间用 1/2 格片补齐）。
 func _add_room_walls(parent: Node3D, doc: Dictionary, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scenes: Dictionary, door_scene: PackedScene) -> Dictionary:

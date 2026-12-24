@@ -9,7 +9,7 @@ extends "res://src/tests/test_base.gd"
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit", "room_unit_bare", "roof_unit", "terrain_ground", "terrain_plaza", "terrain_road_h", "terrain_road_v", "terrain_tree"]
+const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "mall_gate", "room_unit", "room_unit_bare", "roof_unit", "terrain_ground", "terrain_plaza", "terrain_road_h", "terrain_road_v", "terrain_tree", "terrain_sidewalk", "terrain_crosswalk"]
 const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
@@ -304,6 +304,43 @@ func test_terrain_prefabs_structure() -> void:
 		ok(tr.get_node_or_null("FoliageHigh") is MeshInstance3D, "tree should have upper foliage")
 		tr.free()
 
+func test_gate_and_sidewalk_prefabs() -> void:
+	# 大门：墙体变体，长 8 格、高 1.56（与柱/墙等高），有门柱 / 门楣 / 雨棚 / 招牌 / 玻璃门
+	var gp = load("res://src/prefabs/mall_gate.tscn")
+	ok(gp is PackedScene, "mall_gate.tscn should load")
+	if gp is PackedScene:
+		var gate = (gp as PackedScene).instantiate()
+		eq(int(gate.get_meta("length_cells", 0)), 8, "gate should be 8 cells wide (two 4-cell wall bays)")
+		var top: float = _prefab_top_y(gate)
+		ok(absf(top - 1.56) < 0.02, "gate should be as tall as columns/walls (1.56): %.3f" % top)
+		for part in ["Pylon_L", "Pylon_R", "Lintel", "Sign", "Canopy", "Glass"]:
+			ok(gate.get_node_or_null(part) is MeshInstance3D, "gate should contain " + part)
+		gate.free()
+	# 人行道：8×12 平板，顶面 -0.02（广场 -0.06 之上），带路缘石
+	var sp = load("res://src/prefabs/terrain_sidewalk.tscn")
+	ok(sp is PackedScene, "terrain_sidewalk.tscn should load")
+	if sp is PackedScene:
+		var sw = (sp as PackedScene).instantiate()
+		var sb := sw.get_node_or_null("Body") as MeshInstance3D
+		ok(sb != null and sb.mesh is BoxMesh, "sidewalk should have a Body BoxMesh")
+		if sb != null and sb.mesh is BoxMesh:
+			var ss := (sb.mesh as BoxMesh).size
+			ok(is_equal_approx(ss.x, 8.0) and is_equal_approx(ss.z, 12.0), "sidewalk should be 8x12: " + str(ss))
+			ok(absf(sb.position.y + ss.y * 0.5 - (-0.02)) < 1e-3, "sidewalk top should be at y=-0.02")
+		ok(sw.get_node_or_null("Curb_L") != null and sw.get_node_or_null("Curb_R") != null, "sidewalk should have curbs")
+		sw.free()
+	# 斑马线：6 条白条
+	var cp = load("res://src/prefabs/terrain_crosswalk.tscn")
+	ok(cp is PackedScene, "terrain_crosswalk.tscn should load")
+	if cp is PackedScene:
+		var cw = (cp as PackedScene).instantiate()
+		var stripes := 0
+		for c in cw.get_children():
+			if String(c.name).begins_with("Stripe_"):
+				stripes += 1
+		eq(stripes, 6, "crosswalk should have 6 stripes")
+		cw.free()
+
 ## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
 func _prefab_top_y(root: Node) -> float:
 	var top := -INF
@@ -364,6 +401,16 @@ func test_mall_map_preview_scene_structure() -> void:
 	var h := units_h * room_size
 	var layouts := _floor_layouts(doc, rows, units_w, units_h)
 	var floors_count := layouts.size()
+
+	# 大门（墙体变体）：按数据统计每层因大门替换掉的外围墙片数（每 4 格 1 片）
+	var gates_by_floor_removed: Dictionary = {}
+	var gates_list: Array = doc.get("gates", [])
+	for gt in gates_list:
+		if gt is Dictionary:
+			var gd: Dictionary = gt
+			var gf := int(gd.get("floor", 0))
+			var removed := int(round(float(gd.get("width", 8)) / 4.0))
+			gates_by_floor_removed[gf] = int(gates_by_floor_removed.get(gf, 0)) + removed
 
 	# 由数据推期望：每个房间区域的最外圈柱线 + 墙片数 / 门框数（只算 1F）
 	var expected_wall_count := 0
@@ -484,6 +531,20 @@ func test_mall_map_preview_scene_structure() -> void:
 		var floor_units := _count_units(floor_rows)
 		eq(int(floor_node.get_meta("inset", -1)), int(layout["inset"]), "Floor_%d meta inset" % (fi + 1))
 
+		# 大门（墙体变体）：只挂在数据指定的楼层（1F 南翼主入口）
+		var gate_names: Array = []
+		for gt in gates_list:
+			if gt is Dictionary and int((gt as Dictionary).get("floor", -1)) == fi:
+				gate_names.append(String((gt as Dictionary).get("id", "gate")))
+		for gn_name in gate_names:
+			var gnode := floor_node.get_node_or_null("Gate_%s" % gn_name) as Node3D
+			ok(gnode != null, "Floor_%d should contain Gate_%s" % [fi + 1, gn_name])
+			if gnode != null:
+				ok(gnode.scene_file_path.ends_with("mall_gate.tscn"), "gate should be a mall_gate.tscn instance")
+		if gate_names.is_empty():
+			for c in floor_node.get_children():
+				ok(not String(c.name).begins_with("Gate_"), "Floor_%d should not contain gate nodes" % (fi + 1))
+
 		# 顶层楼顶：只有最后一层有 Roof 节点，盖住顶层平面，板底落在柱/墙顶（1.56）、板顶 +0.12
 		var roof_node := floor_node.get_node_or_null("Roof")
 		if fi == floors_count - 1:
@@ -556,7 +617,8 @@ func test_mall_map_preview_scene_structure() -> void:
 		ok(outer != null, "Floor_%d should contain OuterWalls" % (fi + 1))
 		if outer != null:
 			var floor_exposed := _exposed_sides(floor_rows, units_w, units_h)
-			eq(outer.get_child_count(), floor_exposed * 2, "Floor_%d OuterWalls should use two 4-cell wall pieces per exposed unit side" % (fi + 1))
+			var removed_by_gate := int(gates_by_floor_removed.get(fi, 0))
+			eq(outer.get_child_count(), floor_exposed * 2 - removed_by_gate, "Floor_%d OuterWalls should use two 4-cell wall pieces per exposed unit side, minus gate spans" % (fi + 1))
 			for c in outer.get_children():
 				ok(c.scene_file_path.ends_with("mall_wall_4.tscn"), "outer wall should be an instance of mall_wall_4.tscn")
 				var own := c as Node3D
@@ -671,6 +733,14 @@ func test_mall_map_preview_scene_structure() -> void:
 						"Road_W": want_pos = Vector3(-56, 0, 0)
 						"Road_E": want_pos = Vector3(56, 0, 0)
 					ok(rnode.position.is_equal_approx(want_pos), rn + " position mismatch: " + str(rnode.position))
+		var tside := terrain.get_node_or_null("Sidewalk")
+		ok(tside != null and tside.scene_file_path.ends_with("terrain_sidewalk.tscn"), "Terrain/Sidewalk should be terrain_sidewalk.tscn")
+		if tside != null:
+			ok((tside as Node3D).position.is_equal_approx(Vector3(0, 0, 30)), "sidewalk should lead from the gate (z=24) to the road (z=36)")
+		var tcross := terrain.get_node_or_null("Crosswalk")
+		ok(tcross != null and tcross.scene_file_path.ends_with("terrain_crosswalk.tscn"), "Terrain/Crosswalk should be terrain_crosswalk.tscn")
+		if tcross != null:
+			ok((tcross as Node3D).position.is_equal_approx(Vector3(0, 0, 40)), "crosswalk should sit on the south road")
 		var ttrees := terrain.get_node_or_null("Trees")
 		ok(ttrees != null, "Terrain should contain Trees")
 		if ttrees != null:
