@@ -102,8 +102,9 @@ func set_floor_index(index: int) -> void:
 	_apply_floor_view()
 
 ## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + _floor_cam_above（升层/缩放时升降）；
-## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS（始终钉在目标层屋顶）；
-## far = near + 墙柱高 + 余量，只覆盖本层楼板与墙柱。
+## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS（始终钉在目标层柱/墙顶略下，
+## 在上一层楼板底面之下）；far = near + COLUMN_HEIGHT → 远裁剪面 = base - CLIP_EPS（本层楼面略下，
+## 在下面一层柱/墙顶 base - 0.12 之上），世界空间的裁剪窗口正好只覆盖目标层。
 func _apply_floor_view() -> void:
 	if _floor_cam == null:
 		return
@@ -111,7 +112,7 @@ func _apply_floor_view() -> void:
 	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
 	var cam_y := base_y + _floor_cam_above
 	_floor_cam.near = maxf(0.01, cam_y - cut_y)
-	_floor_cam.far = _floor_cam.near + COLUMN_HEIGHT + 0.5
+	_floor_cam.far = _floor_cam.near + COLUMN_HEIGHT
 	if _view_mode == "floor" and _camera == _floor_cam:
 		_cam_origin.y = cam_y
 		_floor_cam.position = _cam_origin + _pan_offset

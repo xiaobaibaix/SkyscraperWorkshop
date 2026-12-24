@@ -305,7 +305,9 @@ func test_mall_map_preview_scene_structure() -> void:
 		var cut_y: float = fcam.position.y - fcam.near
 		ok(cut_y <= 1.56 and cut_y >= 1.50, "floor camera near plane should cut just below floor 1 column/wall top (%.3f)" % cut_y)
 		var bottom_y: float = fcam.position.y - fcam.far
-		ok(bottom_y <= -0.12 and bottom_y > -1.0, "floor camera far plane should cover floor 1 slab but clip the floor below (%.3f)" % bottom_y)
+		# 远裁剪面：本层楼面略下（base - eps），且在下面一层柱/墙顶（base - story + 1.56 = base - 0.12）之上 → 只覆盖本层
+		ok(bottom_y > -0.12 and bottom_y <= 0.01, "floor camera far plane should sit just below the floor 1 surface, above the floor below's column tops (%.3f)" % bottom_y)
+		ok(absf((cut_y - bottom_y) - 1.56) < 0.03, "clip window thickness should cover exactly one story of columns/walls (%.3f)" % (cut_y - bottom_y))
 		# 初始高度应能让整层楼（使用 CAM_ASPECT 估算的宽高比）完整进入画面
 		var vis_h: float = 2.0 * fcam.position.y * tan(deg_to_rad(fcam.fov * 0.5))
 		ok(vis_h >= float(h), "floor camera visible height should cover the floor depth: %.1f >= %d" % [vis_h, h])
