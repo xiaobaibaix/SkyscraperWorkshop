@@ -5,8 +5,11 @@ extends SceneTree
 ##   - units：以 8×8 房间单元（res://src/prefabs/room_unit.tscn，平地板 + 4 根承重柱）为粒度的楼体布局（'#' 为地板单元）；
 ##   - rooms：已购买的初始房间区域（仅 1F）——相邻地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
 ##     墙体沿区域“最外圈承重柱”柱心连线拼出（mall_wall_1/2/4 + mall_door）；
-##   - floors：楼层数（默认 1）；story_height：层高（默认 1.68 = 柱/墙高 1.56 + 楼板厚 0.12）。
-## 楼体从 1F 逐层往上堆：1F 有外围墙 + 承重柱 + 已购买房间墙体；2F 及以上只有外围墙 + 承重柱（平地板 + 4 柱/单元）。
+##   - floor_tiers：楼层分段 [{floors, inset}]——每段楼层数 + 该段平面相对 base units 的外接矩形向内收进的单元圈数
+##     （inset 0 = 完整平面；inset 1 = 四周各收 1 个单元 = 下一圈；inset 2 = 再收一圈……），形成退台/阶梯式楼体；
+##   - story_height：层高（默认 1.68 = 柱/墙高 1.56 + 楼板厚 0.12）。
+## 楼体从 1F 逐层往上堆：1F 有外围墙 + 承重柱 + 已购买房间墙体；2F 及以上只有外围墙 + 承重柱（平地板 + 4 柱/单元），
+## 每层按其所在分段收进后的平面布置（下层被收进的部分露出屋面/露台）。
 ## 预览相机为正交鸟瞰（斜俯视），可右键/中键平移、滚轮缩放；命令行 `-- --shot=<path>` 自动截图。
 ## 重新生成：
 ##   godot --headless --path . --script res://tools/gen_map_preview.gd
@@ -82,7 +85,6 @@ func _initialize() -> void:
 
 func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, door_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
-	var floors_count := maxi(1, int(doc.get("floors", 1)))
 	var story_height := float(doc.get("story_height", 1.68))
 	var rows_raw = doc.get("units", [])
 	var rows: Array = []
@@ -98,6 +100,22 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 		return Node3D.new()
 	var w := units_w * room_size
 	var h := units_h * room_size
+
+	# 楼层分段（退台）：[{floors, inset}]；兼容旧的单段写法（顶层 floors / inset 0）。
+	var tiers: Array = []
+	var tiers_raw = doc.get("floor_tiers", [])
+	if tiers_raw is Array and not tiers_raw.is_empty():
+		for t in tiers_raw:
+			if t is Dictionary:
+				var td: Dictionary = t
+				var cnt := int(td.get("floors", 1))
+				if cnt > 0:
+					tiers.append({"floors": cnt, "inset": maxi(0, int(td.get("inset", 0)))})
+	if tiers.is_empty():
+		tiers.append({"floors": maxi(1, int(doc.get("floors", 1))), "inset": 0})
+	var floors_count := 0
+	for t in tiers:
+		floors_count += int(t["floors"])
 
 	var root := Node3D.new()
 	root.name = "MallMapPreview"
@@ -151,25 +169,52 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 	var total_outer := 0
 	var total_room_walls := 0
 	var total_room_doors := 0
-	for fi in floors_count:
-		var floor_node := Node3D.new()
-		floor_node.name = "Floor_%d" % (fi + 1)
-		floor_node.position = Vector3(0.0, float(fi) * story_height, 0.0)
-		floor_node.set_meta("floor", fi)
-		floors_root.add_child(floor_node)
+	var fi := 0
+	for t in tiers:
+		var tier_inset := int(t["inset"])
+		var tier_rows := _inset_rows(rows, units_w, units_h, tier_inset)
+		for k in int(t["floors"]):
+			if fi >= floors_count:
+				break
+			var floor_node := Node3D.new()
+			floor_node.name = "Floor_%d" % (fi + 1)
+			floor_node.position = Vector3(0.0, float(fi) * story_height, 0.0)
+			floor_node.set_meta("floor", fi)
+			floor_node.set_meta("inset", tier_inset)
+			floors_root.add_child(floor_node)
 
-		# 地板单元（平地板 + 4 根承重柱）：每层都有
-		total_units += _add_floor_units(floor_node, room_scene, rows, units_w, units_h, room_size, w, h)
-		# 外围墙：每层都有（楼体轮廓外圈，每段暴露单元边 8 格 = 两块 4 格墙）
-		total_outer += _add_outer_walls(floor_node, rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
-		# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
-		if fi == 0:
-			var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
-			total_room_walls += int(rc.get("walls", 0))
-			total_room_doors += int(rc.get("doors", 0))
+			# 地板单元（平地板 + 4 根承重柱）：按该层所在分段的收进平面布置
+			total_units += _add_floor_units(floor_node, room_scene, tier_rows, units_w, units_h, room_size, w, h)
+			# 外围墙：沿该层自己的平面轮廓外圈（每段暴露单元边 8 格 = 两块 4 格墙）
+			total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
+			# 已购买房间的墙体/门框：只在 1F；2F 及以上除外围墙外里面只有承重柱
+			if fi == 0:
+				var rc := _add_room_walls(floor_node, doc, rows, units_w, units_h, room_size, w, h, wall_scenes, door_scene)
+				total_room_walls += int(rc.get("walls", 0))
+				total_room_doors += int(rc.get("doors", 0))
+			fi += 1
 
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors, story=%.2f: floor_units=%d outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, story_height, total_units, total_outer, total_room_walls, total_room_doors])
+	var tier_desc := ""
+	for t in tiers:
+		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d outer_walls=%d room_walls=%d room_doors=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_outer, total_room_walls, total_room_doors])
 	return root
+
+## 按分段收进量生成某层的单元平面：把 base units 限制在外接矩形内缩 inset 个单元后的区域内，
+## 区域外的格一律为 '.'（例如 inset 1 = 四周各收 1 个 8×8 单元 = 下一圈）。
+func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
+	var out: Array = []
+	for uy in units_h:
+		var src := String(rows[uy]) if uy < rows.size() else ""
+		var line := ""
+		for ux in units_w:
+			var ch := "."
+			if ux >= inset and ux < units_w - inset and uy >= inset and uy < units_h - inset:
+				if ux < src.length() and src[ux] == "#":
+					ch = "#"
+			line += ch
+		out.append(line)
+	return out
 
 ## 正交鸟瞰相机：从南偏东上方看向整栋楼；自动把楼体包围盒投影居中并取正交 size。
 func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story_height: float) -> void:

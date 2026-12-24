@@ -24,13 +24,61 @@ func _count_units(rows: Array) -> int:
 				n += 1
 	return n
 
+## 与 tools/gen_map_preview.gd 一致：按分段收进量把 base units 限制在外接矩形内缩 inset 个单元后的区域。
+func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
+	var out: Array = []
+	for uy in units_h:
+		var src := String(rows[uy]) if uy < rows.size() else ""
+		var line := ""
+		for ux in units_w:
+			var ch := "."
+			if ux >= inset and ux < units_w - inset and uy >= inset and uy < units_h - inset:
+				if ux < src.length() and src[ux] == "#":
+					ch = "#"
+			line += ch
+		out.append(line)
+	return out
+
+## 每层的平面布局（base units 按各分段 inset 收进后复制 floors 份）+ 每层的 inset。
+func _floor_layouts(doc: Dictionary, rows: Array, units_w: int, units_h: int) -> Array:
+	var out: Array = []
+	var tiers = doc.get("floor_tiers", [])
+	if tiers is Array and not tiers.is_empty():
+		for t in tiers:
+			if not (t is Dictionary):
+				continue
+			var td: Dictionary = t
+			var cnt := int(td.get("floors", 1))
+			var inset := maxi(0, int(td.get("inset", 0)))
+			var fr := _inset_rows(rows, units_w, units_h, inset)
+			for k in cnt:
+				out.append({"inset": inset, "rows": fr})
+	else:
+		for k in maxi(1, int(doc.get("floors", 1))):
+			out.append({"inset": 0, "rows": rows})
+	return out
+
+func _exposed_sides(rows: Array, units_w: int, units_h: int) -> int:
+	var n := 0
+	for uy in units_h:
+		var row_u := String(rows[uy])
+		for ux in units_w:
+			if ux >= row_u.length() or row_u[ux] != "#":
+				continue
+			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+				var nx: int = ux + d.x
+				var ny: int = uy + d.y
+				var present: bool = nx >= 0 and ny >= 0 and nx < units_w and ny < units_h and nx < String(rows[ny]).length() and String(rows[ny])[nx] == "#"
+				if not present:
+					n += 1
+	return n
+
 func test_mall_map_data_is_valid() -> void:
 	var doc := _load_doc()
 	ok(not doc.is_empty(), "mall_map.json should parse")
 	if doc.is_empty():
 		return
 	eq(int(doc.get("room_size", 0)), 8, "floor unit should be 8x8 cells")
-	ok(int(doc.get("floors", 0)) >= 10, "mall should stack at least 10 floors, got %s" % str(doc.get("floors", 0)))
 	ok(float(doc.get("story_height", 0.0)) > 1.5, "story height should fit column/wall height (1.56): %s" % str(doc.get("story_height", 0.0)))
 	var rows: Array = doc.get("units", [])
 	ok(rows.size() >= 3, "units layout should have several rows")
@@ -42,6 +90,30 @@ func test_mall_map_data_is_valid() -> void:
 		eq(String(r).length(), units_w, "every units row should have the same width")
 	var units := _count_units(rows)
 	ok(units >= 24, "mall should consist of at least 24 floor units, got %d" % units)
+
+	# floor_tiers：退台分段 [{floors, inset}]——上层逐段收进（inset 递增），总层数 >= 10，且每段收进后仍有地板单元
+	var tiers: Array = doc.get("floor_tiers", [])
+	ok(tiers.size() >= 2, "should define multiple floor tiers for setbacks")
+	var floors_total := 0
+	var prev_inset := -1
+	var has_setback := false
+	for t in tiers:
+		ok(t is Dictionary, "floor tier should be a Dictionary")
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var cnt := int(td.get("floors", 0))
+		var inset := int(td.get("inset", -1))
+		ok(cnt >= 1, "tier floors should be >= 1")
+		ok(inset >= 0 and inset >= prev_inset, "tier insets should be non-negative and non-decreasing (upper tiers step in): %d after %d" % [inset, prev_inset])
+		if inset > 0:
+			has_setback = true
+		prev_inset = inset
+		floors_total += cnt
+		var tier_rows := _inset_rows(rows, units_w, rows.size(), inset)
+		ok(_count_units(tier_rows) > 0, "tier inset %d should leave a non-empty floor layout" % inset)
+	ok(floors_total >= 10, "should stack at least 10 floors, got %d" % floors_total)
+	ok(has_setback, "upper tiers should step in (inset > 0) for a setback building")
 
 	# rooms：已购买房间 = 相邻的若干地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
 	# 墙体沿该区域最外圈承重柱的柱心连线围合，每条边的长度 = 4 * (2 * 单元数 - 1) 格。
@@ -191,7 +263,6 @@ func test_mall_map_preview_scene_structure() -> void:
 	if doc.is_empty():
 		return
 	var room_size := int(doc.get("room_size", 8))
-	var floors_count := maxi(1, int(doc.get("floors", 1)))
 	var story_height := float(doc.get("story_height", 1.68))
 	var rows: Array = doc.get("units", [])
 	var units_h := rows.size()
@@ -200,7 +271,8 @@ func test_mall_map_preview_scene_structure() -> void:
 		units_w = maxi(units_w, String(r).length())
 	var w := units_w * room_size
 	var h := units_h * room_size
-	var units := _count_units(rows)
+	var layouts := _floor_layouts(doc, rows, units_w, units_h)
+	var floors_count := layouts.size()
 
 	# 由数据推期望：每个房间区域的最外圈柱线 + 墙片数 / 门框数（只算 1F）
 	var expected_wall_count := 0
@@ -256,20 +328,6 @@ func test_mall_map_preview_scene_structure() -> void:
 						expected_wall_count += 1
 						rem -= pl
 		room_defs.append({"id": String(rd.get("id", "")), "x0": x0, "x1": x1, "z0": z0, "z1": z1})
-
-	# 楼体轮廓外圈暴露的单元边数（每层外围墙 = 暴露边 × 2 片 4 格墙）
-	var exposed_sides := 0
-	for uy in units_h:
-		var row_u := String(rows[uy])
-		for ux in units_w:
-			if ux >= row_u.length() or row_u[ux] != "#":
-				continue
-			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-				var nx: int = ux + d.x
-				var ny: int = uy + d.y
-				var nb_present: bool = nx >= 0 and ny >= 0 and nx < units_w and ny < units_h and nx < String(rows[ny]).length() and String(rows[ny])[nx] == "#"
-				if not nb_present:
-					exposed_sides += 1
 
 	var packed = load(SCENE_PATH)
 	ok(packed is PackedScene, "mall_map_preview.tscn should load")
@@ -329,12 +387,16 @@ func test_mall_map_preview_scene_structure() -> void:
 		ok(absf(floor_node.position.y - expect_y) < 1e-4, "Floor_%d should be stacked at y=%.3f, got %.3f" % [fi + 1, expect_y, floor_node.position.y])
 		ok(absf(floor_node.position.x) < 1e-4 and absf(floor_node.position.z) < 1e-4, "Floor_%d should sit straight above the floor below" % (fi + 1))
 		eq(int(floor_node.get_meta("floor", -1)), fi, "Floor_%d meta floor" % (fi + 1))
+		var layout: Dictionary = layouts[fi]
+		var floor_rows: Array = layout["rows"]
+		var floor_units := _count_units(floor_rows)
+		eq(int(floor_node.get_meta("inset", -1)), int(layout["inset"]), "Floor_%d meta inset" % (fi + 1))
 
-		# 每层：地板单元（平地板 + 4 根承重柱）
+		# 每层：地板单元（平地板 + 4 根承重柱），数量 = 该层收进后平面的 '#' 单元数
 		var rooms_root := floor_node.get_node_or_null("Rooms")
 		ok(rooms_root != null, "Floor_%d should contain Rooms" % (fi + 1))
 		if rooms_root != null:
-			eq(rooms_root.get_child_count(), units, "Floor_%d Rooms should contain one room_unit per '#' floor unit" % (fi + 1))
+			eq(rooms_root.get_child_count(), floor_units, "Floor_%d Rooms should contain one room_unit per '#' floor unit" % (fi + 1))
 			for c in rooms_root.get_children():
 				var rn := c as Node3D
 				ok(rn.scene_file_path.ends_with("room_unit.tscn"), "floor unit should be a room_unit.tscn instance")
@@ -343,17 +405,19 @@ func test_mall_map_preview_scene_structure() -> void:
 				ok(unit_meta is Vector2i, "floor unit should carry its unit coordinate meta")
 				if unit_meta is Vector2i:
 					var unit: Vector2i = unit_meta
+					ok(unit.y >= 0 and unit.y < floor_rows.size() and unit.x >= 0 and unit.x < String(floor_rows[unit.y]).length() and String(floor_rows[unit.y])[unit.x] == "#", "Floor_%d unit %s should exist in the tier layout" % [fi + 1, str(unit)])
 					var expected_pos := Vector3(
 						float(unit.x * room_size) - float(w) / 2.0 + float(room_size) / 2.0,
 						0.0,
 						float(unit.y * room_size) - float(h) / 2.0 + float(room_size) / 2.0)
 					ok(rn.position.is_equal_approx(expected_pos), "floor unit position should match its grid cell: " + str(unit))
 
-		# 每层：外围墙（楼体轮廓外圈，每段暴露边两块 mall_wall_4）
+		# 每层：外围墙（沿该层自己的收进平面轮廓外圈，每段暴露边两块 mall_wall_4）
 		var outer := floor_node.get_node_or_null("OuterWalls")
 		ok(outer != null, "Floor_%d should contain OuterWalls" % (fi + 1))
 		if outer != null:
-			eq(outer.get_child_count(), exposed_sides * 2, "Floor_%d OuterWalls should use two 4-cell wall pieces per exposed unit side" % (fi + 1))
+			var floor_exposed := _exposed_sides(floor_rows, units_w, units_h)
+			eq(outer.get_child_count(), floor_exposed * 2, "Floor_%d OuterWalls should use two 4-cell wall pieces per exposed unit side" % (fi + 1))
 			for c in outer.get_children():
 				ok(c.scene_file_path.ends_with("mall_wall_4.tscn"), "outer wall should be an instance of mall_wall_4.tscn")
 				var own := c as Node3D
