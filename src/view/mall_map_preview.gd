@@ -2,7 +2,7 @@ extends Node3D
 ## 商场楼体预览场景脚本（场景由 tools/gen_map_preview.gd 生成：src/scenes/mall_map_preview.tscn）。
 ##
 ## 用途：设计评审，两种机位（相机朝向都固定，不旋转）：
-##   - overview（默认）：正交鸟瞰，从南偏东上方看整栋 10 层堆叠的楼；
+##   - overview（默认）：透视鸟瞰，从南偏东上方看整栋 10 层堆叠的楼（滚轮缩放 = 沿视线推拉相机）；
 ##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
 ##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），把上面楼层裁掉；
 ##     far 放得很远（near + FAR_EXTEND），高层俯视时能透过透视看到下面楼层的外墙，有建筑高度感。
@@ -13,8 +13,6 @@ extends Node3D
 
 const ZOOM_IN := 0.88
 const ZOOM_OUT := 1.14
-const SIZE_MIN := 8.0
-const SIZE_MAX := 200.0
 const SHOT_FRAMES := 12
 ## 允许把相机平移到楼体轮廓之外（俯视时从外侧斜看能看到下层外墙立面）。
 const PAN_LIMIT_X := 90.0
@@ -29,8 +27,14 @@ const FAR_EXTEND := 300.0
 ## 楼层俯视相机高度（相对目标层楼面）的缩放范围：滚轮缩放 = 升降相机高度（透视）。
 const FLOOR_ABOVE_MIN := 8.0
 const FLOOR_ABOVE_MAX := 160.0
+## 鸟瞰相机沿视线到注视点的距离范围（滚轮缩放 = 沿视线推拉）。
+const OVERVIEW_RADIUS_MIN := 30.0
+const OVERVIEW_RADIUS_MAX := 500.0
 
 var _overview_cam: Camera3D = null
+var _overview_pivot: Vector3 = Vector3.ZERO
+var _overview_dir: Vector3 = Vector3.BACK
+var _overview_radius: float = 100.0
 var _floor_cam: Camera3D = null
 var _camera: Camera3D = null
 var _floors_root: Node = null
@@ -50,9 +54,15 @@ var _init_floor := 0
 var _init_pan := Vector2.ZERO
 
 func _ready() -> void:
-	_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
+	_overview_cam = get_node_or_null("OverviewCamera") as Camera3D
+	if _overview_cam == null:
+		_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
 	_floor_cam = get_node_or_null("FloorCamera") as Camera3D
 	_floors_root = get_node_or_null("Map/Floors")
+	if _overview_cam != null:
+		_overview_pivot = get_meta("overview_pivot", Vector3.ZERO)
+		_overview_dir = _overview_cam.transform.basis.z.normalized()
+		_overview_radius = maxf(1.0, (_overview_cam.position - _overview_pivot).dot(_overview_dir))
 	if _floor_cam != null:
 		_floor_cam_above = _floor_cam.position.y - _floor_base_y(0)
 	_parse_args()
@@ -97,7 +107,8 @@ func set_view_mode(mode: String) -> void:
 		_floor_cam.current = true
 	else:
 		_camera = _overview_cam
-		_cam_origin = _overview_cam.position
+		_cam_origin = _overview_pivot + _overview_dir * _overview_radius
+		_overview_cam.position = _cam_origin
 		_floor_cam.current = false
 		_overview_cam.current = true
 
@@ -213,8 +224,13 @@ func _zoom_by(factor: float) -> void:
 		# 透视俯视：滚轮缩放 = 升降相机高度（factor < 1 降低相机 = 拉近放大），near/far 随之重算以保证裁剪面钉在屋顶
 		_floor_cam_above = clampf(_floor_cam_above * factor, FLOOR_ABOVE_MIN, FLOOR_ABOVE_MAX)
 		_apply_floor_view()
+	elif _camera == _overview_cam:
+		# 透视鸟瞰：滚轮缩放 = 沿视线向注视点推拉相机（朝向不变）
+		_overview_radius = clampf(_overview_radius * factor, OVERVIEW_RADIUS_MIN, OVERVIEW_RADIUS_MAX)
+		_cam_origin = _overview_pivot + _overview_dir * _overview_radius
+		_overview_cam.position = _cam_origin + _pan_offset
 	else:
-		_camera.size = clampf(_camera.size * factor, SIZE_MIN, SIZE_MAX)
+		_camera.size = clampf(_camera.size * factor, 8.0, 200.0)
 
 ## 当前相机在目标平面（俯视楼层时为该层楼面，鸟瞰时为地面 y=0）上的每像素世界尺寸。
 func _world_per_pixel() -> float:
@@ -225,11 +241,16 @@ func _world_per_pixel() -> float:
 		return 0.0
 	if _camera.projection == Camera3D.PROJECTION_ORTHOGONAL:
 		return _camera.size / vsize.y
-	# 透视：目标平面上的像素世界尺寸 = 2 * 相机到楼面距离 * tan(fov/2) / 视口高
+	# 透视：目标平面（俯视楼层时该层楼面；鸟瞰时地面 y=0）上的像素世界尺寸
+	# = 2 * 相机沿视线到该平面的距离 * tan(fov/2) / 视口高
 	var plane_y := 0.0
 	if _camera == _floor_cam:
 		plane_y = _floor_base_y(_floor_index)
-	var dist: float = maxf(0.1, _cam_origin.y - plane_y)
+	var basis := _camera.transform.basis
+	var fwd := -basis.z
+	var drop: float = _camera.position.y - plane_y
+	var along: float = maxf(0.01, -fwd.y)
+	var dist: float = maxf(0.1, drop / along)
 	return 2.0 * dist * tan(deg_to_rad(_camera.fov * 0.5)) / vsize.y
 
 ## 在水平地面上平移相机（保持相机朝向不变）：画面内容跟随光标移动。

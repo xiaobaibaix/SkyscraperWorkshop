@@ -380,16 +380,17 @@ func test_mall_map_preview_scene_structure() -> void:
 	eq(int(inst.get_meta("floors", 0)), floors_count, "preview meta floors")
 	ok(absf(float(inst.get_meta("story_height", 0.0)) - story_height) < 1e-4, "preview meta story_height")
 
-	# 相机：正交鸟瞰（斜俯视、无滚转），能看见堆叠的整栋楼
-	var cam := inst.get_node_or_null("OrthoCamera") as Camera3D
-	ok(cam != null, "preview should contain OrthoCamera")
+	# 相机：透视鸟瞰（斜俯视、无滚转），能看见堆叠的整栋楼
+	var cam := inst.get_node_or_null("OverviewCamera") as Camera3D
+	ok(cam != null, "preview should contain OverviewCamera")
 	if cam != null:
-		eq(cam.projection, Camera3D.PROJECTION_ORTHOGONAL, "preview camera should be orthographic")
+		eq(cam.projection, Camera3D.PROJECTION_PERSPECTIVE, "overview camera should be perspective")
+		ok(cam.fov > 10.0 and cam.fov < 120.0, "overview camera should have a usable fov: %f" % cam.fov)
 		ok(cam.current, "preview camera should be current")
 		var fwd := -cam.transform.basis.z
 		ok(fwd.y < -0.2, "overview camera should look downward: " + str(fwd))
 		ok(absf(cam.transform.basis.x.y) < 1e-3, "overview camera should have no roll (right axis horizontal)")
-		ok(cam.size > 0.0, "camera ortho size should be positive")
+		ok(inst.get_meta("overview_pivot", null) is Vector3, "preview should expose overview_pivot for dolly zoom")
 
 	# 楼层俯视相机：透视正俯视；初始取景 1F，near 切在 1F 柱/墙顶略下（2F 楼板底面之下），far 只覆盖 1F 楼板与墙柱
 	var fcam := inst.get_node_or_null("FloorCamera") as Camera3D

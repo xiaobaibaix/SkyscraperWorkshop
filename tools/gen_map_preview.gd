@@ -34,9 +34,9 @@ const FLOOR_CAM_FOV := 50.0
 const CLIP_EPS := 0.01
 ## 楼层俯视相机远裁剪面在 near 之外再延伸的距离：放得很远，保留下面楼层的外墙以体现建筑高度。
 const FAR_EXTEND := 300.0
-## 正交鸟瞰相机相对楼体的观察方向（从南偏东上方看）。
+## 透视鸟瞰相机相对楼体的观察方向（从南偏东上方看）与垂直视场角。
 const CAM_DIR := Vector3(0.45, 0.62, 1.0)
-const CAM_DISTANCE := 140.0
+const OVERVIEW_FOV := 45.0
 const CAM_NEAR := 0.1
 const CAM_FAR := 500.0
 const CAM_ASPECT := 1.6
@@ -266,42 +266,36 @@ func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
 		out.append(line)
 	return out
 
-## 正交鸟瞰相机：从南偏东上方看向整栋楼；自动把楼体包围盒投影居中并取正交 size。
+## 透视鸟瞰相机：从南偏东上方看向整栋楼（透视投影）；按包围盒 8 个角点计算最小距离，
+## 保证整栋楼完整进入视锥画面，并把注视中心点写进场景 meta overview_pivot（供缩放时沿视线推拉）。
 func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story_height: float) -> void:
 	var building_top := float(floors_count - 1) * story_height + COLUMN_HEIGHT + ROOF_THICKNESS
-	var target := Vector3(0.0, building_top * 0.45, 0.0)
+	var target := Vector3(0.0, building_top * 0.5, 0.0)
 	var dir := CAM_DIR.normalized()
-	var cam_pos := target + dir * CAM_DISTANCE
-	var look_dir := (target - cam_pos).normalized()
-	var look_basis := Basis.looking_at(look_dir, Vector3.UP)
-	var inv := look_basis.transposed()
-	var min_x := INF
-	var max_x := -INF
-	var min_y := INF
-	var max_y := -INF
+	var look_basis := Basis.looking_at(-dir, Vector3.UP)
+	var ty := tan(deg_to_rad(OVERVIEW_FOV * 0.5))
+	var tx := ty * CAM_ASPECT
+	var need_d := 10.0
 	for cx in [-float(w) / 2.0 - 2.0, float(w) / 2.0 + 2.0]:
 		for cy in [-1.0, building_top + 2.0]:
 			for cz in [-float(h) / 2.0 - 2.0, float(h) / 2.0 + 2.0]:
-				var l: Vector3 = inv * (Vector3(cx, cy, cz) - cam_pos)
-				min_x = minf(min_x, l.x)
-				max_x = maxf(max_x, l.x)
-				min_y = minf(min_y, l.y)
-				max_y = maxf(max_y, l.y)
-	var ccx := (min_x + max_x) * 0.5
-	var ccy := (min_y + max_y) * 0.5
-	cam_pos += look_basis.x * ccx + look_basis.y * ccy
-	var span_w := max_x - min_x
-	var span_h := max_y - min_y
-	var cam_size := maxf(span_h, span_w / CAM_ASPECT) * CAM_FIT_MARGIN
+				var v: Vector3 = Vector3(cx, cy, cz) - target
+				var lx: float = absf(look_basis.x.dot(v))
+				var ly: float = absf(look_basis.y.dot(v))
+				var lz: float = look_basis.z.dot(v)  # 沿相机后方（指向相机）的分量
+				# 该角点在相机前方深度 d = D - lz 处，需要 |x| <= d * tx（加边距）、|y| <= d * ty
+				need_d = maxf(need_d, lz + maxf(lx / tx, ly / ty) * CAM_FIT_MARGIN)
+	var cam_pos := target + dir * need_d
 	var cam := Camera3D.new()
-	cam.name = "OrthoCamera"
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = cam_size
+	cam.name = "OverviewCamera"
+	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	cam.fov = OVERVIEW_FOV
 	cam.near = CAM_NEAR
 	cam.far = CAM_FAR
 	cam.current = true
 	cam.transform = Transform3D(look_basis, cam_pos)
 	root.add_child(cam)
+	root.set_meta("overview_pivot", target)
 
 ## 楼层俯视相机：透视正俯视（朝向固定），初始取景 1F。相机高度由视场角反推出能完整看到楼层的距离；
 ## near 放在 1F 柱/墙顶略下（上一层楼板底面之下），把上面楼层裁掉；far 放得很远，下层外墙在可见的透视角度下仍能看到。
