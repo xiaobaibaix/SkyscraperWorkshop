@@ -6,7 +6,7 @@ extends "res://src/tests/test_base.gd"
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall", "mall_door", "room_unit"]
+const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "room_unit"]
 const DOOR_ROTATION_DEG := {"south": 0.0, "east": 90.0, "north": 180.0, "west": 270.0}
 
 func _load_doc() -> Dictionary:
@@ -117,20 +117,70 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 	ok(walls != null, "room unit should contain Walls node")
 	if walls != null:
 		ok(not walls.visible, "unowned room should not show walls")
-		var wall_count := 0
+		var by_len := {1: 0, 2: 0, 4: 0}
 		var door_count := 0
 		for c in walls.get_children():
-			if c.scene_file_path.ends_with("mall_wall.tscn"):
-				wall_count += 1
+			if c.scene_file_path.ends_with("mall_wall_1.tscn"):
+				by_len[1] += 1
+			elif c.scene_file_path.ends_with("mall_wall_2.tscn"):
+				by_len[2] += 1
+			elif c.scene_file_path.ends_with("mall_wall_4.tscn"):
+				by_len[4] += 1
 			elif c.scene_file_path.ends_with("mall_door.tscn"):
 				door_count += 1
-		ok(wall_count >= 28, "room should have walls on all four sides, got %d segments" % wall_count)
+		eq(by_len[4], 6, "room should use six 4-cell wall pieces (north 2 + west 2 + east 2)")
+		eq(by_len[2], 2, "room should use two 2-cell wall pieces beside the door")
+		eq(by_len[1], 2, "room should use two 1-cell wall pieces beside the door")
 		eq(door_count, 2, "room should have a 2-cell wide door opening (2 door frames)")
 		room.set("owned", true)
 		ok(walls.visible, "owned room should show walls")
 		room.set("owned", false)
 		ok(not walls.visible, "setting owned=false should hide walls again")
 	room.free()
+
+## 预制体里所有直接子 MeshInstance3D（BoxMesh）的最高点 y。
+func _prefab_top_y(root: Node) -> float:
+	var top := -INF
+	for c in root.get_children():
+		if c is MeshInstance3D:
+			var mi := c as MeshInstance3D
+			if mi.mesh is BoxMesh:
+				var s: Vector3 = (mi.mesh as BoxMesh).size * mi.scale
+				top = maxf(top, mi.position.y + s.y * 0.5)
+	return top
+
+## 分单元墙体预制体：mall_wall_1 / 2 / 4 沿 X 分别长 1 / 2 / 4 格，高度与承重柱一致（等高可无缝衔接）。
+func test_wall_prefabs_match_column_height_and_module_lengths() -> void:
+	var col_packed = load("res://src/prefabs/mall_column.tscn")
+	ok(col_packed is PackedScene, "mall_column.tscn should load")
+	if not (col_packed is PackedScene):
+		return
+	var col = (col_packed as PackedScene).instantiate()
+	var col_top: float = _prefab_top_y(col)
+	ok(col_top > 1.0, "column should have a real height: %f" % col_top)
+	col.free()
+	for cells in [1, 2, 4]:
+		var path := "res://src/prefabs/mall_wall_%d.tscn" % cells
+		var packed = load(path)
+		ok(packed is PackedScene, path + " should load")
+		if not (packed is PackedScene):
+			continue
+		var w = (packed as PackedScene).instantiate()
+		eq(int(w.get_meta("length_cells", 0)), cells, "mall_wall_%d should record length_cells" % cells)
+		var top: float = _prefab_top_y(w)
+		ok(absf(top - col_top) < 1e-4, "mall_wall_%d height (%.3f) should equal column height (%.3f)" % [cells, top, col_top])
+		var body := w.get_node_or_null("Body") as MeshInstance3D
+		ok(body != null and body.mesh is BoxMesh, "wall should have a Body BoxMesh")
+		if body != null and body.mesh is BoxMesh:
+			var bm := body.mesh as BoxMesh
+			ok(absf(bm.size.x - float(cells)) < 1e-4, "mall_wall_%d length should be %d cells: %f" % [cells, cells, bm.size.x])
+			ok(absf(bm.size.z - 0.14) < 1e-4, "wall thickness should be 0.14: %f" % bm.size.z)
+		var top_cap := w.get_node_or_null("Top") as MeshInstance3D
+		ok(top_cap != null and top_cap.mesh is BoxMesh, "wall should have a Top cap BoxMesh")
+		if top_cap != null and top_cap.mesh is BoxMesh:
+			var tm := top_cap.mesh as BoxMesh
+			ok(absf(tm.size.x - float(cells)) < 1e-4, "mall_wall_%d top cap length should be %d cells: %f" % [cells, cells, tm.size.x])
+		w.free()
 
 func test_mall_map_preview_scene_structure() -> void:
 	var doc := _load_doc()

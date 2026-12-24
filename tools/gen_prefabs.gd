@@ -82,7 +82,9 @@ func _initialize() -> void:
 	_gen_machine_bar()
 	_gen_stock_block()
 	_gen_mall_column()
-	_gen_mall_wall()
+	_gen_mall_wall(1)
+	_gen_mall_wall(2)
+	_gen_mall_wall(4)
 	_gen_mall_door()
 	_gen_room_unit()
 	_gen_floor_base()
@@ -114,13 +116,23 @@ func _gen_mall_column() -> void:
 	_box(r, "Top", Vector3(0.0, 1.51, 0.0), Vector3(0.42, 0.10, 0.42), COL_COLUMN_CAP)
 	_save(r, "mall_column.tscn")
 
-# 墙壁：沿 X 方向长 1.0（一格边长），厚 0.14，高 0.96；竖直墙由实例旋转 90°。
-func _gen_mall_wall() -> void:
-	var r := _root("MallWall")
+# 墙体高度与承重柱一致（柱顶 y=1.56）。
+const WALL_HEIGHT := 1.56
+const WALL_TOP_THICKNESS := 0.10
+const WALL_THICKNESS := 0.14
+
+# 分单元墙体：mall_wall_1 / mall_wall_2 / mall_wall_4，沿 X 方向长 1 / 2 / 4 格（1 格 = 1.0 世界单位），
+# 厚 0.14，高 1.56（与承重柱等高）。4 格墙 = 柱网间距（柱子间距 4 格），两端正好接在相邻两根承重柱上；
+# 2 格墙 = 柱子到房间外边界（或柱网半跨）的距离；1 格墙用于补齐短段 / 门边。竖直墙由实例旋转 90°。
+func _gen_mall_wall(length_cells: int) -> void:
+	var r := _root("MallWall%d" % length_cells)
 	r.set_meta("kind", "wall")
-	_box(r, "Body", Vector3(0.0, 0.45, 0.0), Vector3(1.0, 0.90, 0.14), COL_WALL_BODY)
-	_box(r, "Top", Vector3(0.0, 0.93, 0.0), Vector3(1.0, 0.06, 0.20), COL_WALL_TOP)
-	_save(r, "mall_wall.tscn")
+	r.set_meta("length_cells", length_cells)
+	var length := float(length_cells)
+	var body_h: float = WALL_HEIGHT - WALL_TOP_THICKNESS
+	_box(r, "Body", Vector3(0.0, body_h * 0.5, 0.0), Vector3(length, body_h, WALL_THICKNESS), COL_WALL_BODY)
+	_box(r, "Top", Vector3(0.0, WALL_HEIGHT - WALL_TOP_THICKNESS * 0.5, 0.0), Vector3(length, WALL_TOP_THICKNESS, 0.20), COL_WALL_TOP)
+	_save(r, "mall_wall_%d.tscn" % length_cells)
 
 # 门框：跨一格门洞（沿 X 长 1.0），两侧门柱 + 门楣 + 门槛垫。
 func _gen_mall_door() -> void:
@@ -134,7 +146,7 @@ func _gen_mall_door() -> void:
 
 # 房间单元（room_unit.tscn）：8×8 格单房间。
 # 一整块 8.0×8.0 平地板（顶面 y=0，相邻房间共面无缝、无凸起）+ 4 根承重柱（室内柱网交点 (±2, ±2)）
-# + Walls 节点（四周墙壁，南侧居中留 2 格门洞并放门框；owned=true 时才显示）。
+# + Walls 节点（分单元墙体预制体 4/2/1 格拼接，南侧居中留 2 格门洞并放门框；owned=true 时才显示）。
 func _gen_room_unit() -> void:
 	var r := _root("RoomUnit", ROOM_UNIT_PREFAB)
 	r.set_meta("room_size", 8)
@@ -157,37 +169,37 @@ func _gen_room_unit() -> void:
 		c.position = cd[1]
 		cols.add_child(c)
 
-	# 四周墙壁：每边 8 段（每段长 1 格）；南侧居中 2 格（x=-0.5、0.5）留作门洞。
+	# 四周墙壁（与承重柱等高的分单元墙体预制体）：北/西/东各 8 格 = 4 + 4；
+	# 南侧居中留 2 格门洞，左右各 3 格 = 2 + 1。
 	var walls := Node3D.new()
 	walls.name = "Walls"
 	walls.visible = false  # 默认未购买：只有地板 + 承重柱；owned=true 时由 room_unit_prefab.gd 显示
 	r.add_child(walls)
-	var wall_scene: PackedScene = load("res://src/prefabs/mall_wall.tscn")
+	var wall_scenes := {
+		1: load("res://src/prefabs/mall_wall_1.tscn"),
+		2: load("res://src/prefabs/mall_wall_2.tscn"),
+		4: load("res://src/prefabs/mall_wall_4.tscn"),
+	}
 	var door_scene: PackedScene = load("res://src/prefabs/mall_door.tscn")
-	for k in 8:
-		var along := -3.5 + float(k)
-		# 北墙 / 南墙（沿 X）
-		var wn = wall_scene.instantiate()
-		wn.name = "Wall_N_%d" % k
-		wn.position = Vector3(along, 0.0, -4.0)
-		walls.add_child(wn)
-		var door_gap: bool = (k == 3 or k == 4)
-		if not door_gap:
-			var ws = wall_scene.instantiate()
-			ws.name = "Wall_S_%d" % k
-			ws.position = Vector3(along, 0.0, 4.0)
-			walls.add_child(ws)
-		# 西墙 / 东墙（绕 Y 旋转 90°，沿 Z）
-		var ww = wall_scene.instantiate()
-		ww.name = "Wall_W_%d" % k
-		ww.position = Vector3(-4.0, 0.0, along)
-		ww.rotation = Vector3(0.0, PI / 2.0, 0.0)
-		walls.add_child(ww)
-		var we = wall_scene.instantiate()
-		we.name = "Wall_E_%d" % k
-		we.position = Vector3(4.0, 0.0, along)
-		we.rotation = Vector3(0.0, PI / 2.0, 0.0)
-		walls.add_child(we)
+	# [节点名, 长度(格), 位置, 绕 Y 旋转]；北/南墙沿 X，西/东墙旋转 90° 沿 Z。
+	var wall_defs := [
+		["Wall_N_4_A", 4, Vector3(-2.0, 0.0, -4.0), 0.0],
+		["Wall_N_4_B", 4, Vector3(2.0, 0.0, -4.0), 0.0],
+		["Wall_S_2_L", 2, Vector3(-3.0, 0.0, 4.0), 0.0],
+		["Wall_S_1_L", 1, Vector3(-1.5, 0.0, 4.0), 0.0],
+		["Wall_S_1_R", 1, Vector3(1.5, 0.0, 4.0), 0.0],
+		["Wall_S_2_R", 2, Vector3(3.0, 0.0, 4.0), 0.0],
+		["Wall_W_4_A", 4, Vector3(-4.0, 0.0, -2.0), PI / 2.0],
+		["Wall_W_4_B", 4, Vector3(-4.0, 0.0, 2.0), PI / 2.0],
+		["Wall_E_4_A", 4, Vector3(4.0, 0.0, -2.0), PI / 2.0],
+		["Wall_E_4_B", 4, Vector3(4.0, 0.0, 2.0), PI / 2.0],
+	]
+	for wd in wall_defs:
+		var wp = (wall_scenes[int(wd[1])] as PackedScene).instantiate()
+		wp.name = wd[0]
+		wp.position = wd[2]
+		wp.rotation = Vector3(0.0, float(wd[3]), 0.0)
+		walls.add_child(wp)
 	# 南侧门洞：2 格宽双开门门框。
 	for dk in 2:
 		var d = door_scene.instantiate()

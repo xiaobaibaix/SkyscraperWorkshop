@@ -1,208 +1,120 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://src/prefabs/room_unit_prefab.gd" id="1_7ahqe"]
-[ext_resource type="PackedScene" path="res://src/prefabs/mall_column.tscn" id="2_5ymlt"]
-[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="3_2u3d4"]
-[ext_resource type="PackedScene" path="res://src/prefabs/mall_wall.tscn" id="4_h3a1s"]
-[ext_resource type="PackedScene" path="res://src/prefabs/mall_door.tscn" id="5_a4gua"]
+[ext_resource type="Script" path="res://src/prefabs/room_unit_prefab.gd" id="1_2u3d4"]
+[ext_resource type="PackedScene" path="res://src/prefabs/mall_column.tscn" id="2_h3a1s"]
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="3_a4gua"]
+[ext_resource type="PackedScene" path="res://src/prefabs/mall_wall_4.tscn" id="4_xbyjx"]
+[ext_resource type="PackedScene" path="res://src/prefabs/mall_wall_2.tscn" id="5_n6t11"]
+[ext_resource type="PackedScene" path="res://src/prefabs/mall_wall_1.tscn" id="6_it06l"]
+[ext_resource type="PackedScene" path="res://src/prefabs/mall_door.tscn" id="7_klyjg"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xbyjx"]
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cd5fs"]
 albedo_color = Color(0.18, 0.2, 0.26, 1)
 roughness = 0.82
 
-[sub_resource type="BoxMesh" id="BoxMesh_n6t11"]
+[sub_resource type="BoxMesh" id="BoxMesh_0hmop"]
 size = Vector3(8, 0.12, 8)
 
-[node name="RoomUnit" type="Node3D" unique_id=1919442020]
-script = ExtResource("1_7ahqe")
+[node name="RoomUnit" type="Node3D" unique_id=625126652]
+script = ExtResource("1_2u3d4")
 metadata/room_size = 8
 
-[node name="Floor" type="MeshInstance3D" parent="." unique_id=165570331]
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=1648138045]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
-material_override = SubResource("StandardMaterial3D_xbyjx")
-mesh = SubResource("BoxMesh_n6t11")
+material_override = SubResource("StandardMaterial3D_cd5fs")
+mesh = SubResource("BoxMesh_0hmop")
 
-[node name="Columns" type="Node3D" parent="." unique_id=479361919]
+[node name="Columns" type="Node3D" parent="." unique_id=264202677]
 
-[node name="Column_NW" type="Node3D" parent="Columns" unique_id=1968101881 instance=ExtResource("2_5ymlt")]
+[node name="Column_NW" type="Node3D" parent="Columns" unique_id=1493418338 instance=ExtResource("2_h3a1s")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, -2)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "column"
 
-[node name="Column_NE" type="Node3D" parent="Columns" unique_id=459049891 instance=ExtResource("2_5ymlt")]
+[node name="Column_NE" type="Node3D" parent="Columns" unique_id=542061001 instance=ExtResource("2_h3a1s")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, -2)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "column"
 
-[node name="Column_SW" type="Node3D" parent="Columns" unique_id=573556722 instance=ExtResource("2_5ymlt")]
+[node name="Column_SW" type="Node3D" parent="Columns" unique_id=685762966 instance=ExtResource("2_h3a1s")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, 2)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "column"
 
-[node name="Column_SE" type="Node3D" parent="Columns" unique_id=1702449321 instance=ExtResource("2_5ymlt")]
+[node name="Column_SE" type="Node3D" parent="Columns" unique_id=914115146 instance=ExtResource("2_h3a1s")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 2)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "column"
 
-[node name="Walls" type="Node3D" parent="." unique_id=1582363672]
+[node name="Walls" type="Node3D" parent="." unique_id=933748565]
 visible = false
 
-[node name="Wall_N_0" type="Node3D" parent="Walls" unique_id=447209951 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0, -4)
-script = ExtResource("3_2u3d4")
+[node name="Wall_N_4_A" type="Node3D" parent="Walls" unique_id=168447318 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0, -4)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_S_0" type="Node3D" parent="Walls" unique_id=253108645 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0, 4)
-script = ExtResource("3_2u3d4")
+[node name="Wall_N_4_B" type="Node3D" parent="Walls" unique_id=1113287942 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, -4)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_W_0" type="Node3D" parent="Walls" unique_id=360724674 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, -3.5)
-script = ExtResource("3_2u3d4")
+[node name="Wall_S_2_L" type="Node3D" parent="Walls" unique_id=1780576630 instance=ExtResource("5_n6t11")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0, 4)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 2
 
-[node name="Wall_E_0" type="Node3D" parent="Walls" unique_id=118510309 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, -3.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_1" type="Node3D" parent="Walls" unique_id=1849042408 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_S_1" type="Node3D" parent="Walls" unique_id=2090735720 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, 4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_W_1" type="Node3D" parent="Walls" unique_id=1535942870 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, -2.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_E_1" type="Node3D" parent="Walls" unique_id=460422016 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, -2.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_2" type="Node3D" parent="Walls" unique_id=512959284 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_S_2" type="Node3D" parent="Walls" unique_id=983078741 instance=ExtResource("4_h3a1s")]
+[node name="Wall_S_1_L" type="Node3D" parent="Walls" unique_id=643895731 instance=ExtResource("6_it06l")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0, 4)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 1
 
-[node name="Wall_W_2" type="Node3D" parent="Walls" unique_id=1693589519 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, -1.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_E_2" type="Node3D" parent="Walls" unique_id=436640477 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, -1.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_3" type="Node3D" parent="Walls" unique_id=1418833603 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_W_3" type="Node3D" parent="Walls" unique_id=2037650738 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, -0.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_E_3" type="Node3D" parent="Walls" unique_id=268624462 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, -0.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_4" type="Node3D" parent="Walls" unique_id=1368905064 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_W_4" type="Node3D" parent="Walls" unique_id=526921565 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, 0.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_E_4" type="Node3D" parent="Walls" unique_id=2067010288 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, 0.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_5" type="Node3D" parent="Walls" unique_id=289770531 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_S_5" type="Node3D" parent="Walls" unique_id=1836522133 instance=ExtResource("4_h3a1s")]
+[node name="Wall_S_1_R" type="Node3D" parent="Walls" unique_id=1020195891 instance=ExtResource("6_it06l")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0, 4)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 1
 
-[node name="Wall_W_5" type="Node3D" parent="Walls" unique_id=1133905393 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, 1.5)
-script = ExtResource("3_2u3d4")
+[node name="Wall_S_2_R" type="Node3D" parent="Walls" unique_id=1356238554 instance=ExtResource("5_n6t11")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 4)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 2
 
-[node name="Wall_E_5" type="Node3D" parent="Walls" unique_id=435003287 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, 1.5)
-script = ExtResource("3_2u3d4")
+[node name="Wall_W_4_A" type="Node3D" parent="Walls" unique_id=231079186 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, -2)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_N_6" type="Node3D" parent="Walls" unique_id=880027112 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, -4)
-script = ExtResource("3_2u3d4")
+[node name="Wall_W_4_B" type="Node3D" parent="Walls" unique_id=14788881 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, 2)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_S_6" type="Node3D" parent="Walls" unique_id=887984089 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, 4)
-script = ExtResource("3_2u3d4")
+[node name="Wall_E_4_A" type="Node3D" parent="Walls" unique_id=1372793384 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, -2)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_W_6" type="Node3D" parent="Walls" unique_id=1480463141 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, 2.5)
-script = ExtResource("3_2u3d4")
+[node name="Wall_E_4_B" type="Node3D" parent="Walls" unique_id=1752573710 instance=ExtResource("4_xbyjx")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, 2)
+script = ExtResource("3_a4gua")
 metadata/kind = "wall"
+metadata/length_cells = 4
 
-[node name="Wall_E_6" type="Node3D" parent="Walls" unique_id=1592010125 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, 2.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_N_7" type="Node3D" parent="Walls" unique_id=1707494972 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, -4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_S_7" type="Node3D" parent="Walls" unique_id=79396120 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, 4)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_W_7" type="Node3D" parent="Walls" unique_id=2090430033 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -4, 0, 3.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Wall_E_7" type="Node3D" parent="Walls" unique_id=1203878089 instance=ExtResource("4_h3a1s")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 0, 3.5)
-script = ExtResource("3_2u3d4")
-metadata/kind = "wall"
-
-[node name="Door_0" type="Node3D" parent="Walls" unique_id=1431655048 instance=ExtResource("5_a4gua")]
+[node name="Door_0" type="Node3D" parent="Walls" unique_id=1430947423 instance=ExtResource("7_klyjg")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, 4)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "door"
 
-[node name="Door_1" type="Node3D" parent="Walls" unique_id=993336551 instance=ExtResource("5_a4gua")]
+[node name="Door_1" type="Node3D" parent="Walls" unique_id=1531563497 instance=ExtResource("7_klyjg")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0, 4)
-script = ExtResource("3_2u3d4")
+script = ExtResource("3_a4gua")
 metadata/kind = "door"

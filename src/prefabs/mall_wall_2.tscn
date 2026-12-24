@@ -1,0 +1,32 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/prefab_base.gd" id="1_tdnn8"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_d0i7f"]
+albedo_color = Color(0.8, 0.77, 0.7, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_35yfx"]
+size = Vector3(2, 1.46, 0.14)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_k83uq"]
+albedo_color = Color(0.94, 0.92, 0.87, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_1ufas"]
+size = Vector3(2, 0.1, 0.2)
+
+[node name="MallWall2" type="Node3D" unique_id=1780576630]
+script = ExtResource("1_tdnn8")
+metadata/kind = "wall"
+metadata/length_cells = 2
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1191034939]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.73, 0)
+material_override = SubResource("StandardMaterial3D_d0i7f")
+mesh = SubResource("BoxMesh_35yfx")
+
+[node name="Top" type="MeshInstance3D" parent="." unique_id=1797618472]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.51, 0)
+material_override = SubResource("StandardMaterial3D_k83uq")
+mesh = SubResource("BoxMesh_1ufas")
