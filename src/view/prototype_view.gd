@@ -266,43 +266,46 @@ func _ensure_scene() -> void:
 	# 确保即使脚本在非典型宿主下也能收到 _unhandled_input（正常场景中覆写该方法时默认也会启用）。
 	set_process_unhandled_input(true)
 
+	# 节点优先复用 prototype_view.tscn 里摆好的子节点；脚本直接 new() 时（如测试）再按同样参数创建。
 	# 正交相机：位于楼上方略偏 +Z，看向地面焦点；大小约 15（可通过滚轮缩放）。
 	_cam_basis = _compute_cam_basis()
-	_camera = Camera3D.new()
-	_camera.name = "OrthoCamera"
-	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_camera.size = CAM_SIZE_DEFAULT
-	_camera.near = 0.1
-	_camera.far = 200.0
-	add_child(_camera)
+	_camera = get_node_or_null("OrthoCamera") as Camera3D
+	if _camera == null:
+		_camera = Camera3D.new()
+		_camera.name = "OrthoCamera"
+		_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_camera.size = CAM_SIZE_DEFAULT
+		_camera.near = 0.1
+		_camera.far = 200.0
+		add_child(_camera)
 	_camera.current = true
 	_apply_camera()
 
 	# 平行光（白班暖亮，夜班偏冷偏暗）。
-	_light = DirectionalLight3D.new()
-	_light.name = "Sun"
-	_light.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
-	_light.light_color = NIGHT_SUN
-	_light.light_energy = NIGHT_SUN_E
-	_light.shadow_enabled = true
-	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	_light.directional_shadow_max_distance = 60.0
-	_light.shadow_opacity = 0.5
-	add_child(_light)
+	_light = get_node_or_null("Sun") as DirectionalLight3D
+	if _light == null:
+		_light = DirectionalLight3D.new()
+		_light.name = "Sun"
+		_light.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
+		_light.light_color = NIGHT_SUN
+		_light.light_energy = NIGHT_SUN_E
+		_light.shadow_enabled = true
+		_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		_light.directional_shadow_max_distance = 60.0
+		_light.shadow_opacity = 0.5
+		add_child(_light)
 
-	# 环境：简单背景色 + 颜色环境光。
-	_env = Environment.new()
-	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = NIGHT_BG
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = NIGHT_AMB
-	_env.ambient_light_energy = NIGHT_AMB_E
-	_env.ambient_light_sky_contribution = 0.0
-	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	_world_env = WorldEnvironment.new()
-	_world_env.name = "WorldEnvironment"
+	# 环境：简单背景色 + 颜色环境光。场景里的 Environment 会被所有实例共享，运行时先复制一份。
+	_world_env = get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if _world_env == null:
+		_world_env = WorldEnvironment.new()
+		_world_env.name = "WorldEnvironment"
+		add_child(_world_env)
+	if _world_env.environment != null:
+		_env = _world_env.environment.duplicate()
+	else:
+		_env = _make_default_env()
 	_world_env.environment = _env
-	add_child(_world_env)
 
 	# 动态实体共享材质（按类型/状态预建；几何体来自预制体场景）。
 	_item_mat_default = _get_mat(ITEM_DEFAULT_COLOR, 0.20)
@@ -316,32 +319,35 @@ func _ensure_scene() -> void:
 		_state_mats[k] = _get_mat(STATE_COLORS[k], 1.1)
 	_stock_mat = _get_mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
 
-	# 根节点：静态几何体与动态实体分开。
-	_static_root = Node3D.new()
-	_static_root.name = "StaticFloor"
-	add_child(_static_root)
-
-	# 悬停预览：放在静态层之上（之后加入场景树），静态层重建不影响它。
-	_hover_root = Node3D.new()
-	_hover_root.name = "HoverPreview"
+	# 根节点：静态几何体与动态实体分开（场景里有就复用，没有就创建）。
+	_static_root = _ensure_root("StaticFloor", self)
+	# 悬停预览：放在静态层之上，静态层重建不影响它；默认隐藏。
+	_hover_root = _ensure_root("HoverPreview", self)
 	_hover_root.visible = false
-	add_child(_hover_root)
+	_dynamic_root = _ensure_root("DynamicEntities", self)
+	_item_root = _ensure_root("ItemPool", _dynamic_root)
+	_cust_root = _ensure_root("CustomerPool", _dynamic_root)
+	_bar_root = _ensure_root("MachineBarPool", _dynamic_root)
+	_stock_root = _ensure_root("ShelfStockPool", _dynamic_root)
 
-	_dynamic_root = Node3D.new()
-	_dynamic_root.name = "DynamicEntities"
-	add_child(_dynamic_root)
-	_item_root = Node3D.new()
-	_item_root.name = "ItemPool"
-	_dynamic_root.add_child(_item_root)
-	_cust_root = Node3D.new()
-	_cust_root.name = "CustomerPool"
-	_dynamic_root.add_child(_cust_root)
-	_bar_root = Node3D.new()
-	_bar_root.name = "MachineBarPool"
-	_dynamic_root.add_child(_bar_root)
-	_stock_root = Node3D.new()
-	_stock_root.name = "ShelfStockPool"
-	_dynamic_root.add_child(_stock_root)
+func _make_default_env() -> Environment:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = NIGHT_BG
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = NIGHT_AMB
+	env.ambient_light_energy = NIGHT_AMB_E
+	env.ambient_light_sky_contribution = 0.0
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	return env
+
+func _ensure_root(node_name: String, parent: Node) -> Node3D:
+	var n := parent.get_node_or_null(node_name) as Node3D
+	if n == null:
+		n = Node3D.new()
+		n.name = node_name
+		parent.add_child(n)
+	return n
 
 func _compute_cam_basis() -> Basis:
 	var backward: Vector3 = CAM_OFFSET.normalized()

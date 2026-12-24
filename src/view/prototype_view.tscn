@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/view/prototype_view.gd" id="1_oc2kl"]
+
+[sub_resource type="Environment" id="Environment_tsmms"]
+background_mode = 1
+background_color = Color(0.043, 0.071, 0.133, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.32, 0.4, 0.62, 1)
+ambient_light_sky_contribution = 0.0
+ambient_light_energy = 0.65
+
+[node name="PrototypeView" type="Node3D" unique_id=199970378]
+script = ExtResource("1_oc2kl")
+
+[node name="OrthoCamera" type="Camera3D" parent="." unique_id=1182659653]
+transform = Transform3D(1, 0, 0, 0, 0.45864293, 0.8886206, 0, -0.8886207, 0.4586429, 0, 15.5, 8)
+projection = 1
+current = true
+size = 15.0
+near = 0.1
+far = 200.0
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1163255121]
+transform = Transform3D(0.7880108, 0.48514786, -0.37903908, 0, 0.6156615, 0.7880107, 0.6156615, -0.62096095, 0.4851479, 0, 0, 0)
+light_color = Color(0.55, 0.66, 0.95, 1)
+light_energy = 0.5
+shadow_enabled = true
+shadow_opacity = 0.5
+directional_shadow_mode = 0
+directional_shadow_max_distance = 60.0
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1963986352]
+environment = SubResource("Environment_tsmms")
+
+[node name="StaticFloor" type="Node3D" parent="." unique_id=1466985754]
+
+[node name="HoverPreview" type="Node3D" parent="." unique_id=1335989224]
+visible = false
+
+[node name="DynamicEntities" type="Node3D" parent="." unique_id=917956818]
+
+[node name="ItemPool" type="Node3D" parent="DynamicEntities" unique_id=1989735924]
+
+[node name="CustomerPool" type="Node3D" parent="DynamicEntities" unique_id=62144196]
+
+[node name="MachineBarPool" type="Node3D" parent="DynamicEntities" unique_id=981141227]
+
+[node name="ShelfStockPool" type="Node3D" parent="DynamicEntities" unique_id=972538824]

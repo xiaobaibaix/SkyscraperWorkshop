@@ -15,6 +15,7 @@ const PrototypeView = preload("res://src/view/prototype_view.gd")
 const DemoBuilder = preload("res://src/demo/demo_builder.gd")
 
 const HUD_SCRIPT_PATH := "res://src/ui/prototype_hud.gd"
+const VIEW_SCENE_PATH := "res://src/view/prototype_view.tscn"
 const BUILD_CONTROLLER_SCRIPT := "res://src/view/build_controller.gd"
 const BUILD_TOOLBAR_PATH := "res://src/ui/build_toolbar.gd"
 const SHOT_MIN_FRAMES := 120
@@ -47,10 +48,8 @@ func _ready() -> void:
 	clock = SimClock.new()
 	clock.speed = _speed_override
 
-	# 3) 3D 视图。
-	view = PrototypeView.new()
-	view.name = "PrototypeView"
-	add_child(view)
+	# 3) 3D 视图：优先使用 main.tscn 里摆好的 PrototypeView 预制体实例；没有时再实例化 / 新建。
+	view = _obtain_view()
 	if view.has_method("setup"):
 		view.setup(world)
 
@@ -97,6 +96,21 @@ func _process(delta: float) -> void:
 	# 截图模式：约 120 帧后且至少 world.tick >= 60 时保存并退出。
 	if _shot_path != "" and not _shot_taken and _frame_count >= SHOT_MIN_FRAMES and int(world.tick) >= SHOT_MIN_TICK:
 		_take_screenshot()
+
+func _obtain_view():
+	var existing = get_node_or_null("PrototypeView")
+	if existing != null:
+		return existing
+	var inst = null
+	if ResourceLoader.exists(VIEW_SCENE_PATH):
+		var packed = load(VIEW_SCENE_PATH)
+		if packed is PackedScene:
+			inst = (packed as PackedScene).instantiate()
+	if inst == null:
+		inst = PrototypeView.new()
+	inst.name = "PrototypeView"
+	add_child(inst)
+	return inst
 
 func _create_hud() -> void:
 	if not ResourceLoader.exists(HUD_SCRIPT_PATH):

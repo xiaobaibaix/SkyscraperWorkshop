@@ -64,6 +64,7 @@ func _initialize() -> void:
 	_gen_customer()
 	_gen_machine_bar()
 	_gen_stock_block()
+	_gen_prototype_view()
 	print("[gen_prefabs] done")
 	quit()
 
@@ -201,6 +202,72 @@ func _gen_stock_block() -> void:
 	mi.material_override = _mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
 	_save(mi, "stock_block.tscn")
 
+## 3D 视图场景骨架（src/view/prototype_view.tscn）：相机、太阳、环境、静态/动态根节点都摆在场景里，
+## 编辑器打开 main.tscn 即可看到结构；prototype_view.gd 运行时优先复用这些节点。
+func _gen_prototype_view() -> void:
+	var root := Node3D.new()
+	root.name = "PrototypeView"
+	root.set_script(load("res://src/view/prototype_view.gd"))
+
+	# 相机：与 prototype_view.gd 的 CAM_OFFSET / _compute_cam_basis() 保持一致。
+	var offset := Vector3(0.0, 15.5, 8.0)
+	var backward := offset.normalized()
+	var right := Vector3.UP.cross(backward).normalized()
+	var up := backward.cross(right).normalized()
+	var cam := Camera3D.new()
+	cam.name = "OrthoCamera"
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 15.0
+	cam.near = 0.1
+	cam.far = 200.0
+	cam.current = true
+	cam.transform = Transform3D(Basis(right, up, backward), offset)
+	root.add_child(cam)
+
+	# 平行光（初始为夜班参数，运行时会按昼夜平滑过渡）。
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
+	sun.light_color = Color(0.55, 0.66, 0.95)
+	sun.light_energy = 0.50
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_opacity = 0.5
+	root.add_child(sun)
+
+	# 环境：背景色 + 颜色环境光。
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.043, 0.071, 0.133)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.32, 0.40, 0.62)
+	env.ambient_light_energy = 0.65
+	env.ambient_light_sky_contribution = 0.0
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.name = "WorldEnvironment"
+	we.environment = env
+	root.add_child(we)
+
+	# 根节点：静态几何体 / 悬停预览 / 动态实体对象池。
+	var static_root := Node3D.new()
+	static_root.name = "StaticFloor"
+	root.add_child(static_root)
+	var hover := Node3D.new()
+	hover.name = "HoverPreview"
+	hover.visible = false
+	root.add_child(hover)
+	var dyn := Node3D.new()
+	dyn.name = "DynamicEntities"
+	root.add_child(dyn)
+	for pool_name in ["ItemPool", "CustomerPool", "MachineBarPool", "ShelfStockPool"]:
+		var pool := Node3D.new()
+		pool.name = pool_name
+		dyn.add_child(pool)
+
+	_save_to(root, "res://src/view/prototype_view.tscn")
+
 # ---------------------------------------------------------------------------
 # 构造辅助
 # ---------------------------------------------------------------------------
@@ -271,15 +338,17 @@ func _cylinder(parent: Node3D, node_name: String, pos: Vector3, scale_v: Vector3
 	return mi
 
 func _save(root: Node, file_name: String) -> void:
+	_save_to(root, OUT_DIR + file_name)
+
+func _save_to(root: Node, path: String) -> void:
 	_own(root, root)
 	var ps := PackedScene.new()
 	var err: int = ps.pack(root)
 	if err != OK:
-		push_error("[gen_prefabs] pack failed (%d): %s" % [err, file_name])
+		push_error("[gen_prefabs] pack failed (%d): %s" % [err, path])
 		root.free()
 		return
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
-	var path: String = OUT_DIR + file_name
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
 	err = ResourceSaver.save(ps, path)
 	print("[gen_prefabs] %s -> %s" % [path, "ok" if err == OK else "ERR %d" % err])
 	root.free()
