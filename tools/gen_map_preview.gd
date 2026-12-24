@@ -15,6 +15,7 @@ const DATA_PATH := "res://src/data/mall_map.json"
 const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
 const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
+const PREFAB_OUTER_WALL := "res://src/prefabs/mall_wall_4.tscn"
 
 ## 正俯视正交相机的高度与默认可见高度（世界单位）；高度只影响裁剪/阴影，不影响正交投影大小。
 const CAM_HEIGHT := 28.0
@@ -54,11 +55,16 @@ func _initialize() -> void:
 		push_error("[gen_map_preview] 房间单元预制体缺失: %s" % PREFAB_ROOM_UNIT)
 		quit(1)
 		return
-	var root := _build(doc, room_scene)
+	var wall_scene = load(PREFAB_OUTER_WALL)
+	if not (wall_scene is PackedScene):
+		push_error("[gen_map_preview] 围墙预制体缺失: %s" % PREFAB_OUTER_WALL)
+		quit(1)
+		return
+	var root := _build(doc, room_scene, wall_scene)
 	_save(root)
 	quit(0)
 
-func _build(doc: Dictionary, room_scene: PackedScene) -> Node3D:
+func _build(doc: Dictionary, room_scene: PackedScene, wall_scene: PackedScene) -> Node3D:
 	var room_size := int(doc.get("room_size", 8))
 	var rows_raw = doc.get("units", [])
 	var rows: Array = []
@@ -171,8 +177,61 @@ func _build(doc: Dictionary, room_scene: PackedScene) -> Node3D:
 			else:
 				rn.set("owned", false)
 
-	print("[gen_map_preview] map %dx%d cells (%dx%d room units): rooms=%d owned=%d" % [w, h, units_w, units_h, unit_count, owned_count])
+	# ---- 最外层围墙：楼体轮廓外圈（相邻房间单元缺失的边）围一圈 4 格墙，高与承重柱齐平 ----
+	# 每个单元边长 8 格 = 两块 4 格墙（柱网距 4 格）；相邻单元若也在楼内则这一面不设外墙。
+	var outer_root := Node3D.new()
+	outer_root.name = "OuterWalls"
+	map.add_child(outer_root)
+	var outer_count := 0
+	var side_len := float(room_size)
+	for uy in units_h:
+		for ux in units_w:
+			if not _unit_present(rows, units_w, units_h, ux, uy):
+				continue
+			var cx := float(ux * room_size) - float(w) / 2.0 + side_len / 2.0
+			var cz := float(uy * room_size) - float(h) / 2.0 + side_len / 2.0
+			var sides := [
+				["N", Vector2i(0, -1)],
+				["S", Vector2i(0, 1)],
+				["W", Vector2i(-1, 0)],
+				["E", Vector2i(1, 0)],
+			]
+			for sd in sides:
+				var side := String(sd[0])
+				var nb: Vector2i = Vector2i(ux, uy) + (sd[1] as Vector2i)
+				if _unit_present(rows, units_w, units_h, nb.x, nb.y):
+					continue
+				for half in 2:
+					var offset: float = -2.0 + 4.0 * float(half)  # 两段 4 格墙的中心相对单元中心 ±2
+					var pos := Vector3.ZERO
+					var rot_y := 0.0
+					match side:
+						"N":
+							pos = Vector3(cx + offset, 0.0, cz - side_len / 2.0)
+						"S":
+							pos = Vector3(cx + offset, 0.0, cz + side_len / 2.0)
+						"W":
+							pos = Vector3(cx - side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+						"E":
+							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+					var ow = wall_scene.instantiate()
+					ow.name = "OuterWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
+					ow.position = pos
+					ow.rotation = Vector3(0.0, rot_y, 0.0)
+					outer_root.add_child(ow)
+					outer_count += 1
+
+	print("[gen_map_preview] map %dx%d cells (%dx%d room units): rooms=%d owned=%d outer_walls=%d" % [w, h, units_w, units_h, unit_count, owned_count, outer_count])
 	return root
+
+## 某个房间单元坐标是否在楼体内（'#'）。
+func _unit_present(rows: Array, units_w: int, units_h: int, ux: int, uy: int) -> bool:
+	if ux < 0 or uy < 0 or ux >= units_w or uy >= units_h:
+		return false
+	var row := String(rows[uy])
+	return ux < row.length() and row[ux] == "#"
 
 ## 让正交相机默认可见范围完整容纳楼体（按常见的 16:10 游戏窗口估算，留出边距）。
 func _fit_cam_size(w: int, h: int) -> float:

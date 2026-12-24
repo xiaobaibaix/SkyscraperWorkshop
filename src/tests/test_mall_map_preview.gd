@@ -301,4 +301,33 @@ func test_mall_map_preview_scene_structure() -> void:
 				unowned_ok += 1
 		eq(owned_ok, owned_map.size(), "owned room count should match mall_map.json")
 		eq(unowned_ok, units - owned_map.size(), "unowned room count should match mall_map.json")
+
+	# 最外层围墙：楼体轮廓外圈每条暴露的单元边（8 格）放两块 4 格墙预制体，围着整个楼体外围
+	var exposed_sides := 0
+	for uy in units_h:
+		var row_u := String(rows[uy])
+		for ux in units_w:
+			if ux >= row_u.length() or row_u[ux] != "#":
+				continue
+			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+				var nx: int = ux + d.x
+				var ny: int = uy + d.y
+				var nb_present: bool = nx >= 0 and ny >= 0 and nx < units_w and ny < units_h and nx < String(rows[ny]).length() and String(rows[ny])[nx] == "#"
+				if not nb_present:
+					exposed_sides += 1
+	var outer := inst.get_node_or_null("Map/OuterWalls")
+	ok(outer != null, "preview should contain Map/OuterWalls")
+	if outer != null:
+		eq(outer.get_child_count(), exposed_sides * 2, "OuterWalls should use two 4-cell wall pieces per exposed unit side")
+		for c in outer.get_children():
+			ok(c.scene_file_path.ends_with("mall_wall_4.tscn"), "outer wall should be an instance of mall_wall_4.tscn")
+			var wn := c as Node3D
+			var wp: Vector3 = wn.position
+			var along_x: bool = absf(sin(wn.rotation.y)) < 0.01
+			if along_x:
+				var fz: float = fposmod(wp.z + float(h) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
+				ok(absf(fz) < 1e-3, "horizontal outer wall should sit on a unit boundary line: z=%.3f" % wp.z)
+			else:
+				var fx: float = fposmod(wp.x + float(w) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
+				ok(absf(fx) < 1e-3, "vertical outer wall should sit on a unit boundary line: x=%.3f" % wp.x)
 	inst.free()
