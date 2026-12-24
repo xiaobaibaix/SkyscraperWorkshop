@@ -1,8 +1,14 @@
 extends Node3D
 ## 商场楼体预览场景脚本（场景由 tools/gen_map_preview.gd 生成：src/scenes/mall_map_preview.tscn）。
 ##
-## 用途：设计评审。相机沿用场景里摆好的正交鸟瞰机位（朝向固定，不旋转），
-## 右键 / 中键拖拽平移，滚轮缩放；命令行 `-- --shot=<path>`：渲染若干帧后保存 PNG 并退出（自动出图用）。
+## 用途：设计评审，两种机位（相机朝向都固定，不旋转）：
+##   - overview（默认）：正交鸟瞰，从南偏东上方看整栋 10 层堆叠的楼；
+##   - floor：正俯视楼层视图。相机放在目标层楼面上方 FLOOR_CAM_ABOVE，用动态近裁剪面（near）
+##     切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），far 只包住本层楼板与墙柱，
+##     因此相机高度可以随楼层升降，但画面里始终只看到目标这一层。
+## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；右键/中键拖拽平移；滚轮缩放。
+## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
+##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图。
 
 const ZOOM_IN := 0.88
 const ZOOM_OUT := 1.14
@@ -12,7 +18,18 @@ const SHOT_FRAMES := 12
 const PAN_LIMIT_X := 40.0
 const PAN_LIMIT_Z := 40.0
 
+## 与预制体一致：承重柱 / 墙高度；楼层俯视相机在目标层楼面上方的高度。
+const COLUMN_HEIGHT := 1.56
+const FLOOR_CAM_ABOVE := 14.0
+## 裁剪面贴在本层柱/墙顶略下一点，避免切到上一层楼板底面（楼板底面 = 本层柱顶 = base + 1.56）。
+const CLIP_EPS := 0.01
+
+var _overview_cam: Camera3D = null
+var _floor_cam: Camera3D = null
 var _camera: Camera3D = null
+var _floors_root: Node = null
+var _view_mode := "overview"
+var _floor_index := 0
 var _cam_origin: Vector3 = Vector3.ZERO
 var _pan_offset: Vector3 = Vector3.ZERO
 var _panning: bool = false
@@ -20,12 +37,79 @@ var _last_pos: Vector2 = Vector2.ZERO
 var _frame: int = 0
 var _shot_path: String = ""
 var _shot_done: bool = false
+var _init_view := ""
+var _init_floor := 0
 
 func _ready() -> void:
-	_camera = get_node_or_null("OrthoCamera") as Camera3D
-	if _camera != null:
-		_cam_origin = _camera.position
+	_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
+	_floor_cam = get_node_or_null("FloorCamera") as Camera3D
+	_floors_root = get_node_or_null("Map/Floors")
 	_parse_args()
+	var max_index := _max_floor_index()
+	set_floor_index(clampi(_init_floor, 0, max_index))
+	set_view_mode("floor" if _init_view == "floor" else "overview")
+	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  RMB/MMB=平移  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
+
+func _max_floor_index() -> int:
+	if _floors_root == null:
+		return 0
+	return maxi(0, _floors_root.get_child_count() - 1)
+
+func _floor_base_y(index: int) -> float:
+	if _floors_root != null:
+		var n := _floors_root.get_node_or_null("Floor_%d" % (index + 1)) as Node3D
+		if n != null:
+			return n.position.y
+	return float(index) * 1.68
+
+func get_view_mode() -> String:
+	return _view_mode
+
+func get_floor_index() -> int:
+	return _floor_index
+
+## 切换机位： "overview" 鸟瞰整栋楼 / "floor" 正俯视单层（近裁剪面切出目标层）。
+func set_view_mode(mode: String) -> void:
+	if _overview_cam == null or _floor_cam == null:
+		return
+	var want := "floor" if mode == "floor" else "overview"
+	_view_mode = want
+	_panning = false
+	_pan_offset = Vector3.ZERO
+	if want == "floor":
+		_camera = _floor_cam
+		_cam_origin = Vector3(0.0, _floor_base_y(_floor_index) + FLOOR_CAM_ABOVE, 0.0)
+		_apply_floor_view()
+		_overview_cam.current = false
+		_floor_cam.current = true
+	else:
+		_camera = _overview_cam
+		_cam_origin = _overview_cam.position
+		_floor_cam.current = false
+		_overview_cam.current = true
+
+## 切换要观察的楼层（0 开始）。楼层俯视下：相机随目标层升高/降低，并同步更新近裁剪面，
+## 使近裁剪面始终停在目标层屋顶（本层柱/墙顶略下 = 上一层楼板底面之下）。
+func set_floor_index(index: int) -> void:
+	_floor_index = clampi(index, 0, _max_floor_index())
+	_apply_floor_view()
+
+## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + FLOOR_CAM_ABOVE；
+## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS；
+## far = near + 墙柱高 + 余量，只覆盖本层楼板与墙柱。
+func _apply_floor_view() -> void:
+	if _floor_cam == null:
+		return
+	var base_y := _floor_base_y(_floor_index)
+	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
+	var cam_y := base_y + FLOOR_CAM_ABOVE
+	_floor_cam.near = maxf(0.01, cam_y - cut_y)
+	_floor_cam.far = _floor_cam.near + COLUMN_HEIGHT + 0.5
+	if _view_mode == "floor" and _camera == _floor_cam:
+		_cam_origin.y = cam_y
+		_floor_cam.position = _cam_origin + _pan_offset
+	else:
+		_floor_cam.position.y = cam_y
 
 func _process(_delta: float) -> void:
 	_frame += 1
@@ -56,6 +140,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		_last_pos = mm.position
 		_pan_by_pixels(rel)
 		_mark_handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var ke: InputEventKey = event
+		if ke.keycode == KEY_F:
+			set_view_mode("overview" if _view_mode == "floor" else "floor")
+			_mark_handled()
+		elif ke.keycode == KEY_Q or ke.keycode == KEY_PAGEUP:
+			set_floor_index(_floor_index - 1)
+			_mark_handled()
+		elif ke.keycode == KEY_E or ke.keycode == KEY_PAGEDOWN:
+			set_floor_index(_floor_index + 1)
+			_mark_handled()
 
 func _mark_handled() -> void:
 	var vp := get_viewport()
@@ -89,7 +184,6 @@ func _pan_by_pixels(rel: Vector2) -> void:
 	if up_len < 1e-4:
 		return
 	up_ground /= up_len
-	# 沿屏幕竖直方向的地面位移需要除以相机上方向在地面上的投影长度（斜俯视时的透视压缩）。
 	var move := (-right * rel.x + up_ground * (rel.y / maxf(up_len, 0.2))) * wpp
 	_pan_offset += move
 	_pan_offset.x = clampf(_pan_offset.x, -PAN_LIMIT_X, PAN_LIMIT_X)
@@ -102,6 +196,12 @@ func _parse_args() -> void:
 		if a.begins_with("--shot="):
 			var p: String = a.substr(7).strip_edges()
 			_shot_path = p.trim_prefix("\"").trim_suffix("\"")
+		elif a.begins_with("--view="):
+			_init_view = a.substr(7).strip_edges().to_lower()
+		elif a.begins_with("--floor="):
+			var s: String = a.substr(8).strip_edges()
+			if s.is_valid_int():
+				_init_floor = maxi(0, s.to_int() - 1)
 
 func _take_shot() -> void:
 	_shot_done = true

@@ -21,6 +21,9 @@ const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
 
 ## 柱 / 墙高度（与预制体一致，用于相机取景）。
 const COLUMN_HEIGHT := 1.56
+## 楼层俯视相机：相机在目标层楼面上方的高度；近裁剪面切在本层柱/墙顶略下一点（下一层楼板底面之下）。
+const FLOOR_CAM_ABOVE := 14.0
+const CLIP_EPS := 0.01
 ## 正交鸟瞰相机相对楼体的观察方向（从南偏东上方看）。
 const CAM_DIR := Vector3(0.45, 0.62, 1.0)
 const CAM_DISTANCE := 140.0
@@ -28,6 +31,7 @@ const CAM_NEAR := 0.1
 const CAM_FAR := 500.0
 const CAM_ASPECT := 1.6
 const CAM_FIT_MARGIN := 1.06
+const CAM_MARGIN := 6.0
 
 ## 与 prototype_view.tscn 一致的白班天光/太阳参数。
 const DAY_BG := Color(0.76, 0.87, 0.94)
@@ -105,6 +109,8 @@ func _build(doc: Dictionary, room_scene: PackedScene, wall_scenes: Dictionary, d
 
 	# ---- 正交鸟瞰相机（朝向固定不旋转；自动取景把整栋楼放进画面） ----
 	_add_overview_camera(root, w, h, floors_count, story_height)
+	# ---- 楼层俯视相机：正俯视；运行时用 near/far 近裁剪面切出单层（见 mall_map_preview.gd） ----
+	_add_floor_camera(root, w, h)
 
 	# ---- 太阳 + 环境（白班） ----
 	var sun := DirectionalLight3D.new()
@@ -197,6 +203,23 @@ func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story
 	cam.far = CAM_FAR
 	cam.current = true
 	cam.transform = Transform3D(look_basis, cam_pos)
+	root.add_child(cam)
+
+## 楼层俯视相机：正俯视（朝向固定），初始取景 1F；near 放在 1F 柱/墙顶略下（下一层楼板底面），
+## far 只包住本层楼板与墙柱，因此只看到 1F。预览脚本切层时按层底高度同步更新相机高度与 near/far。
+func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
+	var cam := Camera3D.new()
+	cam.name = "FloorCamera"
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(float(h) + CAM_MARGIN, (float(w) + CAM_MARGIN) / CAM_ASPECT)
+	var top_down := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
+	var base_y := 0.0
+	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
+	var cam_y := base_y + FLOOR_CAM_ABOVE
+	cam.transform = Transform3D(top_down, Vector3(0.0, cam_y, 0.0))
+	cam.near = cam_y - cut_y
+	cam.far = cam.near + COLUMN_HEIGHT + 0.5
+	cam.current = false
 	root.add_child(cam)
 
 func _add_floor_units(parent: Node3D, room_scene: PackedScene, rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int) -> int:
