@@ -8,6 +8,7 @@ extends Node3D
 ##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），把上面楼层裁掉；
 ##     far 放得很远（near + FAR_EXTEND），高层俯视时能透过透视看到下面楼层的外墙，有建筑高度感。
 ##   - free（调试自由视角）：独立透视相机，可任意飞/看（用于检查楼梯与上一层楼面、洞口等跨层衔接）。
+##   - walk（调试小人）：由 DebugWalker 提供的第三人称环绕相机，在楼内自由行走观察场景（G 进入/退出）。
 ## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；V 切换 调试自由视角；
 ##       鸟瞰：右键/中键拖拽环绕（绕商场建筑中心）、左键拖拽 / WASD / 方向键平移、滚轮缩放（沿视线推拉，可拉得很近）；
 ##       楼层俯视：左/右/中键拖拽 / WASD / 方向键平移、滚轮缩放（= 升降相机高度，可拉得很近）；
@@ -81,6 +82,8 @@ var _init_yaw_deg := NAN
 var _init_pitch_deg := NAN
 var _init_radius := NAN
 var _init_above := NAN
+## 调试小人第三人称相机（由 belt_preview 的 DebugWalker 提供并设置，walk 模式下 current）。
+var _walk_cam: Camera3D = null
 ## 调试自由视角状态。
 var _free_cam: Camera3D = null
 var _free_pos: Vector3 = Vector3.ZERO
@@ -163,7 +166,14 @@ func get_view_mode() -> String:
 func get_floor_index() -> int:
 	return _floor_index
 
-## 切换机位： "overview" 鸟瞰整栋楼 / "floor" 正俯视单层（近裁剪面切出目标层）。
+## 设置/读取调试小人相机（walk 模式使用；由 belt_preview 注入）。
+func set_walk_camera(cam: Camera3D) -> void:
+	_walk_cam = cam
+
+func get_walk_camera() -> Camera3D:
+	return _walk_cam
+
+## 切换机位： "overview" 鸟瞰整栋楼 / "floor" 正俯视单层（近裁剪面切出目标层） / "free" 调试自由视角 / "walk" 调试小人第三人称。
 func set_view_mode(mode: String) -> void:
 	if _overview_cam == null or _floor_cam == null:
 		return
@@ -172,6 +182,8 @@ func set_view_mode(mode: String) -> void:
 		want = "floor"
 	elif mode == "free":
 		want = "free"
+	elif mode == "walk":
+		want = "walk" if _walk_cam != null else "floor"
 	if want == "free" and _view_mode != "free":
 		_free_return_mode = _view_mode
 	_view_mode = want
@@ -185,22 +197,36 @@ func set_view_mode(mode: String) -> void:
 		_apply_floor_view()
 		_overview_cam.current = false
 		_free_cam.current = false
+		if _walk_cam != null:
+			_walk_cam.current = false
 		_floor_cam.current = true
 	elif want == "free":
 		_camera = _free_cam
 		_enter_free_camera()
 		_overview_cam.current = false
 		_floor_cam.current = false
+		if _walk_cam != null:
+			_walk_cam.current = false
 		_free_cam.current = true
+	elif want == "walk":
+		_camera = _walk_cam
+		_overview_cam.current = false
+		_floor_cam.current = false
+		_free_cam.current = false
+		_walk_cam.current = true
 	else:
 		_camera = _overview_cam
 		_apply_overview_orbit()
 		_floor_cam.current = false
 		_free_cam.current = false
+		if _walk_cam != null:
+			_walk_cam.current = false
 		_overview_cam.current = true
 
 ## 调试自由视角：独立透视相机，可飞/转向检查跨层衔接（楼梯、洞口、楼层立面）。
 func toggle_free_camera() -> void:
+	if _view_mode == "walk":
+		return
 	if _view_mode == "free":
 		set_view_mode(_free_return_mode if _free_return_mode != "free" else "floor")
 	else:
@@ -280,6 +306,8 @@ func _process(delta: float) -> void:
 func _keyboard_move(delta: float) -> void:
 	if _camera == null:
 		return
+	if _view_mode == "walk":
+		return
 	if _view_mode == "free":
 		_free_keyboard_move(delta)
 		return
@@ -343,6 +371,8 @@ func _free_keyboard_move(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera == null:
+		return
+	if _view_mode == "walk":
 		return
 	if _view_mode == "free":
 		_free_unhandled_input(event)

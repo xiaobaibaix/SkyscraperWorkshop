@@ -14,6 +14,7 @@ const MACHINE_PREFAB := "res://src/prefabs/logistics/machine_prefab.gd"
 const VERTICAL_BELT_PREFAB := "res://src/prefabs/logistics/vertical_belt_prefab.gd"
 const ROOM_UNIT_PREFAB := "res://src/prefabs/mall/room_unit_prefab.gd"
 const SHOP_PREFAB := "res://src/prefabs/retail/shop_prefab.gd"
+const DEBUG_WALKER_SCRIPT := "res://src/view/debug_walker.gd"
 
 const COL_SLAB := Color(0.09, 0.105, 0.14)
 const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
@@ -74,6 +75,13 @@ const COL_ELEVATOR_FRAME := Color(0.30, 0.33, 0.40)
 const COL_ELEVATOR_BODY := Color(0.24, 0.62, 0.68)
 const COL_ELEVATOR_ACCENT := Color(0.74, 0.95, 0.93)
 const COL_ELEVATOR_DARK := Color(0.14, 0.16, 0.20)
+# 调试小人配色（醒目橙色工装 + 白色头盔 + 青色护目镜）
+const COL_DEBUG_ORANGE := Color(1.0, 0.48, 0.12)
+const COL_DEBUG_DARK := Color(0.13, 0.15, 0.21)
+const COL_DEBUG_HELMET := Color(0.95, 0.96, 0.98)
+const COL_DEBUG_VISOR := Color(0.30, 0.92, 1.0)
+const COL_DEBUG_PACK := Color(0.22, 0.78, 0.48)
+const COL_DEBUG_ACCENT := Color(1.0, 0.86, 0.25)
 
 # ---- 商场楼体部件配色 ----
 const COL_ROOM_FLOOR := Color(0.18, 0.20, 0.26)
@@ -140,6 +148,7 @@ func _initialize() -> void:
 	_gen_hover_demolish()
 	_gen_item()
 	_gen_customer()
+	_gen_debug_walker()
 	_gen_machine_bar()
 	_gen_stock_block()
 	_gen_mall_column()
@@ -798,6 +807,66 @@ func _gen_elevator() -> void:
 	_box(r, "DoorSeam", Vector3(0.5, 0.64, -0.475), Vector3(0.04, 1.18, 0.02), COL_ELEVATOR_DARK)
 	_box(r, "Lintel_N", Vector3(0.5, 1.42, -0.44), Vector3(1.52, 0.20, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
 	_save(r, "retail/elevator.tscn")
+
+# 调试小人（retail/debug_walker.tscn）：第三人称可操控角色。根节点挂 src/view/debug_walker.gd，
+# 子节点 Model 里是分件网格（腿/臂为独立枢轴节点供行走摆动），WalkCamera 为第三人称环绕相机（top_level）。
+# 尺寸：脚底 y=0，头顶约 0.79，天线顶约 0.87；碰撞圆柱由脚本参数给出（半径 0.17、高 0.82）。
+func _gen_debug_walker() -> void:
+	var r := _root("DebugWalker", DEBUG_WALKER_SCRIPT)
+	r.set_meta("kind", "debug_walker")
+	r.set_meta("height", 0.82)
+	var model := Node3D.new()
+	model.name = "Model"
+	r.add_child(model)
+	# 腿（枢轴在髋部，网格向下挂）
+	var leg_l := Node3D.new()
+	leg_l.name = "Leg_L"
+	leg_l.position = Vector3(-0.10, 0.26, 0.0)
+	model.add_child(leg_l)
+	_box(leg_l, "Mesh", Vector3(0.0, -0.13, 0.0), Vector3(0.14, 0.26, 0.16), COL_DEBUG_DARK)
+	_box(leg_l, "Boot", Vector3(0.0, -0.235, -0.03), Vector3(0.15, 0.05, 0.21), COL_DEBUG_ACCENT)
+	var leg_r := Node3D.new()
+	leg_r.name = "Leg_R"
+	leg_r.position = Vector3(0.10, 0.26, 0.0)
+	model.add_child(leg_r)
+	_box(leg_r, "Mesh", Vector3(0.0, -0.13, 0.0), Vector3(0.14, 0.26, 0.16), COL_DEBUG_DARK)
+	_box(leg_r, "Boot", Vector3(0.0, -0.235, -0.03), Vector3(0.15, 0.05, 0.21), COL_DEBUG_ACCENT)
+	# 躯干 + 反光条 + 腰带 + 背包
+	_box(model, "Torso", Vector3(0.0, 0.39, 0.0), Vector3(0.36, 0.26, 0.24), COL_DEBUG_ORANGE)
+	_box(model, "VestStripe", Vector3(0.0, 0.43, 0.0), Vector3(0.37, 0.055, 0.25), COL_DEBUG_ACCENT, 0.12)
+	_box(model, "Belt", Vector3(0.0, 0.285, 0.0), Vector3(0.375, 0.035, 0.255), COL_DEBUG_DARK)
+	_box(model, "Backpack", Vector3(0.0, 0.40, 0.17), Vector3(0.24, 0.22, 0.12), COL_DEBUG_PACK)
+	_box(model, "PackLight", Vector3(0.0, 0.475, 0.232), Vector3(0.12, 0.04, 0.02), COL_DEBUG_VISOR, 0.5)
+	# 手臂（枢轴在肩部）
+	var arm_l := Node3D.new()
+	arm_l.name = "Arm_L"
+	arm_l.position = Vector3(-0.23, 0.49, 0.0)
+	model.add_child(arm_l)
+	_box(arm_l, "Mesh", Vector3(0.0, -0.12, 0.0), Vector3(0.10, 0.24, 0.12), COL_DEBUG_ORANGE.darkened(0.12))
+	_box(arm_l, "Hand", Vector3(0.0, -0.25, 0.0), Vector3(0.11, 0.06, 0.13), COL_DEBUG_HELMET)
+	var arm_r := Node3D.new()
+	arm_r.name = "Arm_R"
+	arm_r.position = Vector3(0.23, 0.49, 0.0)
+	model.add_child(arm_r)
+	_box(arm_r, "Mesh", Vector3(0.0, -0.12, 0.0), Vector3(0.10, 0.24, 0.12), COL_DEBUG_ORANGE.darkened(0.12))
+	_box(arm_r, "Hand", Vector3(0.0, -0.25, 0.0), Vector3(0.11, 0.06, 0.13), COL_DEBUG_HELMET)
+	# 头 + 护目镜 + 安全帽 + 头灯 + 天线（正面朝本地 -Z）
+	_box(model, "Head", Vector3(0.0, 0.63, 0.0), Vector3(0.28, 0.20, 0.24), COL_DEBUG_HELMET)
+	_box(model, "Visor", Vector3(0.0, 0.64, -0.125), Vector3(0.20, 0.07, 0.03), COL_DEBUG_VISOR, 0.7)
+	_box(model, "Helmet", Vector3(0.0, 0.755, 0.0), Vector3(0.32, 0.07, 0.29), COL_DEBUG_ACCENT)
+	_box(model, "HelmetLamp", Vector3(0.0, 0.755, -0.15), Vector3(0.09, 0.045, 0.03), COL_DEBUG_VISOR, 0.8)
+	_box(model, "Antenna", Vector3(0.11, 0.80, 0.05), Vector3(0.025, 0.07, 0.025), COL_DEBUG_DARK)
+	_box(model, "AntennaTip", Vector3(0.11, 0.85, 0.05), Vector3(0.045, 0.045, 0.045), COL_DEBUG_VISOR, 0.9)
+	# 第三人称相机（脚本直接设置世界变换，top_level 使其不受角色/父节点变换影响）
+	var cam := Camera3D.new()
+	cam.name = "WalkCamera"
+	cam.fov = 68.0
+	cam.near = 0.05
+	cam.far = 800.0
+	cam.current = false
+	cam.top_level = true
+	r.add_child(cam)
+	_save(r, "retail/debug_walker.tscn")
 
 func _gen_hover_demolish() -> void:
 	var r := _root("HoverDemolish")

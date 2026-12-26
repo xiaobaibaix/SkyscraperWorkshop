@@ -22,6 +22,7 @@ const NPC_FLOOR_PREFAB := "res://src/prefabs/retail/npc_walkway.tscn"
 const STAIRS_PREFAB := "res://src/prefabs/retail/stairs.tscn"
 const STAIRS_OPENING_PREFAB := "res://src/prefabs/retail/stairs_opening.tscn"
 const ELEVATOR_PREFAB := "res://src/prefabs/retail/elevator.tscn"
+const DEBUG_WALKER_PREFAB := "res://src/prefabs/retail/debug_walker.tscn"
 const PREVIEW_SCENE := "res://src/scenes/belt_preview.tscn"
 
 # ---------------------------------------------------------------------------
@@ -1808,4 +1809,150 @@ func test_stairs_double_grid_rotation_flow_and_tools() -> void:
 	ok(f2.get_node_or_null("StairsDouble_2_60_28") == null, "double stairs node removed")
 	ok(f3.get_node_or_null("StairsOpening_2_60_28") == null, "double stairs opening removed")
 	ok(not grid.is_stairwell_opening(2, Vector2i(60, 28)), "3F opening cleared after double stairs removed")
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# 调试小人（第三人称漫游）
+# ---------------------------------------------------------------------------
+
+func test_debug_walker_prefab_and_controller() -> void:
+	var packed = load(DEBUG_WALKER_PREFAB)
+	ok(packed is PackedScene, "debug_walker prefab loads")
+	if packed is PackedScene:
+		var w = (packed as PackedScene).instantiate()
+		ok(w is Node3D, "debug_walker root is Node3D")
+		ok(String((w as Node).get_meta("kind", "")) == "debug_walker", "debug_walker kind meta")
+		ok(w.get_node_or_null("WalkCamera") is Camera3D, "debug_walker has WalkCamera (Camera3D)")
+		var cam: Camera3D = w.get_node_or_null("WalkCamera") as Camera3D
+		ok(cam != null and cam.top_level, "WalkCamera is top_level (ignores character transform)")
+		var model: Node3D = w.get_node_or_null("Model") as Node3D
+		ok(model != null, "debug_walker has Model node")
+		for part in ["Leg_L", "Leg_R", "Arm_L", "Arm_R", "Torso", "Head", "Visor", "Helmet", "Backpack"]:
+			ok(model != null and model.get_node_or_null(part) != null, "debug_walker model part %s" % part)
+		w.free()
+
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var walker = inst.get_debug_walker()
+	ok(walker != null, "belt_preview instantiates DebugWalker prefab")
+	if walker == null:
+		inst.free()
+		return
+	ok(walker.scene_file_path == DEBUG_WALKER_PREFAB, "DebugWalker uses prefab scene")
+	ok(not inst.is_walk_mode(), "walk mode off initially")
+	ok(not walker.is_active(), "walker inactive initially")
+	ok(not walker.visible, "walker hidden initially")
+	ok(not walker.get_camera().current, "walk camera not current initially")
+
+	var mall = inst._mall
+	mall.set_view_mode("floor")
+	mall.set_floor_index(0)
+	var tb = inst.get_node("Toolbar")
+	ok(tb.get_action_button("walk_mode") != null, "toolbar has walk_mode action button")
+	# 按 G 进入小人模式
+	inst._input(_key_event(KEY_G))
+	ok(inst.is_walk_mode(), "G enters walk mode")
+	ok(walker.is_active() and walker.visible, "walker active + visible in walk mode")
+	eq(mall.get_view_mode(), "walk", "mall switches to walk view mode")
+	ok(walker.get_camera().current, "walk camera becomes current")
+	ok(tb.get_view_text().contains("调试小人"), "toolbar view label shows debug walker, got '%s'" % tb.get_view_text())
+	ok(tb.get_help_text().contains("WASD"), "toolbar help explains walker controls")
+	ok(tb.get_action_button("walk_mode").text.contains("退出"), "walk button offers exit")
+	ok(tb.get_status_text().contains("调试小人"), "status shows walker position/floor")
+	# 在小人模式下按建造快捷键不会选工具（输入被小人模式吞掉）
+	inst._input(_key_event(KEY_1))
+	eq(inst.get_tool_id(), "", "build hotkeys ignored while walking")
+	# 移动：默认出生在 1F 南侧主大门内走廊，向北走
+	var p0: Vector3 = walker.get_feet_position()
+	ok(p0.distance_to(Vector3(0.5, p0.y, 18.5)) < 0.05, "spawn at main gate corridor cell, got %s" % str(p0))
+	ok(p0.y > -0.05 and p0.y < 0.12, "spawn stands on 1F walkway surface, y=%.3f" % p0.y)
+	walker.simulate_walk(Vector3(0.0, 0.0, -1.0), 0.5)
+	var p1: Vector3 = walker.get_feet_position()
+	ok(p1.z < p0.z - 1.2, "WASD walk moves north, dz=%.2f" % (p1.z - p0.z))
+	ok(absf(p1.x - p0.x) < 0.05, "straight walk keeps x")
+	# 鼠标拖拽转视角 / 滚轮缩放
+	var cam: Camera3D = walker.get_camera()
+	var fwd0: Vector3 = -cam.transform.basis.z
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_RIGHT
+	press.pressed = true
+	inst._input(press)
+	var mm := InputEventMouseMotion.new()
+	mm.position = Vector2(400, 300)
+	mm.relative = Vector2(120, 0)
+	inst._input(mm)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_RIGHT
+	rel.pressed = false
+	inst._input(rel)
+	var fwd1: Vector3 = -cam.transform.basis.z
+	ok(fwd0.dot(fwd1) < 0.98, "mouse drag orbits camera")
+	var cam_pos0: Vector3 = cam.transform.origin
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	inst._input(wheel)
+	ok(cam.transform.origin.distance_to(cam_pos0) > 0.1, "mouse wheel zooms camera")
+	# 墙体阻挡：1F 东侧外墙（避开东门开口 z∈[-4,4]）
+	ok(walker.teleport_to_cell(Vector2i(78, 30), 0), "teleport near east outer wall")
+	walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 0.9)
+	var pw: Vector3 = walker.get_feet_position()
+	ok(pw.x < 39.9, "outer wall blocks walking east, x=%.2f" % pw.x)
+	ok(pw.x > 39.2, "walker reached the wall before being blocked, x=%.2f" % pw.x)
+	# 双跑楼梯：1F 右核心筒 (51,22) 朝东，沿左跑→中间平台→右跑→上层出口
+	ok(walker.teleport_to(Vector3(14.4, 0.0, -0.97)), "teleport to double stairs entrance")
+	walker.simulate_walk(Vector3(-1.0, 0.0, 0.0), 0.8)
+	var ps1: Vector3 = walker.get_feet_position()
+	ok(absf(ps1.y - 0.84) < 0.03, "left run climbs to mid landing 0.84, y=%.3f" % ps1.y)
+	walker.simulate_walk(Vector3(0.0, 0.0, 1.0), 0.62)
+	var ps2: Vector3 = walker.get_feet_position()
+	ok(absf(ps2.y - 0.84) < 0.03, "mid landing stays at 0.84, y=%.3f" % ps2.y)
+	walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 0.9)
+	var ps3: Vector3 = walker.get_feet_position()
+	ok(absf(ps3.y - 1.68) < 0.06, "right run reaches upper floor 1.68, y=%.3f" % ps3.y)
+	eq(walker.get_current_floor(), 1, "walker ends on 2F after climbing double stairs")
+	# 电梯：右核心筒电梯 (51,18) 朝东，站在门口 (54,18)，Q/E 上下楼
+	ok(walker.teleport_to_cell(Vector2i(54, 18), 0), "teleport to elevator door on 1F")
+	var pe0: Vector3 = walker.get_feet_position()
+	inst._input(_key_event(KEY_E))
+	ok(absf(walker.get_feet_position().y - 1.68) < 0.06, "E rides elevator up to 2F, y=%.3f" % walker.get_feet_position().y)
+	eq(walker.get_current_floor(), 1, "elevator up switches floor to 2F")
+	ok(absf(walker.get_feet_position().x - pe0.x) < 0.01 and absf(walker.get_feet_position().z - pe0.z) < 0.01, "elevator keeps XZ position")
+	inst._input(_key_event(KEY_Q))
+	eq(walker.get_current_floor(), 0, "Q rides elevator back down to 1F")
+	# 连续上到 10F 并确认 10F 也能站
+	for _i in 9:
+		ok(walker.ride_elevator(1), "elevator up from %dF" % (walker.get_current_floor() + 1))
+	eq(walker.get_current_floor(), 9, "elevator reaches 10F")
+	ok(not walker.ride_elevator(1), "elevator cannot go above 10F")
+	# 退出：G 返回进入前视角，并跳到小人所在楼层
+	mall.set_floor_index(0)
+	mall.set_view_mode("floor")
+	inst.set_walk_mode(false)
+	inst.set_walk_mode(true)
+	walker.teleport_to_cell(Vector2i(54, 18), 0)
+	walker.ride_elevator(1)
+	walker.ride_elevator(1)
+	inst._input(_key_event(KEY_G))
+	ok(not inst.is_walk_mode(), "G exits walk mode")
+	ok(not walker.is_active() and not walker.visible, "walker hidden after exit")
+	ok(not walker.get_camera().current, "walk camera not current after exit")
+	eq(mall.get_view_mode(), "floor", "exits back to floor view")
+	eq(mall.get_floor_index(), 2, "exiting jumps overview to walker floor (3F)")
+	# 工具栏按钮：进入 / 退出，以及选建造工具时自动退出小人模式
+	ok(tb.press_action("walk_mode"), "toolbar walk_mode enters walk mode")
+	ok(inst.is_walk_mode(), "toolbar button enters walk mode")
+	ok(tb.press_action("walk_mode"), "toolbar walk_mode exits walk mode")
+	ok(not inst.is_walk_mode(), "toolbar button exits walk mode")
+	inst.set_walk_mode(true)
+	ok(inst.is_walk_mode(), "re-enter walk mode")
+	inst.select_tool("wall")
+	ok(not inst.is_walk_mode(), "selecting a build tool exits walk mode")
+	eq(inst.get_tool_id(), "wall", "build tool selected after leaving walk mode")
+	eq(mall.get_view_mode(), "floor", "build tool returns to floor view")
 	inst.free()

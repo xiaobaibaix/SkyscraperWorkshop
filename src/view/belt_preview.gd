@@ -74,6 +74,7 @@ const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wal
 const PREFAB_MALL_WALL_4: PackedScene = preload("res://src/prefabs/mall/mall_wall_4.tscn")
 const PREFAB_MALL_DOOR: PackedScene = preload("res://src/prefabs/mall/mall_door.tscn")
 const PREFAB_MALL_COLUMN: PackedScene = preload("res://src/prefabs/mall/mall_column.tscn")
+const PREFAB_DEBUG_WALKER: PackedScene = preload("res://src/prefabs/retail/debug_walker.tscn")
 
 ## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
 const CLICK_DRAG_TOLERANCE := 6.0
@@ -226,6 +227,9 @@ var _w: int = 0
 var _h: int = 0
 var _floors: int = 0
 var _story: float = 1.68
+var _room_size: int = 8
+## 每层的地板单元平面（Array[String]，按 floor_tiers inset 收进后），供调试小人判定楼板可站立区域。
+var _floor_rows: Array = []
 var _tiles: Array = []
 var _feeds: Array = []
 var _item_nodes: Array[MeshInstance3D] = []
@@ -261,13 +265,21 @@ var _hover_valid: bool = false
 var _hover_mats: Dictionary = {}
 var _last_view_floor: int = -1
 var _last_view_mode: String = ""
+## 调试小人（第三人称漫游）：预制体实例 + 模式状态。
+var _walker: Node3D = null
+var _walk_mode: bool = false
+var _walk_prev_view: String = "floor"
 
 func _ready() -> void:
 	_mall = get_node_or_null("MallMap")
 	_build()
+	_setup_walker()
 	var tb := get_node_or_null("Toolbar")
 	if tb != null and tb.has_method("setup"):
 		tb.call("setup", self)
+	if _has_user_arg("--walk") and _built:
+		set_walk_mode(true)
+		_apply_walk_cli_args()
 
 ## 供测试/外部使用：构建是否成功。
 func is_built() -> bool:
@@ -284,6 +296,141 @@ func get_belt():
 
 func get_vertical():
 	return _vertical
+
+## 调试小人节点（预制体 retail/debug_walker.tscn 的实例）。
+func get_debug_walker() -> Node3D:
+	return _walker
+
+func is_walk_mode() -> bool:
+	return _walk_mode
+
+## 调试小人 / 碰撞世界需要的地图信息（网格、楼层、层高、地板单元平面）。
+func get_walk_info() -> Dictionary:
+	return {
+		"grid": _grid,
+		"w": _w,
+		"h": _h,
+		"floors": _floors,
+		"story": _story,
+		"room_size": _room_size,
+		"floor_rows": _floor_rows,
+	}
+
+func get_walker_floor() -> int:
+	if _walker != null and is_instance_valid(_walker) and _walker.has_method("get_current_floor"):
+		return int(_walker.call("get_current_floor"))
+	return 0
+
+func get_walker_status() -> String:
+	if _walker != null and is_instance_valid(_walker) and _walker.has_method("get_status_text"):
+		return String(_walker.call("get_status_text"))
+	return "调试小人"
+
+func toggle_walk_mode() -> void:
+	if _walk_mode:
+		set_walk_mode(false)
+	else:
+		set_walk_mode(true)
+
+## 进入/退出调试小人漫游模式：进入时切到小人第三人称相机，退出时回到进入前的视角并跳到小人所在楼层。
+func set_walk_mode(on: bool) -> void:
+	if on == _walk_mode:
+		return
+	if _walker == null or not is_instance_valid(_walker):
+		return
+	if on:
+		if not _built:
+			return
+		if _current_tool != "":
+			select_tool("")
+		_end_paint()
+		_end_demolish()
+		_clear_hover()
+		_mouse_seen = false
+		_walk_prev_view = "floor"
+		if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_view_mode"):
+			var vm := String(_mall.call("get_view_mode"))
+			if vm != "walk":
+				_walk_prev_view = vm
+		_walk_mode = true
+		if _walker.has_method("set_active"):
+			_walker.call("set_active", true)
+		if _mall != null and is_instance_valid(_mall):
+			if _mall.has_method("set_walk_camera") and _walker.has_method("get_camera"):
+				_mall.call("set_walk_camera", _walker.call("get_camera"))
+			if _mall.has_method("set_view_mode"):
+				_mall.call("set_view_mode", "walk")
+		print("[belt_preview] 进入调试小人模式：WASD 移动 Shift 奔跑 鼠标拖拽转视角 滚轮缩放 电梯旁 Q/E 下楼/上楼 G 退出")
+		_refresh_toolbar()
+	else:
+		_walk_mode = false
+		if _walker.has_method("set_active"):
+			_walker.call("set_active", false)
+		if _mall != null and is_instance_valid(_mall):
+			if _mall.has_method("set_floor_index") and _walker.has_method("get_current_floor"):
+				_mall.call("set_floor_index", int(_walker.call("get_current_floor")))
+			if _mall.has_method("set_view_mode"):
+				var back := _walk_prev_view if _walk_prev_view != "" and _walk_prev_view != "walk" else "floor"
+				_mall.call("set_view_mode", back)
+		_last_view_mode = ""
+		_last_view_floor = -1
+		print("[belt_preview] 退出调试小人模式")
+		_refresh_toolbar()
+
+func _refresh_toolbar() -> void:
+	var tb := get_node_or_null("Toolbar")
+	if tb != null and tb.has_method("refresh"):
+		tb.call("refresh")
+
+func _setup_walker() -> void:
+	if _walker != null and is_instance_valid(_walker):
+		remove_child(_walker)
+		_walker.queue_free()
+	_walker = PREFAB_DEBUG_WALKER.instantiate() as Node3D
+	if _walker == null:
+		return
+	_walker.name = "DebugWalker"
+	add_child(_walker)
+	if _walker.has_method("setup"):
+		_walker.call("setup", self)
+	if _walker.has_method("set_active"):
+		_walker.call("set_active", false)
+
+## 命令行（截图/调试）：--walk-cell=x,y[,floor] --walk-yaw=度 --walk-pitch=度 --walk-dist=米。
+func _apply_walk_cli_args() -> void:
+	if _walker == null or not is_instance_valid(_walker):
+		return
+	var cell := Vector2i(-1, -1)
+	var fl := 0
+	var yaw_deg := NAN
+	var pitch_deg := NAN
+	var dist := -1.0
+	for a in OS.get_cmdline_user_args():
+		var arg := String(a)
+		if arg.begins_with("--walk-cell="):
+			var parts: PackedStringArray = arg.substr(12).split(",", false)
+			if parts.size() >= 2 and parts[0].strip_edges().is_valid_int() and parts[1].strip_edges().is_valid_int():
+				cell = Vector2i(parts[0].strip_edges().to_int(), parts[1].strip_edges().to_int())
+				if parts.size() >= 3 and parts[2].strip_edges().is_valid_int():
+					fl = parts[2].strip_edges().to_int()
+		elif arg.begins_with("--walk-yaw="):
+			var yv := arg.substr(11).strip_edges()
+			if yv.is_valid_float():
+				yaw_deg = yv.to_float()
+		elif arg.begins_with("--walk-pitch="):
+			var pv := arg.substr(13).strip_edges()
+			if pv.is_valid_float():
+				pitch_deg = pv.to_float()
+		elif arg.begins_with("--walk-dist="):
+			var dv := arg.substr(12).strip_edges()
+			if dv.is_valid_float():
+				dist = dv.to_float()
+	if cell.x >= 0 and _walker.has_method("teleport_to_cell"):
+		_walker.call("teleport_to_cell", cell, fl)
+	if (not is_nan(yaw_deg) or not is_nan(pitch_deg) or dist > 0.0) and _walker.has_method("set_camera_orbit"):
+		var yaw_rad := deg_to_rad(yaw_deg) if not is_nan(yaw_deg) else 0.0
+		var pitch_rad := deg_to_rad(pitch_deg) if not is_nan(pitch_deg) else NAN
+		_walker.call("set_camera_orbit", yaw_rad, pitch_rad, dist)
 
 func get_tile_count() -> int:
 	return _tiles.size()
@@ -313,6 +460,8 @@ func select_tool(tool_id: String) -> void:
 	var resolved := _resolve_tool_id(tool_id)
 	if tool_id != "" and resolved == "":
 		return
+	if _walk_mode and resolved != "":
+		set_walk_mode(false)
 	_current_tool = resolved
 	_end_paint()
 	_end_demolish()
@@ -979,6 +1128,8 @@ func _build() -> void:
 				_floors += maxi(1, int((t as Dictionary).get("floors", 1)))
 	if _floors <= 0:
 		_floors = 1
+	_room_size = room_size
+	_build_floor_rows(units, units_w, units_h, tiers)
 	if _w <= 0 or _h <= 0:
 		push_warning("[belt_preview] 商场尺寸非法")
 		return
@@ -1088,7 +1239,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 调试小人，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1485,7 +1636,7 @@ func _process(delta: float) -> void:
 			_clear_hover()
 	# 相机每帧都可能被拖拽平移 / 滚轮缩放 / WASD 移动：悬停预览按当前相机重新拾取，始终对准光标下的格子
 	# （否则相机动过之后预览会停在旧格子上，看起来是绿的、点下去却落在另一个格子上放不了）
-	if _current_tool != "" and _mouse_seen:
+	if not _walk_mode and _current_tool != "" and _mouse_seen:
 		_update_hover_from_mouse()
 	var stepped := false
 	if not _paused:
@@ -1632,6 +1783,9 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 func _input(event: InputEvent) -> void:
 	if not _built:
 		return
+	if _walk_mode:
+		_handle_walk_input(event)
+		return
 	if event is InputEventKey:
 		var ke: InputEventKey = event
 		if not ke.pressed or ke.echo:
@@ -1681,6 +1835,9 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_K:
 				select_tool("column")
+				_mark_handled()
+			KEY_G:
+				toggle_walk_mode()
 				_mark_handled()
 			KEY_T:
 				cycle_shop_type()
@@ -2073,8 +2230,76 @@ func _notification(what: int) -> void:
 		_end_paint()
 		_end_demolish()
 		_press_active = false
+		if _walker != null and is_instance_valid(_walker) and _walker.has_method("cancel_input"):
+			_walker.call("cancel_input")
+
+## 小人模式下的输入：G 退出；鼠标事件转给小人（环绕镜头/缩放）；键盘事件转给小人（Q/E 电梯）并吞掉建造快捷键。
+func _handle_walk_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke: InputEventKey = event
+		if ke.pressed and not ke.echo and ke.keycode == KEY_G:
+			set_walk_mode(false)
+			_mark_handled()
+			return
+		if _walker != null and is_instance_valid(_walker) and _walker.has_method("handle_key_event"):
+			_walker.call("handle_key_event", ke)
+		_refresh_toolbar()
+		_mark_handled()
+		return
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		_mouse_seen = true
+		_mouse_pos = mm.position
+		if _is_mouse_over_ui(_mouse_pos):
+			return
+		if _walker != null and is_instance_valid(_walker) and _walker.has_method("handle_input_event"):
+			_walker.call("handle_input_event", mm)
+		_mark_handled()
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		_mouse_seen = true
+		_mouse_pos = mb.position
+		if _is_mouse_over_ui(mb.position):
+			return
+		if _walker != null and is_instance_valid(_walker) and _walker.has_method("handle_input_event"):
+			_walker.call("handle_input_event", mb)
+		_mark_handled()
+		return
 
 func _read_json(path: String):
 	if not FileAccess.file_exists(path):
 		return null
 	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+## 按 mall_map.json 的 units + floor_tiers 生成每层地板单元平面（与 tools/gen_map_preview.gd 的收进规则一致）。
+func _build_floor_rows(units: Array, units_w: int, units_h: int, tiers) -> void:
+	_floor_rows.clear()
+	if tiers is Array and not tiers.is_empty():
+		for t in tiers:
+			if not (t is Dictionary):
+				continue
+			var cnt := maxi(1, int((t as Dictionary).get("floors", 1)))
+			var inset := maxi(0, int((t as Dictionary).get("inset", 0)))
+			var rows := _inset_unit_rows(units, units_w, units_h, inset)
+			for _k in cnt:
+				_floor_rows.append(rows)
+	else:
+		for _k in maxi(1, _floors):
+			_floor_rows.append(units.duplicate())
+	while _floor_rows.size() < _floors:
+		_floor_rows.append(units.duplicate())
+
+func _inset_unit_rows(units: Array, units_w: int, units_h: int, inset: int) -> Array:
+	var out: Array = []
+	for uy in units_h:
+		var src := String(units[uy]) if uy < units.size() else ""
+		var line := ""
+		for ux in units_w:
+			var ch := "."
+			if ux >= inset and ux < units_w - inset and uy >= inset and uy < units_h - inset:
+				if ux < src.length() and src[ux] == "#":
+					ch = "#"
+			line += ch
+		out.append(line)
+	return out
