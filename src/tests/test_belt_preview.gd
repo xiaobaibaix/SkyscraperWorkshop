@@ -170,6 +170,45 @@ func test_belt_demo_data_is_valid() -> void:
 		ok(int(fd.get("interval_ticks", 0)) >= 1, "feed interval_ticks should be >= 1")
 		ok((fd.get("items", []) as Array).size() >= 1, "feed should list item types")
 
+## 平带家族（belt / splitter / merger）自带架子：带面架高到 0.34，底下四条角腿落到地面 + 一圈底部横梁。
+func test_belt_prefabs_have_raised_stand() -> void:
+	for path in ["res://src/prefabs/logistics/belt.tscn", "res://src/prefabs/logistics/splitter.tscn", "res://src/prefabs/logistics/merger.tscn"]:
+		var packed = load(String(path))
+		ok(packed is PackedScene, "%s should load" % String(path))
+		if not (packed is PackedScene):
+			continue
+		var inst = (packed as PackedScene).instantiate() as Node3D
+		ok(inst != null, "%s root should be Node3D" % String(path))
+		if inst == null:
+			continue
+		var body := inst.get_node_or_null("Body") as MeshInstance3D
+		ok(body != null and body.mesh is BoxMesh, "%s should have a BoxMesh Body" % String(path))
+		var deck_top := 0.0
+		var deck_half := 0.0
+		if body != null and body.mesh is BoxMesh:
+			var bm: BoxMesh = body.mesh
+			deck_top = body.position.y + bm.size.y * 0.5
+			deck_half = bm.size.x * 0.5
+			ok(absf(deck_top - 0.36) < 1e-3, "%s deck top should be raised to 0.36, got %.3f" % [String(path), deck_top])
+			ok(absf(bm.size.x - bm.size.z) < 1e-4, "%s deck should be square" % String(path))
+		for leg_name in ["Leg_FL", "Leg_FR", "Leg_BL", "Leg_BR"]:
+			var leg := inst.get_node_or_null(leg_name) as MeshInstance3D
+			ok(leg != null, "%s should have %s" % [String(path), leg_name])
+			if leg != null and leg.mesh is BoxMesh:
+				var lm: BoxMesh = leg.mesh
+				ok(absf((leg.position.y - lm.size.y * 0.5)) < 1e-3, "%s %s should reach the floor (bottom at 0)" % [String(path), leg_name])
+				ok(leg.position.y + lm.size.y * 0.5 <= deck_top + 1e-3, "%s %s should end under the deck" % [String(path), leg_name])
+				# 架子比带面略宽：俯视时带面外沿能露出一圈深色架子
+				var leg_outer: float = absf(leg.position.x) + lm.size.x * 0.5
+				ok(leg_outer > deck_half + 0.03, "%s %s should stick out beyond the deck edge (%.3f > %.3f)" % [String(path), leg_name, leg_outer, deck_half])
+		for rail_name in ["Rail_N", "Rail_S", "Rail_E", "Rail_W"]:
+			ok(inst.get_node_or_null(rail_name) is MeshInstance3D, "%s should have %s" % [String(path), rail_name])
+		var arrow := inst.get_node_or_null("Arrow") as MeshInstance3D
+		ok(arrow != null, "%s should have Arrow" % String(path))
+		if arrow != null:
+			ok(arrow.position.y > deck_top, "%s arrow should sit on top of the raised deck" % String(path))
+		inst.free()
+
 func test_vertical_belt_tall_and_hole_prefabs() -> void:
 	var tall_packed = load(TALL_PREFAB)
 	ok(tall_packed is PackedScene, "vertical_belt_tall.tscn should load")
@@ -186,15 +225,18 @@ func test_vertical_belt_tall_and_hole_prefabs() -> void:
 			ok(pillar != null, "tall prefab should have Pillar")
 			ok(accent != null, "tall prefab should have a square Accent cap")
 			ok(t3.get_node_or_null("Arrow") == null, "tall prefab should not use the triangle Arrow cone")
+			ok(t3.get_node_or_null("Leg_FL") is MeshInstance3D, "tall prefab should stand on the belt frame legs")
 			if body != null and body.mesh is BoxMesh:
 				var bm: BoxMesh = body.mesh
-				ok(absf(bm.size.x - 0.84) < 0.01 and absf(bm.size.z - 0.84) < 0.01, "tall body is a belt-sized square tile")
-			if pillar != null and pillar.mesh is BoxMesh:
-				var pm: BoxMesh = pillar.mesh
-				ok(absf(pm.size.x - pm.size.z) < 1e-4, "pillar cross-section is square")
-				var top_y: float = pillar.position.y + pm.size.y * 0.5
-				ok(absf(top_y - COLUMN_HEIGHT) < 0.02, "tall pillar spans the column height 1.56, top=%.3f" % top_y)
-				ok(pillar.position.y - pm.size.y * 0.5 > -0.02, "tall pillar stands on the belt square")
+				ok(absf(bm.size.x - 0.68) < 0.01 and absf(bm.size.z - 0.68) < 0.01, "tall body is a belt-sized square deck")
+				var deck_top: float = body.position.y + bm.size.y * 0.5
+				ok(absf(deck_top - 0.36) < 1e-3, "tall deck top raised to 0.36, got %.3f" % deck_top)
+				if pillar != null and pillar.mesh is BoxMesh:
+					var pm: BoxMesh = pillar.mesh
+					ok(absf(pm.size.x - pm.size.z) < 1e-4, "pillar cross-section is square")
+					var top_y: float = pillar.position.y + pm.size.y * 0.5
+					ok(absf(top_y - COLUMN_HEIGHT) < 0.02, "tall pillar spans to the column height 1.56, top=%.3f" % top_y)
+					ok(absf((pillar.position.y - pm.size.y * 0.5) - deck_top) < 1e-3, "tall pillar stands on the raised deck")
 			if accent != null:
 				ok(accent.mesh is BoxMesh, "accent cap is a square block, not a cone")
 				ok(accent.position.y > 1.0 and accent.position.y < COLUMN_HEIGHT, "accent cap sits below the ceiling clip plane (1.55)")
@@ -225,6 +267,11 @@ func test_vertical_belt_tall_and_hole_prefabs() -> void:
 			var dark := h3.get_node_or_null("Hole") as MeshInstance3D
 			var hacc := h3.get_node_or_null("Accent") as MeshInstance3D
 			ok(hbody != null and hbody.mesh is BoxMesh, "hole prefab should have a belt-square Body")
+			ok(h3.get_node_or_null("Leg_FL") is MeshInstance3D, "hole prefab should stand on the belt frame legs")
+			if hbody != null and hbody.mesh is BoxMesh:
+				var hbm: BoxMesh = hbody.mesh
+				ok(absf(hbm.size.x - 0.68) < 0.01, "hole body is a belt-sized square deck")
+				ok(absf((hbody.position.y + hbm.size.y * 0.5) - 0.36) < 1e-3, "hole deck top raised to 0.36")
 			ok(rim != null and rim.mesh is BoxMesh, "hole Rim should be a square frame (BoxMesh)")
 			ok(dark != null and dark.mesh is BoxMesh, "Hole should be a square opening (BoxMesh)")
 			ok(hacc != null and hacc.mesh is BoxMesh, "hole Accent should be a square block")
@@ -353,7 +400,7 @@ func test_belt_preview_item_position_mapping() -> void:
 	var p1: Vector3 = inst._item_world_pos(0, Vector2i(33, 11), {"pos_milli": 999})
 	ok(absf(p0.x - (-7.0)) < 1e-3, "belt entry at west edge of cell, got x=%.3f" % p0.x)
 	ok(absf(p1.x - (-6.0)) < 1e-3, "belt exit at east edge of cell, got x=%.3f" % p1.x)
-	ok(absf(p0.y - 0.30) < 1e-3, "belt item y should be 0.30, got %.3f" % p0.y)
+	ok(absf(p0.y - 0.56) < 1e-3, "belt item y should be 0.56 (raised deck top 0.36 + 0.20), got %.3f" % p0.y)
 	ok(absf(p0.z - (11.0 - 24.0 + 0.5)) < 1e-3, "belt item z at cell centre")
 	# 上行垂直带：1F (41,11) UP，pos 0 在下、pos 999 在上（接近天花板但在裁剪面 1.55 之下）
 	var up0: Vector3 = inst._item_world_pos(0, Vector2i(41, 11), {"pos_milli": 0})

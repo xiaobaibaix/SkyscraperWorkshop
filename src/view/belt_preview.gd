@@ -56,11 +56,11 @@ const MAX_TICKS_PER_FRAME := 4
 ## 开场预热 tick 数：场景一打开闭环上就已有物品在流动（约 12 秒，物品正好走到分流器/2F 一带）。
 const WARMUP_TICKS := 120
 const MAX_ITEMS := 256
-## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：上行由下到上、下行由上到下。
-const VERT_ITEM_BOTTOM := 0.26
-const VERT_ITEM_RISE := 1.18
-## 平带物品显示高度（带面 0.10 + 箭头/物品中心）。
-const BELT_ITEM_Y := 0.30
+## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：从带面顶（0.36）上方起，上行由下到上、下行由上到下。
+const VERT_ITEM_BOTTOM := 0.46
+const VERT_ITEM_RISE := 1.0
+## 平带物品显示高度（带面顶 0.36 + 箭头/物品中心；传送带自带架子，带面架高 0.36）。
+const BELT_ITEM_Y := 0.56
 ## 物品配色按类型（与原型一致）。
 const ITEM_COLORS := {
 	"wheat": Color(0.90, 0.77, 0.29),

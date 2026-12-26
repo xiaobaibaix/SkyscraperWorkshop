@@ -25,6 +25,13 @@ const COL_VERT_UP := Color(0.50, 0.93, 0.65)
 const COL_VERT_DOWN := Color(0.43, 0.74, 0.93)
 const COL_HOLE_DARK := Color(0.04, 0.05, 0.07)
 const COL_HOLE_RIM := Color(0.42, 0.45, 0.52)
+## 传送带自带架子（belt / splitter / merger 共用）：带面（0.68 见方）架高到 BELT_DECK_TOP；
+## 四周一圈比带面略宽的底架（四条角腿落到地面 + 四根横梁围成框），俯视时带面外沿露出一圈深色架子、斜视时能看到支腿。
+const BELT_DECK_TOP := 0.36
+const BELT_DECK_THICK := 0.10
+const BELT_DECK_SIZE := 0.68
+const BELT_FRAME_SIZE := 0.08
+const BELT_FRAME_OFFSET := 0.38
 ## 新商场层高（与 mall_map.json 的 story_height 一致）：柱/墙高 1.56 + 楼板厚 0.12。
 const MALL_COLUMN_HEIGHT := 1.56
 const COL_SOURCE := Color(0.25, 0.68, 0.36)
@@ -322,10 +329,33 @@ func _gen_terrain_crosswalk() -> void:
 		_box(r, "Stripe_%d" % i, Vector3(0.0, -0.07, -3.0 + float(i) * 1.2), Vector3(5.4, 0.02, 0.55), COL_TERRAIN_ROAD_DASH)
 	_save(r, "terrain/terrain_crosswalk.tscn")
 
+## 给传送带家族预制体加「自带架子」：带面（Body，0.68 见方）+ 四条角腿 + 四根横梁围成比带面略宽的底架。
+## 俯视时带面外沿露出一圈深色架子、斜视时能看到支腿，看起来是架起来的立体传送带。返回带面顶高。
+func _add_belt_stand(r: Node3D, body_color: Color) -> float:
+	var deck_bottom: float = BELT_DECK_TOP - BELT_DECK_THICK
+	var frame_col: Color = body_color.darkened(0.30)
+	var fs: float = BELT_FRAME_SIZE
+	var fo: float = BELT_FRAME_OFFSET
+	var leg_h: float = deck_bottom
+	_box(r, "Body", Vector3(0.0, deck_bottom + BELT_DECK_THICK * 0.5, 0.0), Vector3(BELT_DECK_SIZE, BELT_DECK_THICK, BELT_DECK_SIZE), body_color)
+	_box(r, "Leg_FL", Vector3(-fo, leg_h * 0.5, fo), Vector3(fs, leg_h, fs), frame_col)
+	_box(r, "Leg_FR", Vector3(fo, leg_h * 0.5, fo), Vector3(fs, leg_h, fs), frame_col)
+	_box(r, "Leg_BL", Vector3(-fo, leg_h * 0.5, -fo), Vector3(fs, leg_h, fs), frame_col)
+	_box(r, "Leg_BR", Vector3(fo, leg_h * 0.5, -fo), Vector3(fs, leg_h, fs), frame_col)
+	var rail_y: float = deck_bottom - 0.06
+	var rail_h: float = 0.06
+	var rail_len: float = fo * 2.0 + fs
+	_box(r, "Rail_S", Vector3(0.0, rail_y, fo), Vector3(rail_len, rail_h, fs), frame_col)
+	_box(r, "Rail_N", Vector3(0.0, rail_y, -fo), Vector3(rail_len, rail_h, fs), frame_col)
+	_box(r, "Rail_E", Vector3(fo, rail_y, 0.0), Vector3(fs, rail_h, rail_len), frame_col)
+	_box(r, "Rail_W", Vector3(-fo, rail_y, 0.0), Vector3(fs, rail_h, rail_len), frame_col)
+	return BELT_DECK_TOP
+
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
+	# 传送带自带架子（带面 + 支腿 + 横梁），方向箭头放在带面上。
 	var r := _root(root_name)
-	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), body_color)
-	_cone(r, "Arrow", Vector3(0.0, 0.24, 0.0), COL_BELT_ARROW)
+	var deck_top: float = _add_belt_stand(r, body_color)
+	_cone(r, "Arrow", Vector3(0.0, deck_top + 0.14, 0.0), COL_BELT_ARROW)
 	_save(r, file_name)
 
 func _gen_vertical_belt() -> void:
@@ -335,23 +365,23 @@ func _gen_vertical_belt() -> void:
 	_save(r, "logistics/vertical_belt.tscn")
 
 func _gen_vertical_belt_tall() -> void:
-	# 新商场层高的垂直带（竖井下格）：传送带方格底板 + 中央方形传送柱（撑到上一层楼板底 1.56）+ 柱顶方形方向色块
-	# （Accent：上行绿 / 下行蓝，由 vertical_belt_prefab.gd 的 configure 切换；不用三角箭头）。
+	# 新商场层高的垂直带（竖井下格）：自带架子的传送带方格 + 中央方形传送柱（从带面撑到上一层楼板底 1.56）
+	# + 柱顶方形方向色块（Accent：上行绿 / 下行蓝，由 vertical_belt_prefab.gd 的 configure 切换；不用三角箭头）。
 	var r := _root("VerticalBeltTall", VERTICAL_BELT_PREFAB)
-	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_BELT)
-	var pillar_h: float = MALL_COLUMN_HEIGHT - 0.10
-	_box(r, "Pillar", Vector3(0.0, 0.10 + pillar_h * 0.5, 0.0), Vector3(0.36, pillar_h, 0.36), COL_VERT_PILLAR, 0.18)
+	var deck_top: float = _add_belt_stand(r, COL_BELT)
+	var pillar_h: float = MALL_COLUMN_HEIGHT - deck_top
+	_box(r, "Pillar", Vector3(0.0, deck_top + pillar_h * 0.5, 0.0), Vector3(0.36, pillar_h, 0.36), COL_VERT_PILLAR, 0.18)
 	_box(r, "Accent", Vector3(0.0, MALL_COLUMN_HEIGHT - 0.05, 0.0), Vector3(0.44, 0.06, 0.44), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt_tall.tscn")
 
 func _gen_vertical_belt_hole() -> void:
-	# 垂直带在另一层的对应格（竖井上格）：传送带方格底板 + 中央正方形开口（浅色方框 + 深色方孔 + 方形方向色块 Accent），
-	# 不用三角箭头。上行带画在它上一层，下行带画在它自己这一层。
+	# 垂直带在另一层的对应格（竖井上格）：自带架子的传送带方格 + 带面上的中央正方形开口
+	# （浅色方框 + 深色方孔 + 方形方向色块 Accent），不用三角箭头。上行带画在它上一层，下行带画在它自己这一层。
 	var r := _root("VerticalBeltHole", VERTICAL_BELT_PREFAB)
-	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_BELT)
-	_box(r, "Rim", Vector3(0.0, 0.106, 0.0), Vector3(0.56, 0.012, 0.56), COL_HOLE_RIM)
-	_box(r, "Hole", Vector3(0.0, 0.112, 0.0), Vector3(0.42, 0.012, 0.42), COL_HOLE_DARK)
-	_box(r, "Accent", Vector3(0.0, 0.118, 0.0), Vector3(0.22, 0.012, 0.22), COL_VERT_UP, 0.35)
+	var deck_top: float = _add_belt_stand(r, COL_BELT)
+	_box(r, "Rim", Vector3(0.0, deck_top + 0.006, 0.0), Vector3(0.56, 0.012, 0.56), COL_HOLE_RIM)
+	_box(r, "Hole", Vector3(0.0, deck_top + 0.012, 0.0), Vector3(0.42, 0.012, 0.42), COL_HOLE_DARK)
+	_box(r, "Accent", Vector3(0.0, deck_top + 0.018, 0.0), Vector3(0.22, 0.012, 0.22), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt_hole.tscn")
 
 func _gen_machine() -> void:

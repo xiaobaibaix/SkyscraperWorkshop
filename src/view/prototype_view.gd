@@ -942,8 +942,8 @@ func _item_world_pos(d: Dictionary) -> Vector3:
 		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
 			var dv: Vector2i = Protocol.DIR_VECTORS[dir]
 			var off: float = t - 0.5
-			return base + Vector3(float(dv.x) * off, 0.30, float(dv.y) * off)
-	return base + Vector3(0.0, 0.30, 0.0)
+			return base + Vector3(float(dv.x) * off, 0.56, float(dv.y) * off)
+	return base + Vector3(0.0, 0.56, 0.0)
 
 func _read_milli(d: Dictionary) -> float:
 	if d.has("pos_milli") and (d["pos_milli"] is int or d["pos_milli"] is float):
