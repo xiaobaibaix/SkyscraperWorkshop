@@ -336,15 +336,31 @@ func test_ai_npc_ambient_spawn_rate_multiplier() -> void:
 	var s10 = w.get_system("S10_day_cycle")
 	ok(s10.from_dict({"day": 1, "phase": Protocol.PHASE_DAY, "phase_tick": 0, "day_ticks": 200, "night_ticks": 20, "tick_rate": 10}), "set short DAY")
 	var s12 = _s12(w)
-	ok(s12.get_ambient_rate_mult() >= 2.5, "ambient spawn rate multiplier is accelerated (%.2f)" % s12.get_ambient_rate_mult())
+	ok(s12.get_ambient_rate_mult() >= 20.0, "ambient spawn rate multiplier is accelerated (%.2f)" % s12.get_ambient_rate_mult())
 	ok(not s12.is_ambient_enabled(), "ambient spawning is opt-in in SimWorld")
-	s12.set_ambient_enabled(true)
-	w.step()
-	w.drain_events()
-	var spawned := 0
-	for _i in 25:
-		w.step()
-		for e in w.drain_events():
+	# 默认白班 6000 tick：目标生成间隔约 0.5–2 秒（5–20 tick）
+	var w2 := _make_world()
+	_setup_street(w2, false)
+	var s8b = w2.get_system("S8_customer")
+	if s8b != null and s8b.has_method("set_auto_spawn"):
+		s8b.set_auto_spawn(false)
+	var s10b = w2.get_system("S10_day_cycle")
+	ok(s10b.from_dict({"day": 1, "phase": Protocol.PHASE_DAY, "phase_tick": 0, "day_ticks": 6000, "night_ticks": 6000, "tick_rate": 10}), "set default-length DAY")
+	var s12b = _s12(w2)
+	s12b.set_ambient_enabled(true)
+	w2.step()
+	w2.drain_events()
+	var spawn_ticks: Array = []
+	for t in 60:
+		w2.step()
+		for e in w2.drain_events():
 			if (e as Dictionary).get("type", &"") == Protocol.EVT_CUSTOMER_SPAWNED and bool(((e as Dictionary)["payload"] as Dictionary).get("ai", false)):
-				spawned += 1
-	ok(spawned >= 3, "faster ambient rate spawns >=3 NPCs in 25 ticks, got %d" % spawned)
+				spawn_ticks.append(t + 1)
+		if spawn_ticks.size() >= 2:
+			break
+	ok(spawn_ticks.size() >= 2, "ambient spawning produces at least 2 NPCs quickly")
+	if spawn_ticks.size() >= 2:
+		var first_ticks: int = int(spawn_ticks[0])
+		var gap: int = int(spawn_ticks[1]) - int(spawn_ticks[0])
+		ok(first_ticks <= 20, "first ambient NPC appears within 2s (%d ticks)" % first_ticks)
+		ok(gap >= 5 and gap <= 25, "ambient NPC spawn gap is around 0.5-2s (%d ticks)" % gap)

@@ -38,11 +38,11 @@ const BROWSE_TICKS_MIN := 14
 const BROWSE_TICKS_MAX := 30
 const JITTER_MIN := 0.85
 const JITTER_MAX := 1.15
-const AMBIENT_FIRST_MIN := 0.15
-const AMBIENT_FIRST_MAX := 0.35
+const AMBIENT_FIRST_MIN := 0.45
+const AMBIENT_FIRST_MAX := 0.95
 ## 自动环境 NPC 生成速率倍率（相对“白班 tick 数 / 总需求”的基准间隔；balance.json 的
-## npc_ambient_spawn_rate_mult 可覆盖，默认 3 倍 → 默认布局约每 12.5 秒一个）
-const DEFAULT_AMBIENT_RATE_MULT := 3.0
+## npc_ambient_spawn_rate_mult 可覆盖，默认 24 倍 → 默认布局约每 1.3–1.8 秒一个，第一个约 0.7–1.5 秒）
+const DEFAULT_AMBIENT_RATE_MULT := 24.0
 const RETRY_TICKS := 5
 const SAVE_VERSION := 1
 
@@ -82,7 +82,7 @@ func setup(world) -> void:
 				_tick_rate = maxi(1, int((bal as Dictionary).get("tick_rate", DEFAULT_TICK_RATE)))
 				var rm = (bal as Dictionary).get("npc_ambient_spawn_rate_mult", DEFAULT_AMBIENT_RATE_MULT)
 				if rm is int or rm is float:
-					_ambient_rate_mult = clampf(float(rm), 0.1, 20.0)
+					_ambient_rate_mult = clampf(float(rm), 0.1, 200.0)
 	_build_tree_from_data()
 
 func step(_tick: int) -> void:
