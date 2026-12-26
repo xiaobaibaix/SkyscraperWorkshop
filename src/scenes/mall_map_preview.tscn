@@ -46,8 +46,8 @@ far = 500.0
 [node name="FloorCamera" type="Camera3D" parent="." unique_id=518550530]
 transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 57.901688, 0)
 fov = 50.0
-near = 56.35169
-far = 356.35168
+near = 56.33169
+far = 356.33168
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1876355328]
 transform = Transform3D(0.7880108, 0.48514786, -0.37903908, 0, 0.6156615, 0.7880107, 0.6156615, -0.62096095, 0.4851479, 0, 0, 0)

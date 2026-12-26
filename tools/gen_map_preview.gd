@@ -294,7 +294,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 			total_room_doors += int(rc.get("doors", 0))
 
 	# ---- 顶楼楼顶：盖住顶层（最后一层）平面的一整块屋面板，底面落在顶层柱/墙顶（1.56）上、顶面 +0.12 ----
-	# 挂在顶层 Floor_N 节点下（局部 y = COLUMN_HEIGHT + ROOF_THICKNESS）；楼层俯视顶层的 near 切面在 1.55，
+	# 挂在顶层 Floor_N 节点下（局部 y = COLUMN_HEIGHT + ROOF_THICKNESS）；楼层俯视顶层的 near 切面在 1.57，
 	# 会把屋顶裁掉，不影响看顶层内部；鸟瞰时则是完整的楼顶。
 	var roof_count := 0
 	if top_floor_node != null:
@@ -436,7 +436,7 @@ func _add_overview_camera(root: Node3D, w: int, h: int, floors_count: int, story
 	root.set_meta("overview_pivot", target)
 
 ## 楼层俯视相机：透视正俯视（朝向固定），初始取景 1F。相机高度由视场角反推出能完整看到楼层的距离；
-## near 放在 1F 柱/墙顶略下（上一层楼板底面之下），把上面楼层裁掉；far 放得很远，下层外墙在可见的透视角度下仍能看到。
+## near 放在 1F 柱/墙顶略上（1.56 顶盖完整露出，上一层的楼板顶面在 1.68 被裁掉）；far 放得很远，下层外墙在可见的透视角度下仍能看到。
 ## 预览脚本切层/缩放时升降相机高度，并按层底高度同步更新 near/far（裁剪面始终钉在目标层屋顶）。
 func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
 	var cam := Camera3D.new()
@@ -447,7 +447,7 @@ func _add_floor_camera(root: Node3D, w: int, h: int) -> void:
 	var cam_height := visible_h / (2.0 * tan(deg_to_rad(FLOOR_CAM_FOV * 0.5)))
 	var top_down := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
 	var base_y := 0.0
-	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
+	var cut_y := base_y + COLUMN_HEIGHT + CLIP_EPS
 	var cam_y := base_y + cam_height
 	cam.transform = Transform3D(top_down, Vector3(0.0, cam_y, 0.0))
 	cam.near = cam_y - cut_y

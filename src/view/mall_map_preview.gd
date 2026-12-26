@@ -29,7 +29,8 @@ const OVERVIEW_PITCH_MAX := 1.50
 
 ## 与预制体一致：承重柱 / 墙高度。
 const COLUMN_HEIGHT := 1.56
-## 裁剪面贴在本层柱/墙顶略下一点，避免切到上一层楼板底面（楼板底面 = 本层柱顶 = base + 1.56）。
+## 裁剪面贴在本层柱/墙顶略上一点：柱/墙顶盖顶面正好在 1.56（柱高 = 墙高），near 必须 >= 1.56 才不会把顶盖切掉；
+## 上一层楼板占 1.56..1.68：底面朝下（俯视时为背面被剔除），顶面在 1.68 被 near 裁掉，所以略高于 1.56 不会挡住俯视。
 const CLIP_EPS := 0.01
 ## 远裁剪面放得很远：保留下面楼层的外墙（透视可见的立面），体现高度感。
 const FAR_EXTEND := 300.0
@@ -252,14 +253,14 @@ func set_floor_index(index: int) -> void:
 	_apply_floor_view()
 
 ## 楼层俯视相机的动态视锥：相机高度 = 目标层楼面 base + _floor_cam_above（升层/缩放时升降）；
-## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT - CLIP_EPS（始终钉在目标层柱/墙顶略下，
-## 在上一层楼板底面之下，把上面楼层裁掉）；far = near + FAR_EXTEND（很远），下面楼层的外墙不裁，
+## near = 相机高度 - 裁剪面高度，裁剪面高度 = base + COLUMN_HEIGHT + CLIP_EPS（始终钉在目标层柱/墙顶略上，
+## 让柱/墙顶盖完整露出，同时把上面楼层裁掉）；far = near + FAR_EXTEND（很远），下面楼层的外墙不裁，
 ## 透视下斜着看到的立面仍可见，营造高度感。
 func _apply_floor_view() -> void:
 	if _floor_cam == null:
 		return
 	var base_y := _floor_base_y(_floor_index)
-	var cut_y := base_y + COLUMN_HEIGHT - CLIP_EPS
+	var cut_y := base_y + COLUMN_HEIGHT + CLIP_EPS
 	var cam_y := base_y + _floor_cam_above
 	_floor_cam.near = maxf(0.01, cam_y - cut_y)
 	_floor_cam.far = _floor_cam.near + FAR_EXTEND
