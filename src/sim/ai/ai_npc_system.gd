@@ -33,6 +33,9 @@ const MAX_NPCS := 64
 const MAX_SPAWNS_PER_TICK := 4
 const MAX_SHOPPING := 3
 const CHECKOUT_WAIT_LIMIT := 80
+## 到达店铺门口后站着挑选商品的时长（tick，10Hz）：1.4–3.0 秒
+const BROWSE_TICKS_MIN := 14
+const BROWSE_TICKS_MAX := 30
 const JITTER_MIN := 0.85
 const JITTER_MAX := 1.15
 const AMBIENT_FIRST_MIN := 0.15
@@ -404,6 +407,7 @@ func _act_pick_shop(ctx: Dictionary) -> int:
 		n["to_floor"] = int(n["floor"])
 		n["to_cell"] = n["cell"]
 		n["path_broken"] = false
+		n["browse_left"] = -1
 		n["state"] = "shop"
 		return BT.SUCCESS
 	n["shopping_left"] = 0
@@ -440,6 +444,23 @@ func _act_move_to_shop(ctx: Dictionary) -> int:
 			return BT.FAILURE
 		if not arrived:
 			return BT.RUNNING
+		# 刚走到店铺门口：站定挑选商品（停留 BROWSE_TICKS_MIN..MAX 个 tick），不立刻购买
+		n["to_floor"] = int(n["floor"])
+		n["to_cell"] = n["cell"]
+		n["pos_milli"] = 0
+		n["browse_left"] = BROWSE_TICKS_MIN + _rng().randi_range(0, BROWSE_TICKS_MAX - BROWSE_TICKS_MIN)
+		n["state"] = "browse"
+		return BT.RUNNING
+	# 已站在店门口：还没开始挑选（如读档/直接落点）则先开始计时
+	if int(n.get("browse_left", -1)) < 0:
+		n["browse_left"] = BROWSE_TICKS_MIN + _rng().randi_range(0, BROWSE_TICKS_MAX - BROWSE_TICKS_MIN)
+		n["state"] = "browse"
+		return BT.RUNNING
+	if int(n.get("browse_left", 0)) > 0:
+		n["browse_left"] = int(n["browse_left"]) - 1
+		n["state"] = "browse"
+		if int(n["browse_left"]) > 0:
+			return BT.RUNNING
 	return _finish_shop_visit(n)
 
 func _finish_shop_visit(n: Dictionary) -> int:
@@ -462,6 +483,7 @@ func _finish_shop_visit(n: Dictionary) -> int:
 			n["bought_count"] = int(n.get("bought_count", 0)) + 1
 	n["shopping_left"] = maxi(0, int(n.get("shopping_left", 0)) - 1)
 	_clear_target(n)
+	n["browse_left"] = -1
 	n["state"] = "walk"
 	return BT.SUCCESS
 
@@ -792,6 +814,7 @@ func _spawn_npc(npc_id: int, floor_i: int, cell: Vector2i, preferred_item: Strin
 		"path_broken": false,
 		"visited_shops": [],
 		"checkout_wait": 0,
+		"browse_left": -1,
 		"state": "enter",
 		"bought_count": 0,
 		"_dead": false,
@@ -969,7 +992,14 @@ func get_npc_positions() -> Array:
 		var pm := clampf(float(int(n.get("pos_milli", 0))) / 1000.0, 0.0, 1.0)
 		var fx := float(cell.x) + float(tcell.x - cell.x) * pm
 		var fy := float(cell.y) + float(tcell.y - cell.y) * pm
-		out.append({
+		var facing_yaw = null
+		if String(n.get("state", "")) == "browse" and String(n.get("target_kind", "")) == "shop":
+			var tsc: Vector2i = n.get("target_shop_cell", cell)
+			var fdx := float(tsc.x - cell.x)
+			var fdz := float(tsc.y - cell.y)
+			if fdx * fdx + fdz * fdz > 0.0001:
+				facing_yaw = atan2(-fdx, -fdz)
+		var entry := {
 			"id": int(n.get("id", 0)),
 			"npc_id": int(n.get("npc_id", 0)),
 			"floor": int(n.get("floor", 0)),
@@ -986,7 +1016,10 @@ func get_npc_positions() -> Array:
 			"cart_count": (n.get("cart", []) as Array).size(),
 			"checked_out": bool(n.get("checked_out", false)),
 			"leaving": bool(n.get("leaving", false)),
-		})
+		}
+		if facing_yaw != null:
+			entry["facing_yaw"] = float(facing_yaw)
+		out.append(entry)
 	return out
 
 # ============================================================================
@@ -1045,6 +1078,7 @@ func to_dict() -> Dictionary:
 			"path_idx": int(n.get("path_idx", 0)),
 			"visited_shops": visited_out,
 			"checkout_wait": int(n.get("checkout_wait", 0)),
+			"browse_left": int(n.get("browse_left", -1)),
 			"state": String(n.get("state", "")),
 			"bought_count": int(n.get("bought_count", 0)),
 		})
@@ -1146,6 +1180,7 @@ func from_dict(d: Dictionary) -> bool:
 			"path_broken": false,
 			"visited_shops": visited,
 			"checkout_wait": maxi(0, int(it.get("checkout_wait", 0))),
+			"browse_left": int(it.get("browse_left", -1)),
 			"state": String(it.get("state", "")),
 			"bought_count": maxi(0, int(it.get("bought_count", 0))),
 			"_dead": false,

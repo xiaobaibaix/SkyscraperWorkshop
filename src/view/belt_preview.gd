@@ -2050,13 +2050,16 @@ func _update_ai_npcs(delta: float = 0.0) -> void:
 		var idv := int(d.get("id", 0))
 		var prev_id := int(node.get_meta("ai_npc_id", -1))
 		var was_visible := node.visible
-		# 朝向目标：按模拟位置差计算，再每帧平滑转向
-		var prev = _ai_npc_facing.get(idv, null)
-		if prev is Vector3:
-			var sdx := px - (prev as Vector3).x
-			var sdz := pz - (prev as Vector3).z
-			if sdx * sdx + sdz * sdz > 0.0004:
-				_ai_npc_yaw[idv] = atan2(-sdx, -sdz)
+		# 朝向目标：站在店门口挑选时面向店铺；行走时按模拟位置差计算，再每帧平滑转向
+		if d.has("facing_yaw"):
+			_ai_npc_yaw[idv] = float(d["facing_yaw"])
+		else:
+			var prev = _ai_npc_facing.get(idv, null)
+			if prev is Vector3:
+				var sdx := px - (prev as Vector3).x
+				var sdz := pz - (prev as Vector3).z
+				if sdx * sdx + sdz * sdz > 0.0004:
+					_ai_npc_yaw[idv] = atan2(-sdx, -sdz)
 		_ai_npc_facing[idv] = Vector3(px, py, pz)
 		# 位置：同一 NPC 连续帧用指数平滑；新复用节点/首次出现直接对齐
 		if delta <= 0.0 or prev_id != idv or not was_visible:

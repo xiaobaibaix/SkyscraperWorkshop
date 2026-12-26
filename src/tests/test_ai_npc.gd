@@ -132,6 +132,9 @@ func test_ai_npc_lifecycle_picks_stocked_shop_and_leaves() -> void:
 	var sales: Array = []
 	var lefts: Array = []
 	var moved := false
+	var saw_browse := false
+	var browse_ticks := 0
+	var browse_moving := false
 	var start_x := float((pos0[0] as Dictionary).get("x", 0.0))
 	for _i in 140:
 		w.step()
@@ -145,10 +148,19 @@ func test_ai_npc_lifecycle_picks_stocked_shop_and_leaves() -> void:
 				lefts.append(e)
 		if s12.get_npc_count() > 0:
 			for p in s12.get_npc_positions():
-				if absf(float((p as Dictionary).get("x", 0.0)) - start_x) > 0.2:
+				var pd: Dictionary = p
+				if absf(float(pd.get("x", 0.0)) - start_x) > 0.2:
 					moved = true
+				if String(pd.get("state", "")) == "browse":
+					saw_browse = true
+					browse_ticks += 1
+					if int(pd.get("pos_milli", 0)) != 0:
+						browse_moving = true
 	eq(spawned, 1, "EVT_CUSTOMER_SPAWNED emitted once")
 	ok(moved, "AI NPC moved from spawn point")
+	ok(saw_browse, "AI NPC stops at shop front to browse before buying")
+	ok(browse_ticks >= 8, "AI NPC stands at shop front for several ticks (browse_ticks=%d)" % browse_ticks)
+	ok(not browse_moving, "AI NPC stays still while browsing (pos_milli == 0)")
 	eq(sales.size(), 1, "AI NPC bought one item at the stocked shop")
 	if sales.size() == 1:
 		var sp: Dictionary = (sales[0] as Dictionary)["payload"]
