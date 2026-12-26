@@ -2,9 +2,9 @@ extends "res://src/sim/system_base.gd"
 ## S2 ItemLogistics — 物品池（ItemPool）+ 平面传送带 / 分流器 / 合流器。
 ##
 ## 所有权：ItemPool（全部物品实体，ENTITY_ITEM）；TILE_BELT / TILE_SPLITTER / TILE_MERGER / TILE_BRIDGE_BELT 上的物品搬运。
-## 平层跨带（TILE_BRIDGE_BELT）：锚点格是上坡段，跨过前方 1 格（该格可走另一条平面带），在前方第 3 格落地出口；
-##   本模块把它当作一条 3 格长的平面带：记录在锚点格，入口从后方进入（pos 0），出口 = 锚点 + 3×DIR_VECTORS[dir]；
-##   落地格（锚点 + 2×dir）属于同一条跨带、不是入口（grid.get_anchor 归一化到锚点）。
+## 平层跨带（TILE_BRIDGE_BELT）：锚点格是上坡段，跨过前方 span 格（meta.span，默认 1；被跨越的格可走其它平面带），
+##   在前方第 span+2 格落地出口；本模块把它当作一条 (span+2) 格长的平面带：记录在锚点格，入口从后方进入（pos 0），
+##   出口 = 落地格 + 1 格（落地格 = 锚点 + (span+1)×dir）；落地格属于同一条跨带、不是入口（grid.get_anchor 归一化到锚点）。
 ## TILE_VERTICAL_BELT 归 S3；机器/货源归 S4；货架归 S7；回收设施归 S5。
 ##
 ## 平面传送带模型：
@@ -583,6 +583,13 @@ func _front_cell(rec: Dictionary) -> Vector2i:
 	var cell: Vector2i = rec["cell"]
 	var dir: int = int(rec["dir"])
 	if int(rec["kind"]) == Protocol.TILE_BRIDGE_BELT:
+		# 跨带：出口 = 落地格 + 1 格（落地格 = 锚点 + (span+1) 格，span 存在 S1 布局里）
+		var grid = _get_grid()
+		if grid != null and grid.has_method("get_cells"):
+			var cells = grid.get_cells(int(rec["floor"]), cell)
+			if cells is Array and (cells as Array).size() >= 2:
+				var landing: Vector2i = cells[1]
+				return landing + Protocol.DIR_VECTORS[dir]
 		return cell + Protocol.DIR_VECTORS[dir] * 3
 	return cell + Protocol.DIR_VECTORS[dir]
 
@@ -1015,14 +1022,14 @@ func _merger_port_ready(rec: Dictionary, port: int) -> bool:
 	var floor: int = int(rec["floor"])
 	var cell: Vector2i = rec["cell"]
 	var dir: int = int(rec["dir"])
-	# 上游可能在 1 格外（普通带 / 分流器）或 3 格外（跨带：锚点 + 3×dir = 本合流器）
+	# 上游可能在 1 格外（普通带 / 分流器）或更远处（跨带：锚点 + (span+2)×dir = 本合流器，span 最长 12）
 	var step: Vector2i
 	if port == 0:
 		step = Protocol.DIR_VECTORS[dir]
 	else:
 		step = -Protocol.DIR_VECTORS[(dir + 1) % 4]
 	var nrec = null
-	for dist in [1, 3]:
+	for dist in range(1, 16):
 		var cand = _cells.get(_key(floor, cell - step * dist), null)
 		if cand == null:
 			continue

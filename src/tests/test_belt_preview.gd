@@ -355,8 +355,8 @@ func test_belt_preview_scene_builds() -> void:
 		if f1 != null and f2 != null:
 			ok(absf(f1.position.y) < 1e-4, "Floor_1 at y=0")
 			ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 at y=story_height (1.68)")
-			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 1 条 + 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 36
-			eq(f1.get_child_count(), 36, "Floor_1 should hold 31 belts + splitter + merger + 1 bridge + 2 vertical shafts")
+			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 3 块（上坡 + 平跨 + 下坡）+ 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 38
+			eq(f1.get_child_count(), 38, "Floor_1 should hold 31 belts + splitter + merger + 3 bridge pieces + 2 vertical shafts")
 			# 2F：4 条平带（42..45,11）+ 下行带开口 (46,11) + 1F 上行带在上层的开口 (41,11) = 6
 			eq(f2.get_child_count(), 6, "Floor_2 should hold 4 belts + down opening (46,11) + up opening (41,11)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
@@ -395,17 +395,27 @@ func test_belt_preview_scene_builds() -> void:
 				eq((belt_2.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_EAST), "2F belt (42,11) arrow east")
 			ok(f1.get_node_or_null("Splitter_1_38_11") != null, "splitter prefab on 1F")
 			ok(f1.get_node_or_null("Merger_1_38_14") != null, "merger prefab on 1F")
-			var bridge := f1.get_node_or_null("Bridge_1_37_13") as Node3D
-			ok(bridge != null, "bridge prefab Bridge_1_37_13 on 1F at anchor (37,13)")
-			if bridge != null:
-				eq(bridge.scene_file_path, "res://src/prefabs/logistics/bridge_belt.tscn", "bridge uses bridge_belt prefab")
-				ok(absf(bridge.rotation.y) < 1e-4, "east bridge yaw is 0")
-				ok(absf(bridge.position.x - (37.0 - 40.0 + 0.5)) < 1e-4, "bridge x at anchor cell centre")
-				ok(absf(bridge.position.z - (13.0 - 24.0 + 0.5)) < 1e-4, "bridge z at anchor cell centre")
-				ok(bridge.get_node_or_null("Span") is MeshInstance3D, "bridge prefab has the elevated Span deck")
-				ok(bridge.get_node_or_null("RampUp") is MeshInstance3D, "bridge prefab has RampUp")
-				ok(bridge.get_node_or_null("RampDown") is MeshInstance3D, "bridge prefab has RampDown")
-				ok(bridge.get_node_or_null("Arrow") is MeshInstance3D, "bridge prefab has Arrow")
+			var b_up := f1.get_node_or_null("BridgeUp_1_37_13") as Node3D
+			var b_span := f1.get_node_or_null("BridgeSpan_1_38_13") as Node3D
+			var b_down := f1.get_node_or_null("BridgeDown_1_39_13") as Node3D
+			ok(b_up != null, "bridge ramp-up BridgeUp_1_37_13 on 1F at anchor (37,13)")
+			ok(b_span != null, "bridge span BridgeSpan_1_38_13 on 1F over (38,13)")
+			ok(b_down != null, "bridge ramp-down BridgeDown_1_39_13 on 1F at landing (39,13)")
+			if b_up != null:
+				eq(b_up.scene_file_path, "res://src/prefabs/logistics/bridge_ramp_up.tscn", "ramp-up uses bridge_ramp_up prefab")
+				ok(absf(b_up.rotation.y) < 1e-4, "east bridge ramp-up yaw is 0")
+				ok(absf(b_up.position.x - (37.0 - 40.0 + 0.5)) < 1e-4, "ramp-up x at anchor cell centre")
+				ok(absf(b_up.position.z - (13.0 - 24.0 + 0.5)) < 1e-4, "ramp-up z at anchor cell centre")
+				ok(b_up.get_node_or_null("Ramp") is MeshInstance3D, "ramp-up prefab has Ramp")
+			if b_span != null:
+				eq(b_span.scene_file_path, "res://src/prefabs/logistics/bridge_span.tscn", "span uses bridge_span prefab")
+				ok(absf(b_span.position.x - (38.0 - 40.0 + 0.5)) < 1e-4, "span x at crossed cell centre")
+				ok(absf(b_span.position.z - (13.0 - 24.0 + 0.5)) < 1e-4, "span z at crossed cell centre")
+				ok(b_span.get_node_or_null("Deck") is MeshInstance3D, "span prefab has Deck")
+				ok(b_span.get_node_or_null("Arrow") is MeshInstance3D, "span prefab has Arrow")
+			if b_down != null:
+				eq(b_down.scene_file_path, "res://src/prefabs/logistics/bridge_ramp_down.tscn", "ramp-down uses bridge_ramp_down prefab")
+				ok(absf(b_down.position.x - (39.0 - 40.0 + 0.5)) < 1e-4, "ramp-down x at landing cell centre")
 	inst.free()
 
 func test_belt_preview_item_position_mapping() -> void:
@@ -791,23 +801,42 @@ func test_belt_preview_hover_preview() -> void:
 	ok(hv != null, "Hover_vertical_belt should exist")
 	if hv != null:
 		eq(hv.scene_file_path, HOLE_PREFAB, "down vertical belt hover uses the floor opening prefab")
-	# 跨带悬停：预制体 bridge_belt，朝东 yaw 0；旋转到朝南后 yaw -90°
+	# 跨带悬停：按跨越格数拼出整条跨带（上坡 + 平跨 + 下坡）；朝东时在锚点东侧依次排开，朝南时绕 Y 旋转 -90°
 	inst.select_tool("bridge_belt")
 	inst._set_hover(Vector2i(44, 16))
 	var hb := hr.get_node_or_null("Hover_bridge_belt") as Node3D if hr != null else null
 	ok(hb != null, "Hover_bridge_belt should exist")
 	ok(inst.is_hover_valid(), "bridge hover on empty cells is valid")
 	if hb != null:
-		eq(hb.scene_file_path, "res://src/prefabs/logistics/bridge_belt.tscn", "bridge hover uses bridge_belt prefab")
-		ok(absf(hb.rotation.y) < 1e-4, "east bridge hover yaw is 0")
+		eq(hb.get_child_count(), 3, "span 1 bridge hover has 3 pieces (ramp-up + span + ramp-down)")
+		if hb.get_child_count() == 3:
+			var p0 := hb.get_child(0) as Node3D
+			var p1 := hb.get_child(1) as Node3D
+			var p2 := hb.get_child(2) as Node3D
+			eq(p0.scene_file_path, "res://src/prefabs/logistics/bridge_ramp_up.tscn", "hover piece 0 is ramp-up")
+			eq(p1.scene_file_path, "res://src/prefabs/logistics/bridge_span.tscn", "hover piece 1 is span")
+			eq(p2.scene_file_path, "res://src/prefabs/logistics/bridge_ramp_down.tscn", "hover piece 2 is ramp-down")
+			ok(absf(p1.position.x - 1.0) < 1e-4, "east hover span offset +1 cell on x")
+			ok(absf(p2.position.x - 2.0) < 1e-4, "east hover ramp-down offset +2 cells on x")
+			ok(absf(p1.rotation.y) < 1e-4, "east hover pieces yaw 0")
+	inst.set_bridge_span(2)
+	inst._set_hover(Vector2i(44, 16))
+	var hb_s2 := hr.get_node_or_null("Hover_bridge_belt") as Node3D if hr != null else null
+	ok(hb_s2 != null and hb_s2.get_child_count() == 4, "span 2 bridge hover has 4 pieces")
+	inst.set_bridge_span(1)
 	inst.rotate_tool()
 	inst._set_hover(Vector2i(44, 16))
 	ok(inst.is_hover_valid(), "south bridge hover on (44,16) is valid")
 	var hb2 := hr.get_node_or_null("Hover_bridge_belt") as Node3D if hr != null else null
-	if hb2 != null:
-		ok(absf(hb2.rotation.y - (-PI * 0.5)) < 1e-4, "south bridge hover yaw is -90°")
-	# 跨带超出可建区域（2F (47,16) 朝东的跨越段 (48,16) 在大厅外）→ 红色不可放（重选工具复位朝东）
+	if hb2 != null and hb2.get_child_count() == 3:
+		var q1 := hb2.get_child(1) as Node3D
+		var q2 := hb2.get_child(2) as Node3D
+		ok(absf(q1.rotation.y - (-PI * 0.5)) < 1e-4, "south hover pieces yaw -90°")
+		ok(absf(q1.position.z - 1.0) < 1e-4, "south hover span offset +1 cell on z")
+		ok(absf(q2.position.z - 2.0) < 1e-4, "south hover ramp-down offset +2 cells on z")
+	# 跨带超出可建区域（2F (47,16) 朝东的跨越段 (48,16) 在大厅外）→ 红色不可放（重选工具复位朝东、跨越格数复位 1）
 	inst.select_tool("bridge_belt")
+	eq(inst.get_bridge_span(), 1, "reselecting the bridge tool resets span to 1")
 	inst._set_hover(Vector2i(47, 16))
 	ok(not inst.is_hover_valid(), "bridge hover whose span leaves the hall shows invalid (red)")
 	# 拆除工具：空格无预览，有格显示红色方块
@@ -913,7 +942,7 @@ func test_belt_preview_buildable_area_only() -> void:
 	eq(inst.get_place_failure_count(), 0, "demo tiles should all be inside buildable areas")
 	inst.free()
 
-## 跨带建造交互：放置（锚点 + 落地格两格）、跨越段下面只能放平面带、方向、从落地格拆除、悬停预览。
+## 跨带建造交互：放置（锚点 + 落地格两格）、跨越段下面只能放平面带、方向、跨越格数（[ / ]）、从落地格拆除。
 func test_belt_preview_bridge_tool() -> void:
 	var inst = _new_preview()
 	if inst == null:
@@ -933,25 +962,33 @@ func test_belt_preview_bridge_tool() -> void:
 	inst._mall._floor_index = 1
 	inst.select_tool("bridge_belt")
 	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "bridge default dir east")
+	eq(inst.get_bridge_span(), 1, "bridge default span is 1")
 	ok(inst.place_at(Vector2i(44, 16)), "bridge should place on empty 2F cells")
 	eq(int(grid.get_kind(1, Vector2i(44, 16))), Protocol.TILE_BRIDGE_BELT, "bridge anchor recorded at (44,16)")
 	eq(int(grid.get_kind(1, Vector2i(46, 16))), Protocol.TILE_BRIDGE_BELT, "bridge landing recorded at (46,16)")
 	eq(int(grid.get_kind(1, Vector2i(45, 16))), Protocol.TILE_EMPTY, "span cell (45,16) stays empty")
 	eq(grid.get_anchor(1, Vector2i(46, 16)), Vector2i(44, 16), "landing cell anchors to (44,16)")
 	ok(grid.is_under_bridge(1, Vector2i(45, 16)), "(45,16) is under the bridge span")
+	eq(int(grid.get_bridge_span(1, Vector2i(44, 16))), 1, "grid records span 1")
 	eq(inst.get_tile_count(), count0 + 1, "bridge counts as one placed object")
-	var br_node := f2.get_node_or_null("Bridge_2_44_16") as Node3D
-	ok(br_node != null, "Bridge_2_44_16 prefab spawned on Floor_2")
-	if br_node != null:
-		eq(br_node.scene_file_path, "res://src/prefabs/logistics/bridge_belt.tscn", "placed bridge uses bridge_belt prefab")
-		ok(absf(br_node.rotation.y) < 1e-4, "east bridge yaw is 0")
-		ok(absf(br_node.position.x - (44.0 - 40.0 + 0.5)) < 1e-4, "bridge node at anchor cell centre x")
-		ok(absf(br_node.position.z - (16.0 - 24.0 + 0.5)) < 1e-4, "bridge node at anchor cell centre z")
+	var b_up := f2.get_node_or_null("BridgeUp_2_44_16") as Node3D
+	var b_span := f2.get_node_or_null("BridgeSpan_2_45_16") as Node3D
+	var b_down := f2.get_node_or_null("BridgeDown_2_46_16") as Node3D
+	ok(b_up != null, "BridgeUp_2_44_16 spawned on Floor_2")
+	ok(b_span != null, "BridgeSpan_2_45_16 spawned on Floor_2")
+	ok(b_down != null, "BridgeDown_2_46_16 spawned on Floor_2")
+	if b_up != null:
+		eq(b_up.scene_file_path, "res://src/prefabs/logistics/bridge_ramp_up.tscn", "ramp-up uses bridge_ramp_up prefab")
+		ok(absf(b_up.rotation.y) < 1e-4, "east bridge ramp-up yaw is 0")
+		ok(absf(b_up.position.x - (44.0 - 40.0 + 0.5)) < 1e-4, "ramp-up node at anchor cell centre x")
+		ok(absf(b_up.position.z - (16.0 - 24.0 + 0.5)) < 1e-4, "ramp-up node at anchor cell centre z")
+	if b_down != null:
+		ok(absf(b_down.position.x - (46.0 - 40.0 + 0.5)) < 1e-4, "ramp-down node at landing cell centre x")
 	# 跨越段下面可以走一条平面带
 	inst.select_tool("belt")
 	ok(inst.place_at(Vector2i(45, 16)), "flat belt can be placed under the bridge span")
 	ok(f2.get_node_or_null("Belt_2_45_16") != null, "Belt_2_45_16 spawned under the bridge")
-	# 第二条跨带：跨越段下面不能放其它建筑，但可以放平面带
+	# 第二条跨带：跨越段下面不能放其它建筑，但可以放平面带家族
 	inst.select_tool("bridge_belt")
 	ok(inst.place_at(Vector2i(44, 19)), "second bridge places at (44,19) east")
 	inst.select_tool("vertical_belt")
@@ -974,31 +1011,88 @@ func test_belt_preview_bridge_tool() -> void:
 	ok(inst.place_at(Vector2i(45, 18), 1), "vertical belt at 2F (45,18) as span obstacle")
 	inst.select_tool("bridge_belt")
 	not_ok(inst.place_at(Vector2i(44, 18)), "bridge cannot span over a vertical belt")
-	# 朝南的跨带：锚点 (40,16) → 跨越段 (40,17) → 落地格 (40,18)，节点绕 Y 旋转 -90°
+	# 朝南的跨带：锚点 (40,16) → 跨越段 (40,17) → 落地格 (40,18)，三块都绕 Y 旋转 -90°
 	inst.rotate_tool()
 	eq(inst.get_tool_dir(), Protocol.DIR_SOUTH, "bridge tool rotated to south")
 	ok(inst.place_at(Vector2i(40, 16)), "south bridge places at (40,16)")
 	eq(int(grid.get_kind(1, Vector2i(40, 18))), Protocol.TILE_BRIDGE_BELT, "south bridge landing at (40,18)")
 	eq(grid.get_anchor(1, Vector2i(40, 18)), Vector2i(40, 16), "south bridge landing anchors to (40,16)")
 	ok(grid.is_under_bridge(1, Vector2i(40, 17)), "(40,17) is under the south bridge span")
-	var br_s := f2.get_node_or_null("Bridge_2_40_16") as Node3D
-	ok(br_s != null, "Bridge_2_40_16 prefab spawned on Floor_2")
+	var br_s := f2.get_node_or_null("BridgeUp_2_40_16") as Node3D
+	ok(br_s != null, "BridgeUp_2_40_16 spawned on Floor_2")
 	if br_s != null:
 		ok(absf(br_s.rotation.y - (-PI * 0.5)) < 1e-4, "south bridge yaw is -90°, got %.3f" % br_s.rotation.y)
-	# 拆除：从落地格拆第一条跨带 → 锚点与落地格都清空、节点移除
+	var br_s_span := f2.get_node_or_null("BridgeSpan_2_40_17") as Node3D
+	var br_s_down := f2.get_node_or_null("BridgeDown_2_40_18") as Node3D
+	ok(br_s_span != null and br_s_down != null, "south bridge span and ramp-down spawned")
+	if br_s_span != null:
+		ok(absf(br_s_span.position.z - (17.0 - 24.0 + 0.5)) < 1e-4, "south span at crossed cell (40,17)")
+	# 跨越格数调整：[ / ]（以及 - / =）；重选工具复位 1
+	inst.select_tool("bridge_belt")
+	eq(inst.get_bridge_span(), 1, "selecting the bridge tool resets span to 1")
+	inst._input(_key_event(KEY_BRACKETRIGHT))
+	eq(inst.get_bridge_span(), 2, "] increases the bridge span")
+	inst._input(_key_event(KEY_EQUAL))
+	eq(inst.get_bridge_span(), 3, "= also increases the bridge span")
+	inst._input(_key_event(KEY_BRACKETLEFT))
+	eq(inst.get_bridge_span(), 2, "[ decreases the bridge span")
+	inst._input(_key_event(KEY_MINUS))
+	eq(inst.get_bridge_span(), 1, "- also decreases the bridge span")
+	inst._input(_key_event(KEY_BRACKETLEFT))
+	eq(inst.get_bridge_span(), 1, "span never goes below 1")
+	inst.set_bridge_span(99)
+	eq(inst.get_bridge_span(), 12, "span clamps to MAX_BRIDGE_SPAN (12)")
+	# 多格跨越：跨 2 格（锚点 (36,22) → 跨越 (37,22)(38,22) → 落地 (39,22)），桥下两条带都能走
+	inst.set_bridge_span(2)
+	ok(inst.place_at(Vector2i(36, 22)), "span-2 bridge places at (36,22) east")
+	eq(int(grid.get_kind(1, Vector2i(36, 22))), Protocol.TILE_BRIDGE_BELT, "span-2 anchor at (36,22)")
+	eq(int(grid.get_kind(1, Vector2i(39, 22))), Protocol.TILE_BRIDGE_BELT, "span-2 landing at (39,22)")
+	eq(int(grid.get_kind(1, Vector2i(37, 22))), Protocol.TILE_EMPTY, "first crossed cell (37,22) stays empty")
+	eq(int(grid.get_kind(1, Vector2i(38, 22))), Protocol.TILE_EMPTY, "second crossed cell (38,22) stays empty")
+	ok(grid.is_under_bridge(1, Vector2i(37, 22)) and grid.is_under_bridge(1, Vector2i(38, 22)), "both crossed cells are under the bridge")
+	not_ok(grid.is_under_bridge(1, Vector2i(39, 22)), "landing cell is not under the bridge")
+	eq(grid.get_anchor(1, Vector2i(39, 22)), Vector2i(36, 22), "span-2 landing anchors to (36,22)")
+	eq(int(grid.get_bridge_span(1, Vector2i(36, 22))), 2, "grid records span 2")
+	ok(f2.get_node_or_null("BridgeUp_2_36_22") != null, "BridgeUp_2_36_22 spawned")
+	ok(f2.get_node_or_null("BridgeSpan_2_37_22") != null, "BridgeSpan_2_37_22 spawned over the first crossed cell")
+	ok(f2.get_node_or_null("BridgeSpan_2_38_22") != null, "BridgeSpan_2_38_22 spawned over the second crossed cell")
+	ok(f2.get_node_or_null("BridgeDown_2_39_22") != null, "BridgeDown_2_39_22 spawned at the landing")
+	# 桥下两条带都能放
+	inst.select_tool("belt")
+	ok(inst.place_at(Vector2i(37, 22)), "flat belt under crossed cell 1 (37,22)")
+	ok(inst.place_at(Vector2i(38, 22)), "flat belt under crossed cell 2 (38,22)")
+	# 跨 3 格越出大厅：锚点 (44,22) → 跨越 (45,22)(46,22)(47,22) → 落地 (48,22) 在大厅外 → 拒绝
+	inst.select_tool("bridge_belt")
+	inst.set_bridge_span(3)
+	not_ok(inst.place_at(Vector2i(44, 22)), "span-3 bridge whose landing leaves the hall is rejected")
+	inst.set_bridge_span(2)
+	# 拆除：从落地格拆第一条跨带 → 锚点与落地格都清空、三块节点移除
 	inst.select_tool("demolish")
 	ok(inst.demolish_at(Vector2i(46, 16), 1), "demolish the first bridge via its landing cell")
 	eq(int(grid.get_kind(1, Vector2i(44, 16))), Protocol.TILE_EMPTY, "bridge anchor cleared")
 	eq(int(grid.get_kind(1, Vector2i(46, 16))), Protocol.TILE_EMPTY, "bridge landing cleared")
-	ok(f2.get_node_or_null("Bridge_2_44_16") == null, "Bridge_2_44_16 node removed")
+	ok(f2.get_node_or_null("BridgeUp_2_44_16") == null, "BridgeUp_2_44_16 node removed")
+	ok(f2.get_node_or_null("BridgeSpan_2_45_16") == null, "BridgeSpan_2_45_16 node removed")
+	ok(f2.get_node_or_null("BridgeDown_2_46_16") == null, "BridgeDown_2_46_16 node removed")
 	ok(f2.get_node_or_null("Belt_2_45_16") != null, "belt under the removed bridge stays")
 	ok(inst.demolish_at(Vector2i(44, 19), 1), "demolish the second bridge via its anchor")
-	ok(f2.get_node_or_null("Bridge_2_44_19") == null, "Bridge_2_44_19 node removed")
+	ok(f2.get_node_or_null("BridgeUp_2_44_19") == null, "BridgeUp_2_44_19 node removed")
 	ok(inst.demolish_at(Vector2i(40, 16), 1), "demolish the south bridge via its anchor")
-	ok(f2.get_node_or_null("Bridge_2_40_16") == null, "Bridge_2_40_16 node removed")
+	ok(f2.get_node_or_null("BridgeUp_2_40_16") == null, "BridgeUp_2_40_16 node removed")
+	ok(f2.get_node_or_null("BridgeSpan_2_40_17") == null, "BridgeSpan_2_40_17 node removed")
+	ok(f2.get_node_or_null("BridgeDown_2_40_18") == null, "BridgeDown_2_40_18 node removed")
+	# 拆除 span-2 跨带（从落地格）：4 块节点全移除，桥下两条带保留
+	ok(inst.demolish_at(Vector2i(39, 22), 1), "demolish the span-2 bridge via its landing cell")
+	ok(f2.get_node_or_null("BridgeUp_2_36_22") == null, "BridgeUp_2_36_22 node removed")
+	ok(f2.get_node_or_null("BridgeSpan_2_37_22") == null, "BridgeSpan_2_37_22 node removed")
+	ok(f2.get_node_or_null("BridgeSpan_2_38_22") == null, "BridgeSpan_2_38_22 node removed")
+	ok(f2.get_node_or_null("BridgeDown_2_39_22") == null, "BridgeDown_2_39_22 node removed")
+	ok(f2.get_node_or_null("Belt_2_37_22") != null and f2.get_node_or_null("Belt_2_38_22") != null, "belts under the removed span-2 bridge stay")
 	# 清理其它测试对象
 	ok(inst.demolish_at(Vector2i(45, 16), 1), "demolish belt under first bridge")
 	ok(inst.demolish_at(Vector2i(45, 19), 1), "demolish belt under second bridge")
 	ok(inst.demolish_at(Vector2i(45, 18), 1), "demolish the span obstacle vertical belt")
+	ok(inst.demolish_at(Vector2i(37, 22), 1), "demolish belt under crossed cell 1")
+	ok(inst.demolish_at(Vector2i(38, 22), 1), "demolish belt under crossed cell 2")
 	eq(inst.get_tile_count(), count0, "tile count back to the initial value after cleanup")
 	inst.free()

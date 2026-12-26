@@ -1106,3 +1106,46 @@ func test_bridge_belt_feeds_merger() -> void:
 			got_b = true
 	ok(got_a, "item from the bridge reaches the machine through the merger")
 	ok(got_b, "item from the side belt reaches the machine through the merger")
+
+func test_bridge_belt_multi_span_crosses_two_belts() -> void:
+	var ctx := _make_world()
+	var w = ctx["world"]
+	var s2 = ctx["s2"]
+	var s4: StubProd = ctx["s4"]
+	# 东西向：belt (1,2) east → 跨带 (2,2) 朝东 span 2（跨过 (3,2)(4,2)，落地 (5,2)）→ belt (6,2) east → 机器 (7,2)
+	# 两条南北向带从桥下穿过：(3,1)→(3,2)→(3,3)→机器 (3,4)；(4,1)→(4,2)→(4,3)→机器 (4,4)
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(1, 2), Protocol.DIR_EAST), "belt before bridge")
+	ok(_place(ctx, Protocol.TILE_BRIDGE_BELT, Vector2i(2, 2), Protocol.DIR_EAST, 0, {"span": 2}), "span-2 bridge east")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 2), Protocol.DIR_SOUTH), "ground belt 1 under the bridge")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(4, 2), Protocol.DIR_SOUTH), "ground belt 2 under the bridge")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(6, 2), Protocol.DIR_EAST), "belt after the landing")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(7, 2), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine at bridge exit")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 1), Protocol.DIR_SOUTH), "ground belt 1 north")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 3), Protocol.DIR_SOUTH), "ground belt 1 south")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(3, 4), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine under belt 1")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(4, 1), Protocol.DIR_SOUTH), "ground belt 2 north")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(4, 3), Protocol.DIR_SOUTH), "ground belt 2 south")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(4, 4), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine under belt 2")
+	var a: int = s2.create_item("wheat", 0)
+	var b: int = s2.create_item("flour", 0)
+	var c: int = s2.create_item("dough", 0)
+	ok(s2.try_accept(0, Vector2i(1, 2), a), "accept a before the bridge")
+	ok(s2.try_accept(0, Vector2i(3, 1), b), "accept b on ground belt 1")
+	ok(s2.try_accept(0, Vector2i(4, 1), c), "accept c on ground belt 2")
+	_run(w, 80)
+	var a_cell := Vector2i(-1, -1)
+	var b_cell := Vector2i(-1, -1)
+	var c_cell := Vector2i(-1, -1)
+	for call in s4.calls:
+		if int(call["item_id"]) == a:
+			a_cell = call["cell"]
+		elif int(call["item_id"]) == b:
+			b_cell = call["cell"]
+		elif int(call["item_id"]) == c:
+			c_cell = call["cell"]
+	eq(a_cell, Vector2i(7, 2), "item a crosses both belts over the span-2 bridge and reaches the machine at (7,2)")
+	eq(b_cell, Vector2i(3, 4), "item b passes under the bridge on ground belt 1")
+	eq(c_cell, Vector2i(4, 4), "item c passes under the bridge on ground belt 2")
+	eq(s2.get_item_count(0, Vector2i(2, 2)), 0, "bridge cell drained")
+	eq(s2.get_item_count(0, Vector2i(3, 2)), 0, "ground belt 1 drained")
+	eq(s2.get_item_count(0, Vector2i(4, 2)), 0, "ground belt 2 drained")

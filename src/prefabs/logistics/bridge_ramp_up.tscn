@@ -1,0 +1,38 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_vu1pl"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_u34te"]
+albedo_color = Color(0.36, 0.44, 0.56, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_jqbq7"]
+size = Vector3(1.1364858, 0.08, 0.6)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_u1qs8"]
+albedo_color = Color(0.252, 0.308, 0.392, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_h7403"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_q6pq2"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[node name="BridgeRampUp" type="Node3D" unique_id=1775057619]
+script = ExtResource("1_vu1pl")
+
+[node name="Ramp" type="MeshInstance3D" parent="." unique_id=807531741]
+transform = Transform3D(0.8799054, -0.47514892, 0, 0.47514892, 0.8799054, 0, 0, 0, 1, 0.019005956, 0.5948038, 0)
+material_override = SubResource("StandardMaterial3D_u34te")
+mesh = SubResource("BoxMesh_jqbq7")
+
+[node name="Post_N" type="MeshInstance3D" parent="." unique_id=182033669]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.4, -0.31)
+material_override = SubResource("StandardMaterial3D_u1qs8")
+mesh = SubResource("BoxMesh_h7403")
+
+[node name="Post_S" type="MeshInstance3D" parent="." unique_id=1006014617]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.4, 0.31)
+material_override = SubResource("StandardMaterial3D_u1qs8")
+mesh = SubResource("BoxMesh_q6pq2")

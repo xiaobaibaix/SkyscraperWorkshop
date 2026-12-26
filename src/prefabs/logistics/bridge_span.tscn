@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_ulqwd"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_u34te"]
+albedo_color = Color(0.36, 0.44, 0.56, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_3sfmr"]
+size = Vector3(1, 0.1, 0.6)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_u1qs8"]
+albedo_color = Color(0.252, 0.308, 0.392, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_pn7j3"]
+size = Vector3(1, 0.05, 0.05)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bvs4i"]
+size = Vector3(1, 0.05, 0.05)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_uxklm"]
+albedo_color = Color(0.88, 0.93, 1, 1)
+roughness = 0.82
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_8qrk6"]
+top_radius = 0.0
+bottom_radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 1
+
+[node name="BridgeSpan" type="Node3D" unique_id=810469508]
+script = ExtResource("1_ulqwd")
+
+[node name="Deck" type="MeshInstance3D" parent="." unique_id=1809553886]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+material_override = SubResource("StandardMaterial3D_u34te")
+mesh = SubResource("BoxMesh_3sfmr")
+
+[node name="Rail_N" type="MeshInstance3D" parent="." unique_id=1041130203]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.76, -0.3)
+material_override = SubResource("StandardMaterial3D_u1qs8")
+mesh = SubResource("BoxMesh_pn7j3")
+
+[node name="Rail_S" type="MeshInstance3D" parent="." unique_id=1738055793]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.76, 0.3)
+material_override = SubResource("StandardMaterial3D_u1qs8")
+mesh = SubResource("BoxMesh_bvs4i")
+
+[node name="Arrow" type="MeshInstance3D" parent="." unique_id=1446314985]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 0, 1.04, 0)
+material_override = SubResource("StandardMaterial3D_uxklm")
+mesh = SubResource("CylinderMesh_8qrk6")

@@ -96,7 +96,9 @@ func _initialize() -> void:
 	_gen_vertical_belt()
 	_gen_vertical_belt_tall()
 	_gen_vertical_belt_hole()
-	_gen_bridge_belt()
+	_gen_bridge_ramp_up()
+	_gen_bridge_span()
+	_gen_bridge_ramp_down()
 	_gen_machine()
 	_gen_source()
 	_gen_shelf()
@@ -385,15 +387,19 @@ func _gen_vertical_belt_hole() -> void:
 	_box(r, "Accent", Vector3(0.0, deck_top + 0.018, 0.0), Vector3(0.22, 0.012, 0.22), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt_hole.tscn")
 
-## 平层跨带（logistics/bridge_belt.tscn）：架高的跨带，本地 +X 为行进方向（默认朝东，视图按 dir 旋转根节点）。
-## 锚点格（本地 x=0）是上坡段：带面从 0.36 升到 0.90；跨越前方 1 格（本地 x=1，下面可走另一条平面带）平跨；
-## 落地格（本地 x=2）是下坡段：从 0.90 降回 0.36，接上后方/前方的平面带。
-func _gen_bridge_belt() -> void:
-	var r := _root("BridgeBelt")
+## 平层跨带（三块 1×1 预制体拼成，本地 +X 为行进方向，视图按 dir 旋转根节点并沿方向逐格拼接）：
+##   - bridge_ramp_up.tscn：锚点格，上坡段（带面 0.36 → 0.90）+ 高端一对支撑柱；
+##   - bridge_span.tscn：被跨越的每一格，平跨段（带面 0.90）+ 两侧护栏 + 方向箭头（下面可走另一条平面带）；
+##   - bridge_ramp_down.tscn：落地格，下坡段（0.90 → 0.36）+ 高端一对支撑柱。
+## 跨越格数 span 由 S1 的 meta 决定（默认 1）：上坡 1 格 + 平跨 span 格 + 下坡 1 格。
+const BRIDGE_HIGH := 0.90
+const BRIDGE_DECK_THICK := 0.08
+const BRIDGE_WIDTH := 0.60
+
+func _bridge_ramp_parts(r: Node3D, up: bool) -> void:
 	var low: float = BELT_DECK_TOP
-	var high: float = 0.90
-	var thick: float = 0.08
-	var width: float = 0.60
+	var high: float = BRIDGE_HIGH
+	var thick: float = BRIDGE_DECK_THICK
 	var frame_col: Color = COL_BELT.darkened(0.30)
 	var rise: float = high - low
 	var run: float = 1.0
@@ -402,25 +408,40 @@ func _gen_bridge_belt() -> void:
 	var sn: float = sin(ang)
 	var cs: float = cos(ang)
 	var mid_y: float = (low + high) * 0.5
-	# 上坡段：(-0.5, low) → (0.5, high)
-	_box(r, "RampUp", Vector3(sn * thick * 0.5, mid_y - cs * thick * 0.5, 0.0), Vector3(ramp_len, thick, width), COL_BELT, 0.0, Vector3(0.0, 0.0, ang))
-	# 平跨段：x 0.5 → 1.5，顶面 high
-	_box(r, "Span", Vector3(1.0, high - 0.05, 0.0), Vector3(1.0, 0.10, width), COL_BELT)
-	# 下坡段：(1.5, high) → (2.5, low)
-	_box(r, "RampDown", Vector3(2.0 - sn * thick * 0.5, mid_y - cs * thick * 0.5, 0.0), Vector3(ramp_len, thick, width), COL_BELT, 0.0, Vector3(0.0, 0.0, -ang))
-	# 支撑立柱：平跨两端各一对（落在格边界上，避开桥下平面带），柱顶到平跨底面
+	if up:
+		# 上坡：(-0.5, low) → (0.5, high)
+		_box(r, "Ramp", Vector3(sn * thick * 0.5, mid_y - cs * thick * 0.5, 0.0), Vector3(ramp_len, thick, BRIDGE_WIDTH), COL_BELT, 0.0, Vector3(0.0, 0.0, ang))
+	else:
+		# 下坡：(0.5, low) → (-0.5, high)（本地 +X 仍是行进方向）
+		_box(r, "Ramp", Vector3(-sn * thick * 0.5, mid_y - cs * thick * 0.5, 0.0), Vector3(ramp_len, thick, BRIDGE_WIDTH), COL_BELT, 0.0, Vector3(0.0, 0.0, -ang))
+	# 高端的一对支撑柱（落在格边界上，避开桥下平面带），柱顶到平跨底面
 	var post_h: float = high - 0.10
-	for px in [0.5, 1.5]:
-		for pz in [-0.31, 0.31]:
-			var pname := "Post_%s_%s" % [("L" if float(px) < 1.0 else "R"), ("N" if float(pz) < 0.0 else "S")]
-			_box(r, pname, Vector3(float(px), post_h * 0.5, float(pz)), Vector3(0.06, post_h, 0.06), frame_col)
-	# 平跨两侧护栏
-	_box(r, "Rail_N", Vector3(1.0, high - 0.14, -0.30), Vector3(1.0, 0.05, 0.05), frame_col)
-	_box(r, "Rail_S", Vector3(1.0, high - 0.14, 0.30), Vector3(1.0, 0.05, 0.05), frame_col)
+	var px: float = 0.5 if up else -0.5
+	for pz in [-0.31, 0.31]:
+		var pname := "Post_%s" % ("N" if float(pz) < 0.0 else "S")
+		_box(r, pname, Vector3(px, post_h * 0.5, float(pz)), Vector3(0.06, post_h, 0.06), frame_col)
+
+func _gen_bridge_ramp_up() -> void:
+	var r := _root("BridgeRampUp")
+	_bridge_ramp_parts(r, true)
+	_save(r, "logistics/bridge_ramp_up.tscn")
+
+func _gen_bridge_ramp_down() -> void:
+	var r := _root("BridgeRampDown")
+	_bridge_ramp_parts(r, false)
+	_save(r, "logistics/bridge_ramp_down.tscn")
+
+func _gen_bridge_span() -> void:
+	var r := _root("BridgeSpan")
+	var high: float = BRIDGE_HIGH
+	var frame_col: Color = COL_BELT.darkened(0.30)
+	_box(r, "Deck", Vector3(0.0, high - 0.05, 0.0), Vector3(1.0, 0.10, BRIDGE_WIDTH), COL_BELT)
+	_box(r, "Rail_N", Vector3(0.0, high - 0.14, -0.30), Vector3(1.0, 0.05, 0.05), frame_col)
+	_box(r, "Rail_S", Vector3(0.0, high - 0.14, 0.30), Vector3(1.0, 0.05, 0.05), frame_col)
 	# 方向箭头：放在平跨顶面，指向 +X（本地默认朝东）
-	var arrow := _cone(r, "Arrow", Vector3(1.0, high + 0.14, 0.0), COL_BELT_ARROW)
+	var arrow := _cone(r, "Arrow", Vector3(0.0, high + 0.14, 0.0), COL_BELT_ARROW)
 	arrow.rotation = Vector3(0.0, 0.0, -PI / 2.0)
-	_save(r, "logistics/bridge_belt.tscn")
+	_save(r, "logistics/bridge_span.tscn")
 
 func _gen_machine() -> void:
 	var r := _root("Machine", MACHINE_PREFAB)

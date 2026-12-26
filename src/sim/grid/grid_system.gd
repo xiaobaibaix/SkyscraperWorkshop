@@ -14,9 +14,9 @@ extends "res://src/sim/system_base.gd"
 ##   放其它建筑（或反向垂直带）返回 reason "vertical_belt_only"。
 ##
 ## 货架（TILE_SHELF，1×2）：锚点 = 放置时传入的 cell，第二格 = cell + DIR_VECTORS[dir]（前格）。
-## 跨带（TILE_BRIDGE_BELT，平层跨带）：锚点 = 放置时传入的 cell（上坡段），落地格 = cell + 2*DIR_VECTORS[dir]（下坡段），
-##   两格同一 occupant；中间被跨越的格（cell + DIR_VECTORS[dir]）保持可放平面带（传送带 / 分流器 / 合流器），
-##   被跨越的格只能放平面带家族（is_under_bridge）。
+## 跨带（TILE_BRIDGE_BELT，平层跨带）：锚点 = 放置时传入的 cell（上坡段），meta {"span": N} 指定跨越 N 格（默认 1，
+##   1..MAX_BRIDGE_SPAN）；跨越段 = cell + DIR_VECTORS[dir] * 1..N，落地格 = cell + DIR_VECTORS[dir] * (N+1)（下坡段），
+##   锚点与落地格两格同一 occupant；被跨越的格保持可放平面带（传送带 / 分流器 / 合流器），只能放平面带家族（is_under_bridge）。
 ## 事件约定：
 ##   EVT_TILE_PLACED   每次放置/旋转发一次，cell 为锚点格
 ##   EVT_TILE_REMOVED  每个被释放的格各发一次（货架两格都发）
@@ -31,6 +31,8 @@ const DEFAULT_FLOOR_W := 12
 const DEFAULT_FLOOR_H := 8
 const EXPAND_BORDER := 2
 const SAVE_VERSION := 1
+## 跨带最多跨越多少格（meta.span 的范围 1..MAX_BRIDGE_SPAN）。
+const MAX_BRIDGE_SPAN := 12
 
 var floors: Array = []
 var _world = null
@@ -126,16 +128,52 @@ func is_vertical_belt_only_cell(floor: int, cell: Vector2i) -> bool:
 			return true
 	return false
 
-## 该格是否位于某条跨带的跨越段下方（跨带锚点在 cell - DIR_VECTORS[d]、方向 d）。
+## 跨带跨越格数（从 meta 解析，默认 1；非法返回 -1）。
+func _bridge_span_from_meta(meta: Dictionary) -> int:
+	var raw = meta.get("span", 1)
+	if raw is bool:
+		return -1
+	if not (raw is int or raw is float):
+		return -1
+	var n := int(raw)
+	if float(raw) != float(n):
+		return -1
+	if n < 1 or n > MAX_BRIDGE_SPAN:
+		return -1
+	return n
+
+## 跨带锚点格的跨越格数（1..MAX_BRIDGE_SPAN）；非跨带格返回 0。传入落地格也行（按锚点取）。
+func get_bridge_span(floor: int, cell: Vector2i) -> int:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return 0
+	if get_kind(floor, cell) != Protocol.TILE_BRIDGE_BELT:
+		return 0
+	var anchor := get_anchor(floor, cell)
+	var n := _bridge_span_from_meta(_stored_meta(floor, anchor))
+	return n if n >= 1 else 1
+
+## 该格是否位于某条跨带的跨越段下方（跨带锚点在 cell - DIR_VECTORS[d] * dist，方向 d，且 dist <= span）。
 ## 被跨越的格只能放平面带家族（传送带 / 分流器 / 合流器），不能放其它建筑。
 func is_under_bridge(floor: int, cell: Vector2i) -> bool:
 	_ensure_init()
 	if not in_bounds(floor, cell):
 		return false
 	for d in 4:
-		var anchor: Vector2i = cell - Protocol.DIR_VECTORS[d]
-		if in_bounds(floor, anchor) and get_kind(floor, anchor) == Protocol.TILE_BRIDGE_BELT and get_dir(floor, anchor) == d:
-			return true
+		var dv: Vector2i = Protocol.DIR_VECTORS[d]
+		for dist in range(1, MAX_BRIDGE_SPAN + 1):
+			var a: Vector2i = cell - dv * dist
+			if not in_bounds(floor, a):
+				break
+			if get_kind(floor, a) != Protocol.TILE_BRIDGE_BELT or get_dir(floor, a) != d:
+				continue
+			if get_anchor(floor, a) != a:
+				continue  # 落地格不是锚点
+			var sp := _bridge_span_from_meta(_stored_meta(floor, a))
+			if sp < 1:
+				sp = 1
+			if dist <= sp:
+				return true
 	return false
 
 ## 垂直带方向约束：返回 "" 表示可放/可转，否则返回拒绝原因 "vertical_belt_only"。
@@ -196,20 +234,37 @@ func _get_meta_impl(floor: int, cell: Vector2i) -> Dictionary:
 	var anchor := get_anchor(floor, cell)
 	return _stored_meta(floor, anchor).duplicate(true)
 
-## 货架锚点格（非货架/空格返回 cell 本身）。
+## 锚点格（货架 / 跨带；其它格子与空格返回 cell 本身）。
 func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 	if not in_bounds(floor, cell):
 		return cell
 	var k := get_kind(floor, cell)
-	if k != Protocol.TILE_SHELF and k != Protocol.TILE_BRIDGE_BELT:
+	if k == Protocol.TILE_SHELF:
+		var d := get_dir(floor, cell)
+		if d < 0 or d > 3:
+			return cell
+		var prev: Vector2i = cell - Protocol.DIR_VECTORS[d]
+		if in_bounds(floor, prev) and get_kind(floor, prev) == Protocol.TILE_SHELF \
+				and get_dir(floor, prev) == d and get_occupant(floor, prev) == get_occupant(floor, cell):
+			return prev
 		return cell
-	var d := get_dir(floor, cell)
-	if d < 0 or d > 3:
+	if k == Protocol.TILE_BRIDGE_BELT:
+		var d2 := get_dir(floor, cell)
+		if d2 < 0 or d2 > 3:
+			return cell
+		var occ := get_occupant(floor, cell)
+		var dv: Vector2i = Protocol.DIR_VECTORS[d2]
+		for dist in range(1, MAX_BRIDGE_SPAN + 2):
+			var a: Vector2i = cell - dv * dist
+			if not in_bounds(floor, a):
+				break
+			if get_kind(floor, a) == Protocol.TILE_BRIDGE_BELT and get_dir(floor, a) == d2 and get_occupant(floor, a) == occ:
+				var sp := _bridge_span_from_meta(_stored_meta(floor, a))
+				if sp < 1:
+					sp = 1
+				if dist == sp + 1:
+					return a
 		return cell
-	var prev: Vector2i = cell - Protocol.DIR_VECTORS[d] * (2 if k == Protocol.TILE_BRIDGE_BELT else 1)
-	if in_bounds(floor, prev) and get_kind(floor, prev) == k \
-			and get_dir(floor, prev) == d and get_occupant(floor, prev) == get_occupant(floor, cell):
-		return prev
 	return cell
 
 ## 该格所属放置对象占用的全部格（货架两格，其余一格）。
@@ -232,7 +287,10 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	elif k == Protocol.TILE_BRIDGE_BELT:
 		var d2 := get_dir(floor, anchor)
 		if d2 >= 0 and d2 <= 3:
-			var landing: Vector2i = anchor + Protocol.DIR_VECTORS[d2] * 2
+			var sp := _bridge_span_from_meta(_stored_meta(floor, anchor))
+			if sp < 1:
+				sp = 1
+			var landing: Vector2i = anchor + Protocol.DIR_VECTORS[d2] * (sp + 1)
 			if in_bounds(floor, landing) and get_kind(floor, landing) == Protocol.TILE_BRIDGE_BELT \
 					and get_occupant(floor, landing) == get_occupant(floor, anchor):
 				out.append(landing)
@@ -323,25 +381,34 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 		if is_under_bridge(floor, second):
 			return {"ok": false, "reason": "blocked"}
 	elif kind == Protocol.TILE_BRIDGE_BELT:
-		var span: Vector2i = cell + Protocol.DIR_VECTORS[dir]
-		var landing: Vector2i = cell + Protocol.DIR_VECTORS[dir] * 2
-		if not in_bounds(floor, span) or not in_bounds(floor, landing):
+		var span_n := _bridge_span_from_meta(meta)
+		if span_n < 1:
+			return {"ok": false, "reason": "invalid_span"}
+		var dv: Vector2i = Protocol.DIR_VECTORS[dir]
+		var landing: Vector2i = cell + dv * (span_n + 1)
+		if not in_bounds(floor, landing):
 			return {"ok": false, "reason": "out_of_bounds"}
-		if not is_buildable(floor, span) or not is_buildable(floor, landing):
+		if not is_buildable(floor, landing):
 			return {"ok": false, "reason": "not_buildable"}
 		if get_kind(floor, landing) != Protocol.TILE_EMPTY:
 			return {"ok": false, "reason": "occupied"}
 		if is_vertical_belt_only_cell(floor, landing) or is_under_bridge(floor, landing):
 			return {"ok": false, "reason": "blocked"}
-		# 跨越段：只能是空、或平面带家族（另一条带从桥下穿过）；竖井对应格 / 另一条跨带下方都不能叠
-		if is_under_bridge(floor, span):
-			return {"ok": false, "reason": "blocked"}
-		var span_kind := get_kind(floor, span)
-		if span_kind != Protocol.TILE_EMPTY and span_kind != Protocol.TILE_BELT \
-				and span_kind != Protocol.TILE_SPLITTER and span_kind != Protocol.TILE_MERGER:
-			return {"ok": false, "reason": "blocked"}
-		if span_kind == Protocol.TILE_EMPTY and is_vertical_belt_only_cell(floor, span):
-			return {"ok": false, "reason": "blocked"}
+		# 跨越段（1..span 格）：只能是空、或平面带家族（另一条带从桥下穿过）；竖井对应格 / 另一条跨带下方都不能叠
+		for i in range(1, span_n + 1):
+			var sc: Vector2i = cell + dv * i
+			if not in_bounds(floor, sc):
+				return {"ok": false, "reason": "out_of_bounds"}
+			if not is_buildable(floor, sc):
+				return {"ok": false, "reason": "not_buildable"}
+			if is_under_bridge(floor, sc):
+				return {"ok": false, "reason": "blocked"}
+			var sk := get_kind(floor, sc)
+			if sk != Protocol.TILE_EMPTY and sk != Protocol.TILE_BELT \
+					and sk != Protocol.TILE_SPLITTER and sk != Protocol.TILE_MERGER:
+				return {"ok": false, "reason": "blocked"}
+			if sk == Protocol.TILE_EMPTY and is_vertical_belt_only_cell(floor, sc):
+				return {"ok": false, "reason": "blocked"}
 	elif kind == Protocol.TILE_VERTICAL_BELT:
 		var adj := floor + (1 if dir == Protocol.VERT_UP else -1)
 		if not _valid_floor(adj):
@@ -671,7 +738,10 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 	if kind == Protocol.TILE_SHELF:
 		cells.append(cell + Protocol.DIR_VECTORS[stored_dir])
 	elif kind == Protocol.TILE_BRIDGE_BELT:
-		cells.append(cell + Protocol.DIR_VECTORS[stored_dir] * 2)
+		var sp := _bridge_span_from_meta(meta)
+		if sp < 1:
+			sp = 1
+		cells.append(cell + Protocol.DIR_VECTORS[stored_dir] * (sp + 1))
 	for c in cells:
 		var i := c.y * w + c.x
 		kind_p[i] = kind
@@ -766,26 +836,35 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 		var b_cur := get_dir(floor, b_anchor)
 		if b_cur < Protocol.DIR_NORTH or b_cur > Protocol.DIR_WEST:
 			b_cur = Protocol.DIR_NORTH
+		var b_span_n := _bridge_span_from_meta(_stored_meta(floor, b_anchor))
+		if b_span_n < 1:
+			b_span_n = 1
 		var b_nd := (b_cur + 1) % 4
-		var b_span: Vector2i = b_anchor + Protocol.DIR_VECTORS[b_nd]
-		var b_landing: Vector2i = b_anchor + Protocol.DIR_VECTORS[b_nd] * 2
-		if not in_bounds(floor, b_span) or not in_bounds(floor, b_landing):
+		var b_dv: Vector2i = Protocol.DIR_VECTORS[b_nd]
+		var b_landing: Vector2i = b_anchor + b_dv * (b_span_n + 1)
+		if not in_bounds(floor, b_landing):
 			return "out_of_bounds"
-		if not is_buildable(floor, b_span) or not is_buildable(floor, b_landing):
+		if not is_buildable(floor, b_landing):
 			return "not_buildable"
 		if get_kind(floor, b_landing) != Protocol.TILE_EMPTY:
 			return "occupied"
 		if is_vertical_belt_only_cell(floor, b_landing) or is_under_bridge(floor, b_landing):
 			return "blocked"
-		if is_under_bridge(floor, b_span):
-			return "blocked"
-		var b_span_kind := get_kind(floor, b_span)
-		if b_span_kind != Protocol.TILE_EMPTY and b_span_kind != Protocol.TILE_BELT \
-				and b_span_kind != Protocol.TILE_SPLITTER and b_span_kind != Protocol.TILE_MERGER:
-			return "blocked"
-		if b_span_kind == Protocol.TILE_EMPTY and is_vertical_belt_only_cell(floor, b_span):
-			return "blocked"
-		var b_old_landing: Vector2i = b_anchor + Protocol.DIR_VECTORS[b_cur] * 2
+		for i in range(1, b_span_n + 1):
+			var b_sc: Vector2i = b_anchor + b_dv * i
+			if not in_bounds(floor, b_sc):
+				return "out_of_bounds"
+			if not is_buildable(floor, b_sc):
+				return "not_buildable"
+			if is_under_bridge(floor, b_sc):
+				return "blocked"
+			var b_sk := get_kind(floor, b_sc)
+			if b_sk != Protocol.TILE_EMPTY and b_sk != Protocol.TILE_BELT \
+					and b_sk != Protocol.TILE_SPLITTER and b_sk != Protocol.TILE_MERGER:
+				return "blocked"
+			if b_sk == Protocol.TILE_EMPTY and is_vertical_belt_only_cell(floor, b_sc):
+				return "blocked"
+		var b_old_landing: Vector2i = b_anchor + Protocol.DIR_VECTORS[b_cur] * (b_span_n + 1)
 		var b_kind_p: PackedByteArray = f["kind"]
 		var b_occ_p: PackedInt32Array = f["occupant"]
 		var b_occ := int(b_occ_p[b_anchor.y * w + b_anchor.x])
