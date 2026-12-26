@@ -217,7 +217,7 @@ func test_shop_data_and_prefabs() -> void:
 		ok(floor_inst != null and floor_inst.get_node_or_null("Body") is MeshInstance3D, "npc walkway has Body")
 		if floor_inst != null:
 			floor_inst.free()
-	# 楼梯间 2×3：底板 1.94×2.94，11 级台阶 + 顶部平台；最高一级与平台无缝衔接，平台顶面 = 层高 1.68（与 2F 楼面齐平）
+	# 楼梯间 2×3：四周细边框底座（不铺满洞口），11 级台阶 + 顶部平台；最高一级与平台无缝衔接，平台顶面 = 层高 1.68（与 2F 楼面齐平）
 	var st = load(STAIRS_PREFAB)
 	if st is PackedScene:
 		var stairs = (st as PackedScene).instantiate() as Node3D
@@ -227,11 +227,13 @@ func test_shop_data_and_prefabs() -> void:
 			for i in step_count:
 				ok(stairs.get_node_or_null("Step_%d" % i) is MeshInstance3D, "stairs has Step_%d" % i)
 			ok(stairs.get_node_or_null("Step_%d" % step_count) == null, "stairs has no extra step beyond %d" % step_count)
-			var base := stairs.get_node_or_null("Base") as MeshInstance3D
-			ok(base != null and base.mesh is BoxMesh, "stairs has Base BoxMesh")
-			if base != null and base.mesh is BoxMesh:
-				var bm: BoxMesh = base.mesh
-				ok(absf(bm.size.x - 1.94) < 0.02 and absf(bm.size.z - 2.94) < 0.02, "stairs base covers 2x3 cells, got %s" % str(bm.size))
+			ok(stairs.get_node_or_null("Base") == null, "stairs has no full-footprint Base plate (would close the hole below)")
+			for bn in ["Base_N", "Base_S", "Base_W", "Base_E"]:
+				ok(stairs.get_node_or_null(bn) is MeshInstance3D, "stairs has border strip %s" % bn)
+			var base_n := stairs.get_node_or_null("Base_N") as MeshInstance3D
+			if base_n != null and base_n.mesh is BoxMesh:
+				var bm: BoxMesh = base_n.mesh
+				ok(absf(bm.size.x - 1.88) < 0.02 and absf(bm.size.z - 0.12) < 0.02, "stairs Base_N is a thin edge strip, got %s" % str(bm.size))
 			# 台阶连续：Step_i 的 z 后沿 == Step_{i+1} 的 z 前沿；每级顶面逐级升高
 			var prev_top := 0.0
 			for i in step_count:
@@ -266,12 +268,20 @@ func test_shop_data_and_prefabs() -> void:
 		ok(dstairs != null, "stairs_double instantiate")
 		if dstairs != null:
 			eq(String(dstairs.get_meta("footprint", "")), "4x3", "double stairs records 4x3 footprint")
-			for nm in ["StepA_0", "StepA_5", "Landing_Mid", "StepB_0", "StepB_4", "Landing_Top", "Base", "Wall_W", "Wall_E", "Wall_S", "Divider", "Lintel_L", "Lintel_R"]:
+			for nm in ["StepA_0", "StepA_5", "Landing_Mid", "StepB_0", "StepB_4", "Landing_Top", "Base_N", "Base_S", "Base_W", "Base_E", "Wall_W", "Wall_E", "Wall_S", "Divider", "Lintel_L", "Lintel_R"]:
 				ok(dstairs.get_node_or_null(nm) is MeshInstance3D, "stairs_double has %s" % nm)
-			var base_d := dstairs.get_node_or_null("Base") as MeshInstance3D
+			ok(dstairs.get_node_or_null("Base") == null, "stairs_double has no full-footprint Base plate (stacked upper stairs would seal the stairwell hole)")
+			var base_d := dstairs.get_node_or_null("Base_N") as MeshInstance3D
 			if base_d != null and base_d.mesh is BoxMesh:
 				var bdm: BoxMesh = base_d.mesh
-				ok(absf(bdm.size.x - 3.94) < 0.02 and absf(bdm.size.z - 2.94) < 0.02, "stairs_double base covers 4x3 cells, got %s" % str(bdm.size))
+				ok(absf(bdm.size.x - 3.76) < 0.02 and absf(bdm.size.z - 0.12) < 0.02, "stairs_double Base_N is a thin front threshold strip, got %s" % str(bdm.size))
+			# 低处（地面高度）不能有任何铺满 4×3 footprint 的板，否则叠到上一层会把下层楼梯井封死
+			for ch in dstairs.get_children():
+				if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
+					var cm: BoxMesh = (ch as MeshInstance3D).mesh
+					var cy: float = (ch as MeshInstance3D).position.y
+					if cy < 0.15:
+						ok(not (cm.size.x > 3.0 and cm.size.z > 2.0), "%s at floor level must not cover the whole stairwell footprint, size=%s" % [String(ch.name), str(cm.size)])
 			var mid := dstairs.get_node_or_null("Landing_Mid") as MeshInstance3D
 			var top_l := dstairs.get_node_or_null("Landing_Top") as MeshInstance3D
 			if mid != null and mid.mesh is BoxMesh:
@@ -1924,7 +1934,8 @@ func test_debug_walker_prefab_and_controller() -> void:
 	# 小人模式楼层可见性：室内只显示当前层与上下相邻层，室外/露台显示整栋；退出恢复全部
 	ok(inst.get_belt_root().get_node("Floor_1").visible, "walk mode keeps current floor visible")
 	ok(inst.get_belt_root().get_node("Floor_2").visible, "walk mode keeps next floor visible")
-	ok(not inst.get_belt_root().get_node("Floor_3").visible, "walk mode hides floors 2+ levels above")
+	ok(inst.get_belt_root().get_node("Floor_3").visible, "walk mode keeps floor above next (stairwell ceiling) visible")
+	ok(not inst.get_belt_root().get_node("Floor_4").visible, "walk mode hides floors 3+ levels above")
 	ok(not (inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "walk mode hides mall floor 10 when indoors on 1F")
 	ok(walker.teleport_to(Vector3(50.0, -0.08, 40.0)), "teleport outside building")
 	ok((inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "outdoor view shows the whole tower")

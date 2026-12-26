@@ -87,7 +87,8 @@ var _cell_boxes: Dictionary = {}
 var _box_stamp: PackedInt32Array = PackedInt32Array()
 var _query_stamp: int = 0
 var _collision_built: bool = false
-## 小人模式下只显示当前层与相邻上下层（其余楼层隐藏），大幅减少地面视角的绘制调用。
+## 小人模式下只显示当前层、下一层与上两层（其余楼层隐藏），大幅减少地面视角的绘制调用；
+## 多显示一层上方楼板，站在楼梯井里往上看时不会直接看到天空。
 var _floor_nodes: Array = []
 var _floor_nodes_collected: bool = false
 var _last_vis_floor: int = -99
@@ -584,7 +585,7 @@ func _update_floor_visibility() -> void:
 		var fi: int = int(entry[0])
 		var n: Node3D = entry[1]
 		if is_instance_valid(n):
-			n.visible = show_all or absi(fi - cur) <= 1
+			n.visible = show_all or (fi >= cur - 1 and fi <= cur + 2)
 
 func _restore_floor_visibility() -> void:
 	_last_vis_floor = -99

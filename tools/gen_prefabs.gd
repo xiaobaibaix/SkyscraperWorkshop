@@ -692,7 +692,11 @@ func _gen_stairs() -> void:
 	var landing_h := 0.14
 	var landing_top := STAIRS_STORY_HEIGHT
 	_box(r, "Landing", Vector3(0.5, landing_top - landing_h * 0.5, (landing_z0 + landing_z1) * 0.5), Vector3(1.78, landing_h, landing_z1 - landing_z0), COL_STAIRS_STEP.lightened(0.12))
-	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_STAIRS_FRAME)
+	# 底座改成沿四周的细边框（不铺满整个 2×3 footprint）：叠到上一层时不会把下层楼梯井的楼板洞口盖住。
+	_box(r, "Base_N", Vector3(0.5, 0.025, -0.44), Vector3(1.88, 0.05, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Base_S", Vector3(0.5, 0.025, 2.32), Vector3(1.88, 0.05, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Base_W", Vector3(-0.38, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
+	_box(r, "Base_E", Vector3(1.38, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
 	# 扶手墙：顶面高出 2F 楼面 0.30（1.98），底边贴地。
 	_box(r, "Rail_L", Vector3(-0.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
 	_box(r, "Rail_R", Vector3(1.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
@@ -746,7 +750,12 @@ func _gen_stairs_double() -> void:
 		_box(r, "StepB_%d" % j, Vector3(run_r_x, top2 - rise * 0.5, z2), Vector3(run_w, rise, step_depth), col2)
 	# 顶部平台：前沿右侧，顶面 1.68（与上一层楼面齐平），z -0.45..-0.15
 	_box(r, "Landing_Top", Vector3(run_r_x, STAIRS_STORY_HEIGHT - 0.07, -0.30), Vector3(run_w, 0.14, step_depth), COL_STAIRS_STEP.lightened(0.12))
-	_box(r, "Base", Vector3(1.5, 0.025, 1.0), Vector3(3.94, 0.05, 2.94), COL_STAIRS_FRAME)
+	# 底座改成沿四周的细边框（不铺满整个 4×3 footprint）：叠到上一层时不会把下层楼梯井的楼板洞口盖住
+	# （之前整块 3.94×2.94 底板铺在上一层，会把洞口封成“天花板”）。
+	_box(r, "Base_N", Vector3(1.5, 0.025, -0.44), Vector3(3.76, 0.05, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Base_S", Vector3(1.5, 0.025, 2.32), Vector3(3.76, 0.05, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Base_W", Vector3(-0.32, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
+	_box(r, "Base_E", Vector3(3.32, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
 	# 入口/顶部平台前沿的警示条
 	_box(r, "AccentEntry", Vector3(run_l_x, 0.062, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "AccentTopEdge", Vector3(run_r_x, STAIRS_STORY_HEIGHT + 0.01, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
