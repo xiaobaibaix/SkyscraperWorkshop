@@ -697,6 +697,12 @@ func _gen_stairs() -> void:
 	_box(r, "Base_S", Vector3(0.5, 0.025, 2.32), Vector3(1.88, 0.05, 0.12), COL_STAIRS_FRAME)
 	_box(r, "Base_W", Vector3(-0.38, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
 	_box(r, "Base_E", Vector3(1.38, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
+	# 楼板厚度封边（y -0.12..0）：叠到上一层时，本层楼梯间正好位于下层楼梯挖出的楼板洞口里；
+	# 楼板被 shader 挖洞后切口没有侧面，这圈挡板封住 0.12m 厚楼板边缘，避免从下层楼梯井看到一圈缝隙。
+	_box(r, "Skirt_W", Vector3(-0.45, -0.06, 1.0), Vector3(0.10, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_E", Vector3(1.45, -0.06, 1.0), Vector3(0.10, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_N", Vector3(0.5, -0.06, -0.45), Vector3(2.0, 0.12, 0.10), COL_STAIRS_FRAME)
+	_box(r, "Skirt_S", Vector3(0.5, -0.06, 2.45), Vector3(2.0, 0.12, 0.10), COL_STAIRS_FRAME)
 	# 扶手墙：顶面高出 2F 楼面 0.30（1.98），底边贴地。
 	_box(r, "Rail_L", Vector3(-0.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
 	_box(r, "Rail_R", Vector3(1.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
@@ -715,6 +721,12 @@ func _gen_stairs_opening() -> void:
 	_box(r, "Rim_S", Vector3(0.5, 0.025, 2.45), Vector3(1.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
 	_box(r, "AccentStrip", Vector3(0.5, 0.06, -0.42), Vector3(1.70, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "Rail_N", Vector3(0.5, 0.11, -0.44), Vector3(1.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
+	# 洞口侧边挡板（Skirt_*）：楼板 0.12 厚被挖洞后切口没有侧面，从下层楼梯井斜看会露出一圈 12cm 缝隙；
+	# 在洞口四边加高 0.12（y -0.12..0）的封边条，把楼板厚度方向的缺口封住（上接本层开口框、下接下层扶手墙/门楣）。
+	_box(r, "Skirt_W", Vector3(-0.45, -0.06, 1.0), Vector3(0.10, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_E", Vector3(1.45, -0.06, 1.0), Vector3(0.10, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_N", Vector3(0.5, -0.06, -0.45), Vector3(2.0, 0.12, 0.10), COL_STAIRS_FRAME)
+	_box(r, "Skirt_S", Vector3(0.5, -0.06, 2.45), Vector3(2.0, 0.12, 0.10), COL_STAIRS_FRAME)
 	_save(r, "retail/stairs_opening.tscn")
 
 # 双跑（折返）楼梯间（retail/stairs_double.tscn）：4×3 建筑（锚点左上角格，footprint x∈[-0.5,3.5], z∈[-0.5,2.5]），
@@ -756,6 +768,11 @@ func _gen_stairs_double() -> void:
 	_box(r, "Base_S", Vector3(1.5, 0.025, 2.32), Vector3(3.76, 0.05, 0.12), COL_STAIRS_FRAME)
 	_box(r, "Base_W", Vector3(-0.32, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
 	_box(r, "Base_E", Vector3(3.32, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_STAIRS_FRAME)
+	# 楼板厚度封边（y -0.12..0）：叠到上一层时本层楼梯间正好落在下层楼梯的楼板洞口里，封住被挖洞楼板缺失的切口侧面。
+	_box(r, "Skirt_W", Vector3(-0.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_E", Vector3(3.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_N", Vector3(1.5, -0.06, -0.44), Vector3(4.0, 0.12, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Skirt_S", Vector3(1.5, -0.06, 2.44), Vector3(4.0, 0.12, 0.12), COL_STAIRS_FRAME)
 	# 入口/顶部平台前沿的警示条
 	_box(r, "AccentEntry", Vector3(run_l_x, 0.062, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "AccentTopEdge", Vector3(run_r_x, STAIRS_STORY_HEIGHT + 0.01, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
@@ -787,6 +804,11 @@ func _gen_stairs_double_opening() -> void:
 	_box(r, "Rim_S", Vector3(1.5, 0.025, 2.45), Vector3(3.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
 	_box(r, "AccentStrip", Vector3(1.5, 0.06, -0.42), Vector3(3.70, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "Rail_N", Vector3(1.5, 0.11, -0.44), Vector3(3.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
+	# 洞口侧边挡板（Skirt_*）：封住 0.12 厚楼板挖洞后缺失的侧面（y -0.12..0），避免从下层楼梯井看到一圈缝隙。
+	_box(r, "Skirt_W", Vector3(-0.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_E", Vector3(3.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_STAIRS_FRAME)
+	_box(r, "Skirt_N", Vector3(1.5, -0.06, -0.44), Vector3(4.0, 0.12, 0.12), COL_STAIRS_FRAME)
+	_box(r, "Skirt_S", Vector3(1.5, -0.06, 2.44), Vector3(4.0, 0.12, 0.12), COL_STAIRS_FRAME)
 	_save(r, "retail/stairs_double_opening.tscn")
 
 # 电梯竖井（retail/elevator.tscn）：2×3 建筑（锚点左上角格，footprint x∈[-0.5,1.5], z∈[-0.5,2.5]），

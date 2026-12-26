@@ -234,6 +234,12 @@ func test_shop_data_and_prefabs() -> void:
 			if base_n != null and base_n.mesh is BoxMesh:
 				var bm: BoxMesh = base_n.mesh
 				ok(absf(bm.size.x - 1.88) < 0.02 and absf(bm.size.z - 0.12) < 0.02, "stairs Base_N is a thin edge strip, got %s" % str(bm.size))
+			for sn in ["Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var sk := stairs.get_node_or_null(sn) as MeshInstance3D
+				ok(sk is MeshInstance3D and sk.mesh is BoxMesh, "stairs has %s slab-edge skirt" % sn)
+				if sk != null and sk.mesh is BoxMesh:
+					var sm: BoxMesh = sk.mesh
+					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "%s closes the 0.12 slab thickness" % sn)
 			# 台阶连续：Step_i 的 z 后沿 == Step_{i+1} 的 z 前沿；每级顶面逐级升高
 			var prev_top := 0.0
 			for i in step_count:
@@ -275,6 +281,12 @@ func test_shop_data_and_prefabs() -> void:
 			if base_d != null and base_d.mesh is BoxMesh:
 				var bdm: BoxMesh = base_d.mesh
 				ok(absf(bdm.size.x - 3.76) < 0.02 and absf(bdm.size.z - 0.12) < 0.02, "stairs_double Base_N is a thin front threshold strip, got %s" % str(bdm.size))
+			for sn in ["Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var sk := dstairs.get_node_or_null(sn) as MeshInstance3D
+				ok(sk is MeshInstance3D and sk.mesh is BoxMesh, "stairs_double has %s slab-edge skirt" % sn)
+				if sk != null and sk.mesh is BoxMesh:
+					var sm: BoxMesh = sk.mesh
+					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "stairs_double %s closes the 0.12 slab thickness" % sn)
 			# 低处（地面高度）不能有任何铺满 4×3 footprint 的板，否则叠到上一层会把下层楼梯井封死
 			for ch in dstairs.get_children():
 				if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
@@ -308,6 +320,12 @@ func test_shop_data_and_prefabs() -> void:
 		if dop != null:
 			for rn in ["Rim_W", "Rim_E", "Rim_N", "Rim_S"]:
 				ok(dop.get_node_or_null(rn) is MeshInstance3D, "double stairs opening has %s frame strip" % rn)
+			for sn in ["Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var sk := dop.get_node_or_null(sn) as MeshInstance3D
+				ok(sk is MeshInstance3D and sk.mesh is BoxMesh, "double stairs opening has %s slab-edge skirt" % sn)
+				if sk != null and sk.mesh is BoxMesh:
+					var sm: BoxMesh = sk.mesh
+					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "%s closes the 0.12 slab thickness (y %.2f..%.2f)" % [sn, sk.position.y - sm.size.y * 0.5, sk.position.y + sm.size.y * 0.5])
 			dop.free()
 	# 楼梯间楼板开口：只保留四周细边框（不再用整块黑色 Hole 盖住洞口，洞口靠楼板挖洞材质透视到下一层）
 	var so = load(STAIRS_OPENING_PREFAB)
@@ -318,6 +336,12 @@ func test_shop_data_and_prefabs() -> void:
 			ok(opening.get_node_or_null("Hole") == null, "stairs opening has no opaque Hole mesh covering the opening")
 			for rn in ["Rim_W", "Rim_E", "Rim_N", "Rim_S"]:
 				ok(opening.get_node_or_null(rn) is MeshInstance3D, "stairs opening has %s frame strip" % rn)
+			for sn in ["Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var sk := opening.get_node_or_null(sn) as MeshInstance3D
+				ok(sk is MeshInstance3D and sk.mesh is BoxMesh, "stairs opening has %s slab-edge skirt" % sn)
+				if sk != null and sk.mesh is BoxMesh:
+					var sm: BoxMesh = sk.mesh
+					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "%s closes the 0.12 slab thickness" % sn)
 			opening.free()
 	var el = load(ELEVATOR_PREFAB)
 	if el is PackedScene:
