@@ -9,7 +9,7 @@ extends SceneTree
 ##     （inset 0 = 完整平面；inset 1 = 四周各收 1 个单元 = 下一圈；inset 2 = 再收一圈……），形成退台/阶梯式楼体；
 ##   - story_height：层高（默认 1.68 = 柱/墙高 1.56 + 楼板厚 0.12）。
 ## 楼体从 1F 逐层往上堆：1F 有外围墙 + 承重柱 + 已购买房间墙体；2F 及以上只有外围墙 + 承重柱（平地板 + 4 柱/单元），
-## 每层按其所在分段收进后的平面布置（下层被收进的部分露出屋面/露台）。
+## 每层按其所在分段收进后的平面布置（下层被收进的部分露出露台：无柱地板 + 露台内圈墙 + 该层外围墙）。
 ## 预览相机为正交鸟瞰（斜俯视），可右键/中键平移、滚轮缩放；命令行 `-- --shot=<path>` 自动截图。
 ## 重新生成：
 ##   godot --headless --path . --script res://tools/gen_map_preview.gd
@@ -237,6 +237,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 	var total_units := 0
 	var total_bare := 0
 	var total_outer := 0
+	var total_terrace := 0
 	var total_room_walls := 0
 	var total_room_doors := 0
 	var total_gates := 0
@@ -264,6 +265,9 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 				floor_gates.append(gt)
 		# 外围墙：沿该层自己的平面轮廓外圈（每段暴露单元边 8 格 = 两块 4 格墙）
 		total_outer += _add_outer_walls(floor_node, tier_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene, floor_gates)
+		# 露台内圈墙：露天（无柱地板）单元与相邻被上层覆盖（有柱）单元之间的边界补墙，把露台围住、填上上层楼板下方的空档
+		if next_rows != null:
+			total_terrace += _add_terrace_walls(floor_node, tier_rows, next_rows, units_w, units_h, room_size, w, h, wall_scenes[4] as PackedScene)
 		# 大门实例（挂在楼层节点下）
 		if not floor_gates.is_empty():
 			var gate_scene: PackedScene = terrain_scenes["gate"]
@@ -318,7 +322,7 @@ func _build(doc: Dictionary, room_scene: PackedScene, bare_scene: PackedScene, r
 	var tier_desc := ""
 	for t in tiers:
 		tier_desc += ("%s" % ("x%d@inset%d" % [int(t["floors"]), int(t["inset"])]))
-	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d room_walls=%d room_doors=%d roof_units=%d gates=%d trees=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_room_walls, total_room_doors, roof_count, total_gates, tree_count])
+	print("[gen_map_preview] map %dx%d cells (%dx%d floor units) x %d floors [%s], story=%.2f: floor_units=%d (open_air_bare=%d) outer_walls=%d terrace_walls=%d room_walls=%d room_doors=%d roof_units=%d gates=%d trees=%d" % [w, h, units_w, units_h, floors_count, tier_desc, story_height, total_units, total_bare, total_outer, total_terrace, total_room_walls, total_room_doors, roof_count, total_gates, tree_count])
 	return root
 
 ## 室外环境：草地基底、铺装广场、环路（南北横向 + 东西纵向）和行道树，全部实例化 terrain_*.tscn 预制体。
@@ -530,6 +534,60 @@ func _add_outer_walls(parent: Node3D, rows: Array, units_w: int, units_h: int, r
 					ow.position = pos
 					ow.rotation = Vector3(0.0, rot_y, 0.0)
 					outer_root.add_child(ow)
+					count += 1
+	return count
+
+## 露台内圈墙：露天单元（本层有、上一层没有 = 无柱地板）与相邻的被覆盖单元（上一层也有 = 有柱）之间，
+## 沿共享单元边补两块 4 格墙片（mall_wall_4），高度/位置在本层楼面；正好接在上一层外围墙的正下方，
+## 把露台与楼层内部隔开、填上上层楼板下方的空档。露台外圈由该层自己的外围墙（OuterWalls）围合；
+## 相邻单元也是露台时不隔墙（露台连成一片），邻格是楼外时由外围墙负责。
+func _add_terrace_walls(parent: Node3D, rows: Array, next_rows: Array, units_w: int, units_h: int, room_size: int, w: int, h: int, wall_scene: PackedScene) -> int:
+	var terrace_root := Node3D.new()
+	terrace_root.name = "TerraceWalls"
+	parent.add_child(terrace_root)
+	var count := 0
+	var side_len := float(room_size)
+	var sides := [
+		["N", Vector2i(0, -1)],
+		["S", Vector2i(0, 1)],
+		["W", Vector2i(-1, 0)],
+		["E", Vector2i(1, 0)],
+	]
+	for uy in units_h:
+		for ux in units_w:
+			if not _unit_present(rows, units_w, units_h, ux, uy):
+				continue
+			if _unit_present(next_rows, units_w, units_h, ux, uy):
+				continue  # 被上一层覆盖（有柱单元），不是露台
+			var cx := float(ux * room_size) - float(w) / 2.0 + side_len / 2.0
+			var cz := float(uy * room_size) - float(h) / 2.0 + side_len / 2.0
+			for sd in sides:
+				var side := String(sd[0])
+				var nb: Vector2i = Vector2i(ux, uy) + (sd[1] as Vector2i)
+				if not _unit_present(rows, units_w, units_h, nb.x, nb.y):
+					continue  # 楼外：该层外围墙已经围住
+				if not _unit_present(next_rows, units_w, units_h, nb.x, nb.y):
+					continue  # 相邻也是露台：露台连成一片，不隔墙
+				for half in 2:
+					var offset: float = -2.0 + 4.0 * float(half)
+					var pos := Vector3.ZERO
+					var rot_y := 0.0
+					match side:
+						"N":
+							pos = Vector3(cx + offset, 0.0, cz - side_len / 2.0)
+						"S":
+							pos = Vector3(cx + offset, 0.0, cz + side_len / 2.0)
+						"W":
+							pos = Vector3(cx - side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+						"E":
+							pos = Vector3(cx + side_len / 2.0, 0.0, cz + offset)
+							rot_y = PI / 2.0
+					var tw := wall_scene.instantiate() as Node3D
+					tw.name = "TerraceWall_%s_%d_%d_%s" % [side, ux, uy, "A" if half == 0 else "B"]
+					tw.position = pos
+					tw.rotation = Vector3(0.0, rot_y, 0.0)
+					terrace_root.add_child(tw)
 					count += 1
 	return count
 

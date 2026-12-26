@@ -75,6 +75,27 @@ func _exposed_sides(rows: Array, units_w: int, units_h: int) -> int:
 					n += 1
 	return n
 
+func _has_unit(rows: Array, ux: int, uy: int) -> bool:
+	if uy < 0 or uy >= rows.size():
+		return false
+	var row := String(rows[uy])
+	return ux >= 0 and ux < row.length() and row[ux] == "#"
+
+## 露台内圈墙期望片数：露天单元（本层有、上一层没有）与相邻被覆盖单元（上一层也有）之间的共享边数 × 2
+## （每段 8 格边两块 4 格墙片）；相邻也是露台不隔墙，邻格是楼外由外围墙负责。
+func _expected_terrace_walls(rows: Array, next_rows: Array, units_w: int, units_h: int) -> int:
+	var edges := 0
+	for uy in units_h:
+		for ux in units_w:
+			if not _has_unit(rows, ux, uy) or _has_unit(next_rows, ux, uy):
+				continue
+			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+				var nx: int = ux + d.x
+				var ny: int = uy + d.y
+				if _has_unit(rows, nx, ny) and _has_unit(next_rows, nx, ny):
+					edges += 1
+	return edges * 2
+
 func test_mall_map_data_is_valid() -> void:
 	var doc := _load_doc()
 	ok(not doc.is_empty(), "mall_map.json should parse")
@@ -630,6 +651,40 @@ func test_mall_map_preview_scene_structure() -> void:
 				else:
 					var fx: float = fposmod(wp.x + float(w) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
 					ok(absf(fx) < 1e-3, "vertical outer wall should sit on a unit boundary line: x=%.3f" % wp.x)
+
+		# 露台内圈墙：露天单元与相邻被覆盖单元之间的共享边（接在上一层外围墙正下方），把露台围住
+		var terrace := floor_node.get_node_or_null("TerraceWalls")
+		var next_rows_t = layouts[fi + 1]["rows"] if fi + 1 < floors_count else null
+		if next_rows_t == null:
+			ok(terrace == null or terrace.get_child_count() == 0, "Floor_%d (top floor) should have no TerraceWalls" % (fi + 1))
+		else:
+			var expected_terrace := _expected_terrace_walls(floor_rows, next_rows_t, units_w, units_h)
+			ok(terrace != null, "Floor_%d should contain TerraceWalls" % (fi + 1))
+			if terrace != null:
+				eq(terrace.get_child_count(), expected_terrace, "Floor_%d TerraceWalls should use two 4-cell wall pieces per terrace/covered unit boundary" % (fi + 1))
+				for c in terrace.get_children():
+					ok(c.scene_file_path.ends_with("mall_wall_4.tscn"), "terrace wall should be an instance of mall_wall_4.tscn")
+					var tw := c as Node3D
+					var tp: Vector3 = tw.position
+					ok(absf(tp.y) < 1e-3, "terrace wall should sit on this floor's level (y=0)")
+					var along_x_t: bool = absf(sin(tw.rotation.y)) < 0.01
+					if along_x_t:
+						var fz2: float = fposmod(tp.z + float(h) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
+						ok(absf(fz2) < 1e-3, "horizontal terrace wall should sit on a unit boundary line: z=%.3f" % tp.z)
+					else:
+						var fx2: float = fposmod(tp.x + float(w) / 2.0 + float(room_size) * 0.5, float(room_size)) - float(room_size) * 0.5
+						ok(absf(fx2) < 1e-3, "vertical terrace wall should sit on a unit boundary line: x=%.3f" % tp.x)
+					# 与上一层外围墙同线同向：露台内圈墙正好在上层外围墙正下方
+					if fi + 1 < floors_count:
+						var upper_node := inst.get_node_or_null("Map/Floors/Floor_%d/OuterWalls" % (fi + 2))
+						if upper_node != null:
+							var matched := false
+							for uc in upper_node.get_children():
+								var uw := uc as Node3D
+								if uw.position.distance_to(tp) < 1e-3 and absf(wrapf(uw.rotation.y - tw.rotation.y, -PI, PI)) < 1e-3:
+									matched = true
+									break
+							ok(matched, "terrace wall should sit directly below an upper-floor outer wall at %s" % str(tp))
 
 		if fi > 0:
 			# 2F 及以上：除外围墙外里面只有承重柱——没有房间墙体/门框
