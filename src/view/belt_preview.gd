@@ -71,6 +71,10 @@ const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_wi
 const PREFAB_ELEVATOR_SHAFT: PackedScene = preload("res://src/prefabs/retail/elevator_shaft.tscn")
 const PREFAB_ELEVATOR_CAR: PackedScene = preload("res://src/prefabs/retail/elevator_car.tscn")
 const PREFAB_ELEVATOR_MACHINE_ROOM: PackedScene = preload("res://src/prefabs/retail/elevator_machine_room.tscn")
+const PREFAB_ENTRANCE: PackedScene = preload("res://src/prefabs/retail/entrance.tscn")
+const PREFAB_EXIT: PackedScene = preload("res://src/prefabs/retail/exit.tscn")
+const PREFAB_CUSTOMER: PackedScene = preload("res://src/prefabs/retail/customer.tscn")
+const PREFAB_NPC_SHOPPER: PackedScene = preload("res://src/prefabs/retail/npc_shopper.tscn")
 const ROOF_LEVEL_COLOR := Color(0.25, 0.27, 0.34, 1.0)
 const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
 const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wall_2.tscn")
@@ -169,6 +173,9 @@ const WARMUP_TICKS := 120
 const MAX_ITEMS := 256
 ## 电梯轿厢上下行速度（层/秒）；2.4 层/秒 ≈ 4 m/s，跨一层约 0.42 秒。
 const ELEVATOR_CAR_FLOORS_PER_SECOND := 2.4
+## 顾客/NPC 渲染对象池上限。
+const MAX_VISIBLE_CUSTOMERS := 128
+const MAX_VISIBLE_NPC_SHOPPERS := 32
 ## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：从带面顶（0.36）上方起，上行由下到上、下行由上到下。
 const VERT_ITEM_BOTTOM := 0.46
 const VERT_ITEM_RISE := 1.0
@@ -213,6 +220,8 @@ const KIND_NAMES := {
 	"stairs": Protocol.TILE_STAIRS,
 	"stairs_double": Protocol.TILE_STAIRS_DOUBLE,
 	"elevator": Protocol.TILE_ELEVATOR,
+	"entrance": Protocol.TILE_ENTRANCE,
+	"exit": Protocol.TILE_EXIT,
 }
 
 var _world = null
@@ -227,6 +236,14 @@ var _elevator_cars_root: Node3D = null
 ## 电梯锚点 Vector2i -> {node, base_pos, dir, floor_y, target_floor}
 var _elevator_cars: Dictionary = {}
 var _floor_roots: Array[Node3D] = []
+## 顾客 / 购买 NPC 渲染对象池（挂在 BeltPreview 根下，不混进楼层节点）。
+var _customer_root: Node3D = null
+var _customer_nodes: Array[MeshInstance3D] = []
+var _customer_visible: int = 0
+var _npc_shopper_root: Node3D = null
+var _npc_shopper_nodes: Array[Node3D] = []
+var _npc_shopper_visible: int = 0
+var _customer_facing: Dictionary = {}
 ## 商场楼体每层 Room 单元的 Floor 网格（用于给楼梯间开口所在的上一层楼板套挖洞材质）。
 var _floor_meshes: Dictionary = {}
 ## 每层挖洞 ShaderMaterial（按层复用）与替换前的原始材质 [[mesh, orig_mat], ...]。
@@ -350,6 +367,57 @@ func get_walker_status() -> String:
 	if _walker != null and is_instance_valid(_walker) and _walker.has_method("get_status_text"):
 		return String(_walker.call("get_status_text"))
 	return "第一人称调试"
+
+## 购买 NPC（S11_npc）：入队命令并立即推进 1 tick 生效；默认类型 shopper（会员顾客）。
+func buy_npc(type: String = "shopper") -> bool:
+	if not _built or _world == null:
+		return false
+	var s11 = _world.get_system("S11_npc")
+	if s11 == null:
+		return false
+	var before := 0
+	if s11.has_method("get_owned_count"):
+		before = int(s11.call("get_owned_count"))
+	_world.queue_command(Protocol.CMD_BUY_NPC, {"type": type})
+	_step_sim()
+	var after := before
+	if s11.has_method("get_owned_count"):
+		after = int(s11.call("get_owned_count"))
+	var ok := after > before
+	if ok:
+		var next_cost := 0
+		if s11.has_method("get_buy_cost"):
+			next_cost = int(s11.call("get_buy_cost", type))
+		print("[belt_preview] 购买 NPC：%s（拥有 %d，下次 %d 金）" % [type, after, next_cost])
+	else:
+		print("[belt_preview] 购买 NPC 失败：%s" % type)
+	_update_items()
+	_update_customers()
+	_refresh_toolbar()
+	return ok
+
+func get_npc_owned_count(type: String = "shopper") -> int:
+	if _world == null:
+		return 0
+	var s11 = _world.get_system("S11_npc")
+	if s11 == null or not s11.has_method("get_owned_count"):
+		return 0
+	return int(s11.call("get_owned_count", type))
+
+func get_npc_status_text() -> String:
+	if _world == null:
+		return "顾客 NPC：—"
+	var s11 = _world.get_system("S11_npc")
+	if s11 == null or not s11.has_method("get_owned_count"):
+		return "顾客 NPC：—"
+	var owned := int(s11.call("get_owned_count"))
+	var cost := 0
+	if s11.has_method("get_buy_cost"):
+		cost = int(s11.call("get_buy_cost", "shopper"))
+	var upkeep := 0
+	if s11.has_method("get_total_upkeep"):
+		upkeep = int(s11.call("get_total_upkeep"))
+	return "顾客 NPC：%d 个  下次购买 %d 金  日薪 %d/天  [P] 购买" % [owned, cost, upkeep]
 
 func toggle_walk_mode() -> void:
 	if _walk_mode:
@@ -742,7 +810,7 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
 	if floor_i >= 0 and floor_i < _floor_roots.size():
 		var fr: Node3D = _floor_roots[floor_i]
-		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "StairsDouble_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_"]:
+		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "StairsDouble_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_", "Entrance_", "Exit_"]:
 			var n := fr.get_node_or_null(prefix + suffix)
 			if n != null:
 				fr.remove_child(n)
@@ -1232,6 +1300,10 @@ func _build() -> void:
 	var econ = _world.get_system("S9_economy")
 	if econ != null and econ.has_method("add_cash"):
 		econ.add_cash(100000)
+	# 预览场景默认从白班开始（顾客/NPC 可立即光顾；主流程的昼夜仍由 S10 正常推进）
+	var day_sys = _world.get_system("S10_day_cycle")
+	if day_sys != null and day_sys.has_method("from_dict"):
+		day_sys.from_dict({"day": 1, "phase": Protocol.PHASE_DAY, "phase_tick": 0, "day_ticks": 6000, "night_ticks": 6000, "tick_rate": 10})
 	# ---- 楼层网格重建：当前不施加建造范围限制（不传 buildable 掩码，整层 80×48 格都可建）----
 	var sizes: Array = []
 	for fi in _floors:
@@ -1241,6 +1313,19 @@ func _build() -> void:
 		return
 
 	_tiles.clear()
+	# 先铺默认 NPC 步行街路线（放在店铺之前，店铺放置校验才能看到临街的步行街地板）；
+	# 演示数据里放在步行街格上的入口/出口单格建筑不覆盖成步行街地板。
+	var pre_skip: Dictionary = {}
+	for t0 in demo_d.get("tiles", []):
+		if not (t0 is Dictionary):
+			continue
+		var k0 := String((t0 as Dictionary).get("kind", ""))
+		if k0 != "entrance" and k0 != "exit":
+			continue
+		var c0 = (t0 as Dictionary).get("cell", null)
+		if c0 is Array and (c0 as Array).size() >= 2:
+			pre_skip[Vector3i(int((t0 as Dictionary).get("floor", 0)), int(c0[0]), int(c0[1]))] = true
+	_queue_default_npc_route(demo_d, pre_skip)
 	for t in demo_d.get("tiles", []):
 		if not (t is Dictionary):
 			continue
@@ -1287,8 +1372,6 @@ func _build() -> void:
 			"dir": dir,
 			"meta": tile_meta,
 		})
-	# 默认 NPC 步行街路线（belt_demo.json 的 npc_route 矩形）：开场自动铺在 1F。
-	_queue_default_npc_route(demo_d)
 	# 可选示例步行街（--street-demo）：默认关闭，不影响普通演示布局与测试。
 	if _has_user_arg("--street-demo"):
 		_street_demo_tiles()
@@ -1326,7 +1409,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试 P 购买NPC，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1350,6 +1433,24 @@ func _build_visuals() -> void:
 	_elevator_cars_root.name = "ElevatorCars"
 	add_child(_elevator_cars_root)
 	_elevator_cars.clear()
+	# 顾客 / 购买 NPC 渲染根
+	if _customer_root != null and is_instance_valid(_customer_root):
+		remove_child(_customer_root)
+		_customer_root.queue_free()
+	_customer_root = Node3D.new()
+	_customer_root.name = "Customers"
+	add_child(_customer_root)
+	_customer_nodes.clear()
+	_customer_visible = 0
+	if _npc_shopper_root != null and is_instance_valid(_npc_shopper_root):
+		remove_child(_npc_shopper_root)
+		_npc_shopper_root.queue_free()
+	_npc_shopper_root = Node3D.new()
+	_npc_shopper_root.name = "NpcShoppers"
+	add_child(_npc_shopper_root)
+	_npc_shopper_nodes.clear()
+	_npc_shopper_visible = 0
+	_customer_facing.clear()
 	_item_nodes.clear()
 	_item_visible = 0
 	_floor_roots.clear()
@@ -1401,6 +1502,10 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			_spawn_stairs_double(floor_i, cell, local_pos, sd_dir)
 		Protocol.TILE_ELEVATOR:
 			_spawn_elevator_shaft(cell, dir, floor_i)
+		Protocol.TILE_ENTRANCE:
+			_spawn_plain(PREFAB_ENTRANCE, floor_i, local_pos, "Entrance_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_EXIT:
+			_spawn_plain(PREFAB_EXIT, floor_i, local_pos, "Exit_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
 		Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
 			_spawn_wall(floor_i, cell, local_pos, kind, dir)
 		Protocol.TILE_VERTICAL_BELT:
@@ -1827,6 +1932,7 @@ func _process(delta: float) -> void:
 			_tick_acc = 0.0
 	if stepped:
 		_update_items()
+	_update_customers()
 
 func _step_sim() -> void:
 	_world.step()
@@ -1899,6 +2005,89 @@ func _update_items() -> void:
 		if j < _item_nodes.size():
 			_item_nodes[j].visible = false
 	_item_visible = count
+
+func _ensure_customer_pools() -> void:
+	if _customer_nodes.is_empty() and _customer_root != null and is_instance_valid(_customer_root):
+		for _i in MAX_VISIBLE_CUSTOMERS:
+			var mi := PREFAB_CUSTOMER.instantiate() as MeshInstance3D
+			if mi == null:
+				break
+			mi.visible = false
+			_customer_root.add_child(mi)
+			_customer_nodes.append(mi)
+	if _npc_shopper_nodes.is_empty() and _npc_shopper_root != null and is_instance_valid(_npc_shopper_root):
+		for _i in MAX_VISIBLE_NPC_SHOPPERS:
+			var n := PREFAB_NPC_SHOPPER.instantiate() as Node3D
+			if n == null:
+				break
+			n.visible = false
+			_npc_shopper_root.add_child(n)
+			_npc_shopper_nodes.append(n)
+
+## 渲染 S8 顾客与 S11 购买 NPC（带 npc_id 的顾客用 npc_shopper 预制体）。
+func _update_customers() -> void:
+	if _world == null:
+		return
+	var s8 = _world.get_system("S8_customer")
+	if s8 == null or not s8.has_method("get_customer_positions"):
+		for i in range(0, _customer_visible):
+			if i < _customer_nodes.size():
+				_customer_nodes[i].visible = false
+		for i in range(0, _npc_shopper_visible):
+			if i < _npc_shopper_nodes.size():
+				_npc_shopper_nodes[i].visible = false
+		_customer_visible = 0
+		_npc_shopper_visible = 0
+		return
+	var raw = s8.get_customer_positions()
+	if not (raw is Array):
+		return
+	_ensure_customer_pools()
+	var c_count := 0
+	var n_count := 0
+	for e in raw:
+		if not (e is Dictionary):
+			continue
+		var d: Dictionary = e
+		var f0 := float(int(d.get("floor", 0)))
+		var f1 := float(int(d.get("to_floor", int(d.get("floor", 0)))))
+		var pm := clampf(float(int(d.get("pos_milli", 0))) / 1000.0, 0.0, 1.0)
+		var px := float(d.get("x", 0.0)) - float(_w) * 0.5 + 0.5
+		var pz := float(d.get("y", 0.0)) - float(_h) * 0.5 + 0.5
+		var py := lerpf(f0, f1, pm) * _story
+		var npc_id := int(d.get("npc_id", 0))
+		var idv := int(d.get("id", 0))
+		var prev = _customer_facing.get(idv, null)
+		if npc_id > 0:
+			if n_count >= _npc_shopper_nodes.size():
+				continue
+			var n: Node3D = _npc_shopper_nodes[n_count]
+			n_count += 1
+			n.position = Vector3(px, py, pz)
+			n.visible = true
+			if prev is Vector3:
+				var dx := px - (prev as Vector3).x
+				var dz := pz - (prev as Vector3).z
+				if dx * dx + dz * dz > 0.0004:
+					n.rotation.y = atan2(-dx, -dz)
+		else:
+			if c_count >= _customer_nodes.size():
+				continue
+			var mi: MeshInstance3D = _customer_nodes[c_count]
+			c_count += 1
+			mi.position = Vector3(px, py + 0.30, pz)
+			mi.visible = true
+		_customer_facing[idv] = Vector3(px, py, pz)
+	for i in range(c_count, _customer_visible):
+		if i < _customer_nodes.size():
+			_customer_nodes[i].visible = false
+	for i in range(n_count, _npc_shopper_visible):
+		if i < _npc_shopper_nodes.size():
+			_npc_shopper_nodes[i].visible = false
+	_customer_visible = c_count
+	_npc_shopper_visible = n_count
+	if _customer_facing.size() > 2000:
+		_customer_facing.clear()
 
 func _raw_size(raw) -> int:
 	if raw is PackedInt32Array:
@@ -2014,6 +2203,9 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_G:
 				toggle_walk_mode()
+				_mark_handled()
+			KEY_P:
+				buy_npc("shopper")
 				_mark_handled()
 			KEY_T:
 				cycle_shop_type()
@@ -2271,8 +2463,15 @@ func _mark_handled() -> void:
 # 默认 NPC 步行街路线（belt_demo.json 的 npc_route）
 # ============================================================================
 
+func _tile_entry_at(floor_i: int, cell: Vector2i) -> int:
+	for i in range(_tiles.size() - 1, -1, -1):
+		var t: Dictionary = _tiles[i]
+		if int(t.get("floor", -1)) == floor_i and t.get("cell", Vector2i(-1, -1)) == cell:
+			return i
+	return -1
+
 ## 按 npc_route 的矩形列表在对应楼层铺 TILE_NPC_FLOOR（矩形重叠处去重），入队并记入 _tiles。
-func _queue_default_npc_route(demo_d: Dictionary) -> void:
+func _queue_default_npc_route(demo_d: Dictionary, skip_cells: Dictionary = {}) -> void:
 	var route = demo_d.get("npc_route", [])
 	if not (route is Array):
 		return
@@ -2300,6 +2499,9 @@ func _queue_default_npc_route(demo_d: Dictionary) -> void:
 					continue
 				seen[key] = true
 				var cell := Vector2i(x, y)
+				# 已由演示数据放了入口/出口等单格建筑的格子不再覆盖成步行街地板
+				if skip_cells.has(key) or _tile_entry_at(fl, cell) >= 0:
+					continue
 				_tiles.append({"floor": fl, "cell": cell, "kind": Protocol.TILE_NPC_FLOOR, "dir": Protocol.DIR_NONE})
 				_world.queue_command(Protocol.CMD_PLACE_TILE, {
 					"floor": fl,

@@ -306,9 +306,11 @@ func get_customer_positions() -> Array:
 		var fy := float(cell.y) + float(tcell.y - cell.y) * pm
 		out.append({
 			"id": int(c["id"]),
+			"npc_id": int(c.get("npc_id", 0)),
 			"floor": int(c["floor"]),
 			"to_floor": int(c["to_floor"]),
 			"cell": cell,
+			"to_cell": tcell,
 			"pos_milli": int(c["pos_milli"]),
 			"x": fx,
 			"y": fy,
@@ -330,6 +332,7 @@ func to_dict() -> Dictionary:
 		var tcell: Vector2i = c["to_cell"]
 		arr.append({
 			"id": int(c["id"]),
+			"npc_id": int(c.get("npc_id", 0)),
 			"floor": int(c["floor"]),
 			"cell": [cell.x, cell.y],
 			"pos_milli": int(c["pos_milli"]),
@@ -418,8 +421,16 @@ func from_dict(d: Dictionary) -> bool:
 			if not (it["checked_out"] is bool):
 				return false
 			checked = bool(it["checked_out"])
+		var npc_id := 0
+		if it.has("npc_id"):
+			if not _is_num(it["npc_id"]):
+				return false
+			npc_id = int(it["npc_id"])
+			if npc_id < 0:
+				return false
 		parsed.append({
 			"id": cid,
+			"npc_id": npc_id,
 			"floor": cfloor,
 			"cell": cell,
 			"pos_milli": pos_milli,
@@ -655,6 +666,7 @@ func _spawn_one(demands: Array, total: float) -> bool:
 			break
 	var c := {
 		"id": _next_id,
+		"npc_id": 0,
 		"floor": s_floor,
 		"cell": s_cell,
 		"pos_milli": 0,
@@ -669,7 +681,57 @@ func _spawn_one(demands: Array, total: float) -> bool:
 	}
 	_next_id += 1
 	_customers.append(c)
-	_emit(Protocol.EVT_CUSTOMER_SPAWNED, {"id": int(c["id"]), "want_type": want})
+	_emit(Protocol.EVT_CUSTOMER_SPAWNED, {"id": int(c["id"]), "want_type": want, "npc_id": 0})
+	return true
+
+## 供 S11_npc 调用：为已购买的会员顾客生成一次光顾（从某个可达入口出发，按当前需求挑商品）。
+## 没有入口/无需求/无可用动线时返回 false（不消耗 S11 的访问次数）。
+func request_spawn_for_npc(npc_id: int, want_type: String = "") -> bool:
+	if npc_id <= 0:
+		return false
+	_ensure_flow()
+	if _spawn_nodes.is_empty():
+		return false
+	var want := want_type
+	if want == "":
+		var demands := _collect_demands()
+		if demands.is_empty():
+			return false
+		var total := 0.0
+		for e in demands:
+			total += float(e[1])
+		if total <= 0.0:
+			return false
+		var roll := _rng().randf() * total
+		var acc := 0.0
+		want = String(demands[demands.size() - 1][0])
+		for e in demands:
+			acc += float(e[1])
+			if roll <= acc:
+				want = String(e[0])
+				break
+	var rng := _rng()
+	var node_idx := _spawn_nodes[rng.randi_range(0, _spawn_nodes.size() - 1)]
+	var s_floor := int(_node_floor[node_idx])
+	var s_cell := _node_cell(node_idx)
+	var c := {
+		"id": _next_id,
+		"npc_id": npc_id,
+		"floor": s_floor,
+		"cell": s_cell,
+		"pos_milli": 0,
+		"want_type": want,
+		"state": STATE_WALK,
+		"bought": false,
+		"wait_ticks": 0,
+		"to_floor": s_floor,
+		"to_cell": s_cell,
+		"passed_wanted_shelf": false,
+		"checked_out": false,
+	}
+	_next_id += 1
+	_customers.append(c)
+	_emit(Protocol.EVT_CUSTOMER_SPAWNED, {"id": int(c["id"]), "want_type": want, "npc_id": npc_id})
 	return true
 
 # ---------------------------------------------------------------------------
@@ -762,6 +824,7 @@ func _leave(c: Dictionary, reason: String, lost_reason: String) -> bool:
 		_record_lost_sale(lost_reason, String(c["want_type"]))
 	_emit(Protocol.EVT_CUSTOMER_LEFT, {
 		"id": int(c["id"]),
+		"npc_id": int(c.get("npc_id", 0)),
 		"bought": bool(c["bought"]),
 		"reason": reason,
 	})
@@ -771,6 +834,7 @@ func _evict_all(reason: String) -> void:
 	for c in _customers:
 		_emit(Protocol.EVT_CUSTOMER_LEFT, {
 			"id": int(c["id"]),
+			"npc_id": int(c.get("npc_id", 0)),
 			"bought": bool(c["bought"]),
 			"reason": reason,
 		})

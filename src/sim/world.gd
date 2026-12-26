@@ -19,6 +19,7 @@ const SYSTEM_SCRIPTS := {
 	"S8_customer": preload("res://src/sim/customer/customer_system.gd"),
 	"S5_recycle": preload("res://src/sim/recycle/recycle_system.gd"),
 	"S9_economy": preload("res://src/sim/economy/economy_system.gd"),
+	"S11_npc": preload("res://src/sim/npc/npc_system.gd"),
 	"S1_grid": preload("res://src/sim/grid/grid_system.gd"),
 }
 

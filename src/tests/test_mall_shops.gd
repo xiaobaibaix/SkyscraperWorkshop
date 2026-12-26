@@ -1316,20 +1316,20 @@ func test_stairs_landing_flush_with_second_floor() -> void:
 	# 1F 低端北侧步行街 (60,29)；2F 平台所在行（锚点 y+2 = 32）西侧步行街 (59,32)
 	inst._mall._floor_index = 0
 	inst.select_tool("npc_floor")
-	ok(inst.place_at(Vector2i(60, 29), 0), "1F walkway north of stairs")
-	ok(inst.place_at(Vector2i(59, 32), 1), "2F walkway beside top landing row")
+	ok(inst.place_at(Vector2i(64, 29), 0), "1F walkway north of stairs")
+	ok(inst.place_at(Vector2i(63, 32), 1), "2F walkway beside top landing row")
 	inst.select_tool("stairs")
 	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "stairs default low end faces north")
-	ok(inst.place_at(Vector2i(60, 30), 0), "2x3 stairs place on 1F")
-	ok(grid.is_stairwell_opening(1, Vector2i(60, 32)), "2F floor cell under landing row is opened")
-	ok(grid.is_stairwell_opening(1, Vector2i(61, 32)), "2F floor cell under landing east half is opened")
-	eq(grid.get_kind(1, Vector2i(59, 32)), Protocol.TILE_NPC_FLOOR, "2F walkway stays walkable next to landing")
+	ok(inst.place_at(Vector2i(64, 30), 0), "2x3 stairs place on 1F")
+	ok(grid.is_stairwell_opening(1, Vector2i(64, 32)), "2F floor cell under landing row is opened")
+	ok(grid.is_stairwell_opening(1, Vector2i(65, 32)), "2F floor cell under landing east half is opened")
+	eq(grid.get_kind(1, Vector2i(63, 32)), Protocol.TILE_NPC_FLOOR, "2F walkway stays walkable next to landing")
 
-	var st_node := f1.get_node_or_null("Stairs_1_60_30") as Node3D
-	ok(st_node != null, "Stairs_1_60_30 spawned on Floor_1")
+	var st_node := f1.get_node_or_null("Stairs_1_64_30") as Node3D
+	ok(st_node != null, "Stairs_1_64_30 spawned on Floor_1")
 	# 开口节点命名沿用既有约定：名字里的楼层号 = 下层楼梯所在层号 + 1（1F 楼梯 → StairsOpening_1_*），节点挂在 Floor_2。
-	var op_node := f2.get_node_or_null("StairsOpening_1_60_30") as Node3D
-	ok(op_node != null, "StairsOpening_1_60_30 spawned on Floor_2")
+	var op_node := f2.get_node_or_null("StairsOpening_1_64_30") as Node3D
+	ok(op_node != null, "StairsOpening_1_64_30 spawned on Floor_2")
 	if st_node != null and op_node != null:
 		var landing := st_node.get_node_or_null("Landing") as MeshInstance3D
 		ok(landing != null and landing.mesh is BoxMesh, "stairs has Landing mesh")
@@ -1345,9 +1345,9 @@ func test_stairs_landing_flush_with_second_floor() -> void:
 			var lz0: float = landing_world_top.z - lm.size.z * 0.5
 			var lz1: float = landing_world_top.z + lm.size.z * 0.5
 			# 格子范围：cell (x,y) 占世界 [x-40, x-39] × [y-24, y-23]；平台应横跨 x=60..61 两格、位于第 32 行内
-			ok(lx0 >= 20.0 - 0.01 and lx1 <= 22.0 + 0.01 and lx0 < 21.0 and lx1 > 21.0 and lz0 >= 8.0 - 0.01 and lz1 <= 9.0 + 0.01, "landing spans cells (60,32) and (61,32), x %.2f..%.2f z %.2f..%.2f" % [lx0, lx1, lz0, lz1])
-			var walk_edge_x: float = (59.0 - 40.0 + 0.5) + 0.5
-			ok(absf(walk_edge_x - lx0) < 0.2, "2F walkway (59,32) sits directly beside landing (walk edge %.2f vs landing %.2f)" % [walk_edge_x, lx0])
+			ok(lx0 >= 24.0 - 0.01 and lx1 <= 26.0 + 0.01 and lx0 < 25.0 and lx1 > 25.0 and lz0 >= 8.0 - 0.01 and lz1 <= 9.0 + 0.01, "landing spans cells (64,32) and (65,32), x %.2f..%.2f z %.2f..%.2f" % [lx0, lx1, lz0, lz1])
+			var walk_edge_x: float = (63.0 - 40.0 + 0.5) + 0.5
+			ok(absf(walk_edge_x - lx0) < 0.2, "2F walkway (63,32) sits directly beside landing (walk edge %.2f vs landing %.2f)" % [walk_edge_x, lx0])
 			ok(absf((f2.position.y + op_node.position.y) - floor2_top_y) < 0.01, "opening frame sits on 2F floor plane")
 		# 楼板挖洞材质：2F 楼板换成 floor_with_holes，洞口矩形列表里应包含测试楼梯 footprint (x 20..22, z 6..9)
 		var mat = inst._floor_hole_mats.get(1, null)
@@ -1360,13 +1360,13 @@ func test_stairs_landing_flush_with_second_floor() -> void:
 			if holes is PackedVector4Array:
 				for h in holes:
 					var rect: Vector4 = h
-					if rect.x <= 20.01 and rect.z >= 21.99 and rect.y <= 6.01 and rect.w >= 8.99:
+					if rect.x <= 24.01 and rect.z >= 25.99 and rect.y <= 6.01 and rect.w >= 8.99:
 						covers = true
-			ok(covers, "2F hole list covers test stairs footprint (20..22, 6..9)")
+			ok(covers, "2F hole list covers test stairs footprint (24..26, 6..9)")
 
 	# 拆掉测试楼梯后，2F 洞口列表不再覆盖该 footprint（默认初始楼梯的洞口仍保留）
 	inst.select_tool("demolish")
-	ok(inst.demolish_at(Vector2i(60, 30), 0), "demolish stairs")
+	ok(inst.demolish_at(Vector2i(64, 30), 0), "demolish stairs")
 	var still_covers := false
 	if inst._floor_hole_mats.has(1):
 		var mat2 = inst._floor_hole_mats[1]
@@ -1375,10 +1375,10 @@ func test_stairs_landing_flush_with_second_floor() -> void:
 			if holes2 is PackedVector4Array:
 				for h2 in holes2:
 					var rect2: Vector4 = h2
-					if rect2.x <= 20.01 and rect2.z >= 21.99 and rect2.y <= 6.01 and rect2.w >= 8.99:
+					if rect2.x <= 24.01 and rect2.z >= 25.99 and rect2.y <= 6.01 and rect2.w >= 8.99:
 						still_covers = true
 	ok(not still_covers, "test stairs hole removed from 2F hole list after demolish")
-	ok(not grid.is_stairwell_opening(1, Vector2i(60, 32)), "2F opening cleared after demolish")
+	ok(not grid.is_stairwell_opening(1, Vector2i(64, 32)), "2F opening cleared after demolish")
 	inst.free()
 
 # ---------------------------------------------------------------------------

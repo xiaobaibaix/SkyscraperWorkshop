@@ -33,6 +33,9 @@ const KIND_NAMES := {
 	"elevator": Protocol.TILE_ELEVATOR,
 	"stairs": Protocol.TILE_STAIRS,
 	"stairs_double": Protocol.TILE_STAIRS_DOUBLE,
+	"entrance": Protocol.TILE_ENTRANCE,
+	"exit": Protocol.TILE_EXIT,
+	"shop": Protocol.TILE_SHOP,
 }
 
 func _load_json(path: String) -> Dictionary:
@@ -373,9 +376,9 @@ func test_belt_preview_scene_builds() -> void:
 		if f1 != null and f2 != null:
 			ok(absf(f1.position.y) < 1e-4, "Floor_1 at y=0")
 			ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 at y=story_height (1.68)")
-			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 3 块（上坡 + 平跨 + 下坡）+ 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 38，
-			# 38 基础传送带件 + 632 默认 NPC 步行街地板 + 左右各 1 部双跑楼梯 + 左右各 2 个电梯竖井 = 676
-			eq(f1.get_child_count(), 38 + 632 + 6, "Floor_1 should hold 38 belt pieces + 632 walkway tiles + 2 double stairs + 4 elevators")
+			# 1F：基础传送带件 38 + 店铺进货带 8 = 46；默认步行街 632 格中 5 格被入口/出口替换 = 627；
+			# 加左右各 1 部双跑楼梯 + 左右各 2 个电梯竖井 + 8 间店铺 + 3 个入口 + 2 个出口 = 692
+			eq(f1.get_child_count(), 46 + 627 + 6 + 8 + 3 + 2, "Floor_1 should hold 46 belt pieces + 627 walkway tiles + 2 double stairs + 4 elevators + 8 shops + 3 entrances + 2 exits")
 			# 2F：4 条平带 + 2 个垂直带开口 = 6；2F 双跑楼梯盖住了 1F 楼梯的开口（不显示 StairsOpening），
 			# 再加左右 2 部双跑楼梯 + 左右各 2 个电梯竖井 = 12
 			eq(f2.get_child_count(), 6 + 2 + 4, "Floor_2 should hold 4 belts + 2 belt openings + 2 double stairs + 4 elevator shafts")
@@ -402,7 +405,7 @@ func test_belt_preview_scene_builds() -> void:
 				ok(f11.get_node_or_null("StairsOpening_10_51_22") != null and f11.get_node_or_null("StairsOpening_10_51_22").scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "roof right double stairs opening frame on Floor_11")
 				ok(f11.get_node_or_null("StairsOpening_10_26_22") != null, "roof left double stairs opening frame on Floor_11")
 				eq(f11.get_child_count(), 2 + 4, "Floor_11 roof level holds 2 stair opening frames + 4 machine rooms")
-			eq(inst.get_tile_count(), 696, "default scene has 696 logical tiles (672 + 4 elevators + 20 stairs)")
+			eq(inst.get_tile_count(), 712, "default scene has 712 logical tiles (including 8 shops, 8 supply belts, 3 entrances, 2 exits)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
 			var down_shaft := f1.get_node_or_null("VerticalBeltDown_2_46_11") as Node3D
 			var down_hole := f2.get_node_or_null("VerticalBeltHole_2_46_11") as Node3D
@@ -587,8 +590,8 @@ func test_belt_preview_simulation_loop_and_pause() -> void:
 	ok(visited.has(Vector3i(0, 40, 13)), "belt after the bridge landing (40,13) should carry items")
 	ok(visited.has(Vector3i(0, 41, 13)), "belt (41,13) heading north should carry items")
 	ok(visited.has(Vector3i(0, 41, 12)), "belt (41,12) heading into the up shaft should carry items")
-	# 不丢物品：在途数量不超过全部 S2 带格容量（38 格 × 4 槽：闭环 32 格 + 跨带支线 5 条平带 + 1 条跨带）
-	ok(int(belt.item_count()) <= 38 * 4, "item count should stay within total capacity, got %d" % int(belt.item_count()))
+	# 不丢物品：在途数量不超过全部 S2 带格容量（46 格 × 4 槽：闭环 32 格 + 跨带支线 5 条平带 + 1 条跨带 + 8 条店铺进货带）
+	ok(int(belt.item_count()) <= 46 * 4, "item count should stay within total capacity, got %d" % int(belt.item_count()))
 	inst.free()
 
 # ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ const FILES := {
 	"machines": "machines.json",
 	"route_tiles": "route_tiles.json",
 	"balance": "balance.json",
+	"npcs": "npcs.json",
 }
 
 var errors: Array[String] = []
@@ -15,6 +16,7 @@ var _recipes: Dictionary = {}
 var _machines: Dictionary = {}
 var _route_tiles: Dictionary = {}
 var _balance: Dictionary = {}
+var _npcs: Dictionary = {}
 var _loaded: bool = false
 
 func load_all(root: String = "res://src/data") -> bool:
@@ -25,6 +27,7 @@ func load_all(root: String = "res://src/data") -> bool:
 	_machines.clear()
 	_route_tiles.clear()
 	_balance.clear()
+	_npcs.clear()
 	var ok := true
 	var raw := {}
 	for key in FILES.keys():
@@ -45,6 +48,9 @@ func load_all(root: String = "res://src/data") -> bool:
 			ok = false
 	if raw.has("route_tiles"):
 		if not _index_list(raw["route_tiles"], "route_tiles", _route_tiles, ["id", "cost"]):
+			ok = false
+	if raw.has("npcs"):
+		if not _index_list(raw["npcs"], "npcs", _npcs, ["id", "name", "cost"]):
 			ok = false
 	if raw.has("balance"):
 		var bal_doc = raw["balance"]
@@ -92,6 +98,12 @@ func get_all_items() -> Dictionary:
 
 func get_all_machines() -> Dictionary:
 	return _machines
+
+func get_npc(id: String) -> Dictionary:
+	return _npcs.get(id, {})
+
+func get_all_npcs() -> Dictionary:
+	return _npcs
 
 func _read_json(path: String):
 	if not FileAccess.file_exists(path):

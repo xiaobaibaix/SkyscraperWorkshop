@@ -112,6 +112,8 @@ const CMD_ADD_FLOOR := &"add_floor"
 const CMD_EXPAND_FLOOR := &"expand_floor"
 const CMD_ACK_SETTLEMENT := &"ack_settlement"
 const CMD_SET_PROMO := &"set_promo"
+const CMD_BUY_NPC := &"buy_npc"
+const CMD_REMOVE_NPC := &"remove_npc"
 
 # ---- 事件（Sim -> View/UI）----
 const EVT_TILE_PLACED := &"tile_placed"
@@ -129,7 +131,10 @@ const EVT_DAY_SETTLED := &"day_settled"
 const EVT_FLOOR_ADDED := &"floor_added"
 const EVT_FLOOR_EXPANDED := &"floor_expanded"
 const EVT_COMMAND_REJECTED := &"command_rejected"
+const EVT_NPC_BOUGHT := &"npc_bought"
+const EVT_NPC_REMOVED := &"npc_removed"
+const EVT_NPC_VISIT := &"npc_visit"
 
 # ---- 固定系统执行顺序（S 编号即模块编号）----
-const SYSTEM_ORDER := ["S10_day_cycle", "S6_workforce", "S4_production", "S3_vertical_belt", "S2_belt", "S7_retail", "S8_customer", "S5_recycle", "S9_economy", "S1_grid"]
+const SYSTEM_ORDER := ["S10_day_cycle", "S6_workforce", "S4_production", "S3_vertical_belt", "S2_belt", "S7_retail", "S8_customer", "S5_recycle", "S9_economy", "S11_npc", "S1_grid"]
 # 说明：S1 Grid 的 step 只做延迟脏集合结算，放在末尾；命令应用阶段在全部 system 的 handle_command 中按序解析。

@@ -151,6 +151,7 @@ func _initialize() -> void:
 	_gen_item()
 	_gen_customer()
 	_gen_debug_walker()
+	_gen_npc_shopper()
 	_gen_machine_bar()
 	_gen_stock_block()
 	_gen_mall_column()
@@ -893,6 +894,26 @@ func _gen_elevator_machine_room() -> void:
 	_box(r, "Skirt_N", Vector3(0.5, -0.06, -0.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
 	_box(r, "Skirt_S", Vector3(0.5, -0.06, 2.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
 	_save(r, "retail/elevator_machine_room.tscn")
+
+# 购买 NPC「会员顾客」外观（retail/npc_shopper.tscn）：根节点原点在脚底，面向本地 -Z；橙黄色系，区别于普通顾客的蓝色球体。
+func _gen_npc_shopper() -> void:
+	var r := _root("NpcShopper")
+	r.set_meta("kind", "npc_shopper")
+	var c_orange := Color(1.0, 0.58, 0.18)
+	var c_gold := Color(1.0, 0.82, 0.30)
+	var c_dark := Color(0.16, 0.17, 0.22)
+	var c_skin := Color(0.96, 0.82, 0.68)
+	_box(r, "Leg_L", Vector3(-0.07, 0.08, 0.0), Vector3(0.09, 0.16, 0.10), c_dark)
+	_box(r, "Leg_R", Vector3(0.07, 0.08, 0.0), Vector3(0.09, 0.16, 0.10), c_dark)
+	_box(r, "Body", Vector3(0.0, 0.29, 0.0), Vector3(0.26, 0.26, 0.18), c_orange)
+	_box(r, "Belt", Vector3(0.0, 0.19, 0.0), Vector3(0.27, 0.035, 0.19), c_dark)
+	_box(r, "Head", Vector3(0.0, 0.51, 0.0), Vector3(0.20, 0.18, 0.18), c_skin)
+	_box(r, "Eye_L", Vector3(-0.045, 0.525, -0.095), Vector3(0.035, 0.04, 0.02), c_dark)
+	_box(r, "Eye_R", Vector3(0.045, 0.525, -0.095), Vector3(0.035, 0.04, 0.02), c_dark)
+	_box(r, "Hat", Vector3(0.0, 0.625, 0.0), Vector3(0.26, 0.06, 0.24), c_gold)
+	_box(r, "HatBrim", Vector3(0.0, 0.60, -0.13), Vector3(0.24, 0.025, 0.08), c_gold.darkened(0.12))
+	_box(r, "Bag", Vector3(0.17, 0.28, 0.04), Vector3(0.09, 0.18, 0.14), Color(0.30, 0.62, 0.42))
+	_save(r, "retail/npc_shopper.tscn")
 
 # 调试小人（retail/debug_walker.tscn）：第一人称调试预制体（进入模式时模型隐藏，镜头放在眼睛高度）。
 # 根节点挂 src/view/debug_walker.gd；子节点 Model 是分件角色网格（可保留作第三人称/预览），WalkCamera 为相机（top_level）。

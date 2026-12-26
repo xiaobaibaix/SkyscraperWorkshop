@@ -14,7 +14,7 @@ func test_setup_registers_fixed_order() -> void:
 	var w = SimWorld.new(1)
 	ok(w.setup("res://src/data"), "world setup failed")
 	ok(w.is_ready())
-	eq(w.systems.size(), 10)
+	eq(w.systems.size(), 11)
 	for i in Protocol.SYSTEM_ORDER.size():
 		eq(w.systems[i].module_id(), Protocol.SYSTEM_ORDER[i], "order index %d" % i)
 	eq(w.tick, 0)

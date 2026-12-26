@@ -1,0 +1,15 @@
+{
+  "npcs": [
+    {
+      "id": "shopper",
+      "name": "会员顾客",
+      "category": "customer",
+      "cost": 60,
+      "cost_growth": 10,
+      "upkeep_per_day": 2,
+      "visits_per_day": 2,
+      "max_owned": 12,
+      "prefab": "res://src/prefabs/retail/npc_shopper.tscn"
+    }
+  ]
+}

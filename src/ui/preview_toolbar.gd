@@ -316,6 +316,7 @@ func _build_tool_buttons() -> void:
 func _build_action_buttons() -> void:
 	_add_action_button("rotate", "旋转 [R]", "旋转当前工具方向")
 	_add_action_button("shop_cycle", "切换店铺 [T]", "在四种店铺之间循环切换")
+	_add_action_button("buy_npc", "购买 NPC [P]", "购买一名会员顾客（默认购买成功；白班会立即光顾，每日发薪）")
 	_add_action_button("walk_mode", "第一人称调试 [G]", "第一人称调试：WASD 行走 Shift 奔跑 鼠标拖拽转视角 滚轮缩放视野 电梯旁 Q/E 上下楼 G 退出")
 	_add_action_button("free_cam", "自由视角 [V]", "调试自由视角：WASD 移动 Q/E 升降 右键拖拽转向 滚轮调速")
 	_add_action_button("view_toggle", "鸟瞰/俯视 [F]", "切换鸟瞰与楼层俯视")
@@ -386,6 +387,9 @@ func _on_action_pressed(action_id: String) -> void:
 		"shop_cycle":
 			if _controller.has_method("cycle_shop_type"):
 				_controller.call("cycle_shop_type")
+		"buy_npc":
+			if _controller.has_method("buy_npc"):
+				_controller.call("buy_npc", "shopper")
 		"free_cam":
 			if mall != null and mall.has_method("toggle_free_camera"):
 				mall.call("toggle_free_camera")
@@ -442,6 +446,8 @@ func _sync_state() -> void:
 		status = "当前工具：%s  方向：%s" % [tool_name, dir_name]
 		if _controller.has_method("get_bridge_span") and tool_id == "bridge_belt":
 			status += "  跨越：%d 格" % int(_controller.call("get_bridge_span"))
+	elif _controller.has_method("get_npc_status_text"):
+		status = String(_controller.call("get_npc_status_text"))
 	_status_label.text = status
 
 	var floor_i := 0
@@ -479,7 +485,7 @@ func _sync_state() -> void:
 			spd = float(mall.call("get_free_speed_mul"))
 		_help_label.text = "自由视角：WASD 移动  Q/E 升降  Shift 加速  右键拖拽转向  滚轮调速(×%.2f)  V 返回" % spd
 	else:
-		_help_label.text = "左键放置/拖拽铺设  R 旋转  T 切店铺  [ / ] 跨带格数  Esc 取消  空格 暂停"
+		_help_label.text = "左键放置/拖拽铺设  R 旋转  T 切店铺  P 购买NPC  [ / ] 跨带格数  Esc 取消  空格 暂停"
 
 	# 动作按钮状态
 	var rot_btn := get_action_button("rotate")

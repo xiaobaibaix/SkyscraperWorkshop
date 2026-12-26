@@ -14,6 +14,54 @@
       "cell": [35, 13],
       "items": ["flour", "dough"],
       "interval_ticks": 14
+    },
+    {
+      "floor": 0,
+      "cell": [19, 3],
+      "items": ["bread"],
+      "interval_ticks": 14
+    },
+    {
+      "floor": 0,
+      "cell": [19, 8],
+      "items": ["bread"],
+      "interval_ticks": 14
+    },
+    {
+      "floor": 0,
+      "cell": [18, 29],
+      "items": ["cake"],
+      "interval_ticks": 16
+    },
+    {
+      "floor": 0,
+      "cell": [19, 34],
+      "items": ["bread", "cake"],
+      "interval_ticks": 12
+    },
+    {
+      "floor": 0,
+      "cell": [60, 3],
+      "items": ["bread"],
+      "interval_ticks": 14
+    },
+    {
+      "floor": 0,
+      "cell": [60, 7],
+      "items": ["bread"],
+      "interval_ticks": 14
+    },
+    {
+      "floor": 0,
+      "cell": [61, 11],
+      "items": ["cake"],
+      "interval_ticks": 16
+    },
+    {
+      "floor": 0,
+      "cell": [60, 31],
+      "items": ["bread", "cake"],
+      "interval_ticks": 12
     }
   ],
   "npc_route": [
@@ -88,6 +136,27 @@
     {"floor": 8, "cell": [51, 22], "kind": "stairs_double", "dir": "east"},
     {"floor": 8, "cell": [26, 22], "kind": "stairs_double", "dir": "west"},
     {"floor": 9, "cell": [51, 22], "kind": "stairs_double", "dir": "east"},
-    {"floor": 9, "cell": [26, 22], "kind": "stairs_double", "dir": "west"}
+    {"floor": 9, "cell": [26, 22], "kind": "stairs_double", "dir": "west"},
+    {"floor": 0, "cell": [40, 47], "kind": "entrance", "dir": "north"},
+    {"floor": 0, "cell": [79, 24], "kind": "entrance", "dir": "west"},
+    {"floor": 0, "cell": [0, 24], "kind": "entrance", "dir": "east"},
+    {"floor": 0, "cell": [24, 0], "kind": "exit", "dir": "north"},
+    {"floor": 0, "cell": [56, 0], "kind": "exit", "dir": "north"},
+    {"floor": 0, "cell": [21, 3], "kind": "shop", "dir": "east", "shop": "toast_shop"},
+    {"floor": 0, "cell": [19, 3], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 8], "kind": "shop", "dir": "east", "shop": "bakery"},
+    {"floor": 0, "cell": [19, 8], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 29], "kind": "shop", "dir": "east", "shop": "cake_shop"},
+    {"floor": 0, "cell": [18, 29], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 34], "kind": "shop", "dir": "east", "shop": "dessert_shop"},
+    {"floor": 0, "cell": [19, 34], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [58, 3], "kind": "shop", "dir": "west", "shop": "toast_shop"},
+    {"floor": 0, "cell": [60, 3], "kind": "belt", "dir": "west"},
+    {"floor": 0, "cell": [58, 7], "kind": "shop", "dir": "west", "shop": "bakery"},
+    {"floor": 0, "cell": [60, 7], "kind": "belt", "dir": "west"},
+    {"floor": 0, "cell": [58, 11], "kind": "shop", "dir": "west", "shop": "cake_shop"},
+    {"floor": 0, "cell": [61, 11], "kind": "belt", "dir": "west"},
+    {"floor": 0, "cell": [58, 31], "kind": "shop", "dir": "west", "shop": "dessert_shop"},
+    {"floor": 0, "cell": [60, 31], "kind": "belt", "dir": "west"}
   ]
 }
