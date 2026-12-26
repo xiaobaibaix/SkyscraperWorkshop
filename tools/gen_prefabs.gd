@@ -673,19 +673,21 @@ func _gen_stairs() -> void:
 	_box(r, "AccentPost", Vector3(0.5, 1.02, 2.36), Vector3(0.42, 0.14, 0.10), COL_STAIRS_ACCENT, 0.12)
 	_save(r, "retail/stairs.tscn")
 
-# 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：2×3 深色开口 + 外框 + 前沿警示条，
-# 放在楼梯间锚点上一层的同坐标，视觉上表示这一块楼板已被去掉。
+# 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：只保留 2×3 洞口四周的细边框 + 北侧警示条 / 栏杆，
+# 洞口内部不放任何遮挡网格——上层楼板由 belt_preview 的 floor_with_holes 材质真正挖空，可以透视看到下一层。
 func _gen_stairs_opening() -> void:
 	var r := _root("StairsOpening")
 	r.set_meta("kind", "stairs_opening")
 	r.set_meta("footprint", "2x3")
-	_box(r, "Rim", Vector3(0.5, 0.02, 1.0), Vector3(1.94, 0.04, 2.94), COL_STAIRS_FRAME.lightened(0.08))
-	_box(r, "Hole", Vector3(0.5, 0.026, 1.0), Vector3(1.70, 0.044, 2.70), COL_HOLE_DARK)
-	_box(r, "AccentStrip", Vector3(0.5, 0.05, -0.42), Vector3(1.70, 0.02, 0.10), COL_STAIRS_ACCENT, 0.12)
+	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
+	_box(r, "Rim_W", Vector3(-0.45, 0.025, 1.0), Vector3(0.10, 0.05, 2.94), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_E", Vector3(1.45, 0.025, 1.0), Vector3(0.10, 0.05, 2.94), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_N", Vector3(0.5, 0.025, -0.45), Vector3(1.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_S", Vector3(0.5, 0.025, 2.45), Vector3(1.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "AccentStrip", Vector3(0.5, 0.06, -0.42), Vector3(1.70, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "Rail_N", Vector3(0.5, 0.11, -0.44), Vector3(1.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
 	_save(r, "retail/stairs_opening.tscn")
 
-# 电梯（retail/elevator.tscn）：1×1 电梯井，四角立柱 + 中央轿厢 + 四面门板 + 顶部指示灯，总高 1.44（低于层高 1.56）。
 func _gen_elevator() -> void:
 	var r := _root("Elevator")
 	r.set_meta("kind", "elevator")

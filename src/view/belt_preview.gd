@@ -22,7 +22,7 @@ extends Node3D
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
 ##   选中拆除（5/X）时同样支持按住左键拖拽连续拆除（沿路径补间，遇到建筑即拆，不会平移相机）；
-##   楼梯间（9）可用 R 旋转切换 2×3 / 3×2 朝向；
+##   楼梯间（9）可用 R 旋转低处朝向（北/东/南/西）：北/南朝向为 2×3 footprint，东/西朝向为 3×2 footprint；
 ##   店铺为多格建筑（不同店铺面积/形状不同：面包店 2×2、吐司小铺 1×2、蛋糕店 L 形、甜品屋 3×2），
 ##   所有临街格正前方必须是步行街地板才能放置，旋转也要求新朝向仍临步行街；
 ##   楼梯间为 2×3 建筑，放置后会把上一层同 footprint 的楼板去掉（开口），电梯 1×1；
@@ -59,6 +59,7 @@ const PREFAB_SHOP_CAKE: PackedScene = preload("res://src/prefabs/retail/shop_cak
 const PREFAB_SHOP_DESSERT: PackedScene = preload("res://src/prefabs/retail/shop_dessert.tscn")
 const PREFAB_STAIRS: PackedScene = preload("res://src/prefabs/retail/stairs.tscn")
 const PREFAB_STAIRS_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_opening.tscn")
+const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_with_holes.tres")
 const PREFAB_ELEVATOR: PackedScene = preload("res://src/prefabs/retail/elevator.tscn")
 
 ## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
@@ -162,6 +163,11 @@ var _mall: Node = null
 var _belt_root: Node3D = null
 var _item_root: Node3D = null
 var _floor_roots: Array[Node3D] = []
+## 商场楼体每层 Room 单元的 Floor 网格（用于给楼梯间开口所在的上一层楼板套挖洞材质）。
+var _floor_meshes: Dictionary = {}
+## 每层挖洞 ShaderMaterial（按层复用）与替换前的原始材质 [[mesh, orig_mat], ...]。
+var _floor_hole_mats: Dictionary = {}
+var _floor_hole_orig: Dictionary = {}
 var _w: int = 0
 var _h: int = 0
 var _floors: int = 0
@@ -314,7 +320,18 @@ func get_tool_dir_name() -> String:
 	if tk == Protocol.TILE_VERTICAL_BELT:
 		return "下" if _tool_dir == Protocol.VERT_DOWN else "上"
 	if tk == Protocol.TILE_STAIRS:
-		return "2×3" if (_tool_dir < 0 or _tool_dir % 2 == 0) else "3×2"
+		var arrow := "—"
+		match _tool_dir:
+			Protocol.DIR_NORTH:
+				arrow = "↑"
+			Protocol.DIR_EAST:
+				arrow = "→"
+			Protocol.DIR_SOUTH:
+				arrow = "↓"
+			Protocol.DIR_WEST:
+				arrow = "←"
+		var shape := "2×3" if (_tool_dir < 0 or _tool_dir % 2 == 0) else "3×2"
+		return arrow + " " + shape
 	match _tool_dir:
 		Protocol.DIR_NORTH:
 			return "↑"
@@ -528,6 +545,109 @@ func _refresh_stair_openings() -> void:
 		node.name = String(nm)
 		_stairs_visual_transform(node, _cell_local(anchor2), sdir2)
 		fr2.add_child(node)
+	_refresh_floor_holes()
+
+## 收集 mall_map_preview 每层 Rooms 下各 Room 单元的 Floor 网格（8×8 楼板），供楼梯间开口挖洞使用。
+func _collect_floor_meshes() -> void:
+	_floor_meshes.clear()
+	if _mall == null or not is_instance_valid(_mall):
+		return
+	var floors_root := _mall.get_node_or_null("Map/Floors")
+	if floors_root == null:
+		return
+	for fi in _floors:
+		var fnode := floors_root.get_node_or_null("Floor_%d" % (fi + 1))
+		if fnode == null:
+			continue
+		var rooms := fnode.get_node_or_null("Rooms")
+		if rooms == null:
+			continue
+		var meshes: Array = []
+		for room in rooms.get_children():
+			var fm := room.get_node_or_null("Floor") as MeshInstance3D
+			if fm != null:
+				meshes.append(fm)
+		if not meshes.is_empty():
+			_floor_meshes[fi] = meshes
+
+## 按当前楼梯间位置刷新每层楼板洞口：把上一层对应 2×3 / 3×2 区域的世界 XZ 矩形写入 floor_with_holes 材质，
+## 让楼板片元被丢弃（真正透出下一层的楼梯/地面）；没有洞口的楼层恢复原始地板材质。
+func _refresh_floor_holes() -> void:
+	if _grid == null:
+		return
+	var holes_by_floor: Dictionary = {}
+	for t in _tiles:
+		if int(t.get("kind", -1)) != Protocol.TILE_STAIRS:
+			continue
+		var f: int = int(t["floor"])
+		var above := f + 1
+		if above < 0 or above >= _floors:
+			continue
+		var anchor: Vector2i = t["cell"]
+		var cells: Array = []
+		if _grid.has_method("get_cells"):
+			var raw = _grid.get_cells(f, anchor)
+			if raw is Array:
+				cells = raw
+		if cells.is_empty():
+			continue
+		var minx := 1.0e9
+		var maxx := -1.0e9
+		var miny := 1.0e9
+		var maxy := -1.0e9
+		for c in cells:
+			var cv: Vector2i = c
+			minx = minf(minx, float(cv.x))
+			maxx = maxf(maxx, float(cv.x))
+			miny = minf(miny, float(cv.y))
+			maxy = maxf(maxy, float(cv.y))
+		# 格子 (x,y) 中心 = (x - w/2 + 0.5, y - h/2 + 0.5)，每格边长 1 → 矩形边界如下
+		var rect := Vector4(
+			minx - float(_w) * 0.5,
+			miny - float(_h) * 0.5,
+			maxx + 1.0 - float(_w) * 0.5,
+			maxy + 1.0 - float(_h) * 0.5
+		)
+		if not holes_by_floor.has(above):
+			holes_by_floor[above] = []
+		(holes_by_floor[above] as Array).append(rect)
+	for fi in _floors:
+		var meshes: Array = _floor_meshes.get(fi, [])
+		if meshes.is_empty():
+			continue
+		var holes: Array = holes_by_floor.get(fi, [])
+		if holes.is_empty():
+			if _floor_hole_orig.has(fi):
+				for e in _floor_hole_orig[fi]:
+					var om: MeshInstance3D = e[0]
+					if is_instance_valid(om):
+						om.material_override = e[1]
+				_floor_hole_orig.erase(fi)
+			continue
+		var mat: ShaderMaterial = null
+		if _floor_hole_mats.has(fi):
+			mat = _floor_hole_mats[fi]
+		else:
+			mat = FLOOR_HOLES_MAT.duplicate() as ShaderMaterial
+			_floor_hole_mats[fi] = mat
+		var count: int = mini(holes.size(), 16)
+		var packed := PackedVector4Array()
+		for i in count:
+			packed.append(holes[i])
+		mat.set_shader_parameter("hole_count", count)
+		mat.set_shader_parameter("holes", packed)
+		if not _floor_hole_orig.has(fi):
+			var orig_list: Array = []
+			for m in meshes:
+				var mm: MeshInstance3D = m
+				orig_list.append([mm, mm.material_override])
+				mm.material_override = mat
+			_floor_hole_orig[fi] = orig_list
+		else:
+			for e2 in _floor_hole_orig[fi]:
+				var mm2: MeshInstance3D = e2[0]
+				if is_instance_valid(mm2):
+					mm2.material_override = mat
 
 # ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
 
@@ -858,6 +978,7 @@ func _build_visuals() -> void:
 		fr.position = Vector3(0.0, float(fi) * _story, 0.0)
 		_belt_root.add_child(fr)
 		_floor_roots.append(fr)
+	_collect_floor_meshes()
 	for t in _tiles:
 		_spawn_tile_visual(t)
 	_refresh_stair_openings()
@@ -1003,19 +1124,29 @@ func _stairs_dir(floor_i: int, cell: Vector2i, fallback: int) -> int:
 		return fallback
 	return 0
 
-## 楼梯间 / 开口预制体都是 2×3 几何（锚点在左上角格中心）：偶数朝向直接用；
-## 奇数朝向（3×2）绕 Y 逆时针转 90°（yaw=+90°）并沿 +Z 平移 1 格：本地 +Z（3 格深）映射到世界 +X（3 格宽）、
-## 本地 +X（2 格宽）映射到世界 -Z 再 +1 格，使旋转后的 3×2 包围盒正好覆盖锚点右侧 3 格 × 下方 2 格，与网格 footprint 对齐。
+## 楼梯间 / 开口预制体都是 2×3 几何（锚点在左上角格中心；本地低处朝 -Z、高处朝 +Z、宽 2 格沿 +X）：
+## dir 表示「低处朝向」，四种朝向都映射到同一个以锚点为左上角的包围盒，且与网格 footprint 完全对齐：
+##   - 北 (0)：yaw 0°，2×3（x 0..1, z 0..2）
+##   - 东 (1)：yaw -90° + X 偏移 2，3×2（x 0..2, z 0..1）
+##   - 南 (2)：yaw 180° + (X 1, Z 2) 偏移，2×3（x 0..1, z 0..2）
+##   - 西 (3)：yaw +90° + Z 偏移 1，3×2（x 0..2, z 0..1）
 func _stairs_visual_transform(node: Node3D, anchor_local: Vector3, dir: int) -> void:
 	var d := dir
 	if d < 0 or d > 3:
 		d = 0
-	if d % 2 == 1:
-		node.position = anchor_local + Vector3(0.0, 0.0, 1.0)
-		node.rotation.y = PI * 0.5
-	else:
-		node.position = anchor_local
-		node.rotation.y = 0.0
+	match d:
+		Protocol.DIR_EAST:
+			node.position = anchor_local + Vector3(2.0, 0.0, 0.0)
+			node.rotation.y = -PI * 0.5
+		Protocol.DIR_SOUTH:
+			node.position = anchor_local + Vector3(1.0, 0.0, 2.0)
+			node.rotation.y = PI
+		Protocol.DIR_WEST:
+			node.position = anchor_local + Vector3(0.0, 0.0, 1.0)
+			node.rotation.y = PI * 0.5
+		_:
+			node.position = anchor_local
+			node.rotation.y = 0.0
 
 func _spawn_stairs(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -> void:
 	if floor_i < 0 or floor_i >= _floor_roots.size():

@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://src/shaders/floor_with_holes.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/base_color = Color(0.18, 0.2, 0.26, 1)
+shader_parameter/roughness = 0.82
+shader_parameter/hole_count = 0
+shader_parameter/holes = PackedVector4Array()

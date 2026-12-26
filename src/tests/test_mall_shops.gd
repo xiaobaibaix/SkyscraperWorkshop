@@ -222,12 +222,15 @@ func test_shop_data_and_prefabs() -> void:
 				var bm: BoxMesh = base.mesh
 				ok(absf(bm.size.x - 1.94) < 0.02 and absf(bm.size.z - 2.94) < 0.02, "stairs base covers 2x3 cells, got %s" % str(bm.size))
 			stairs.free()
-	# 楼梯间楼板开口
+	# 楼梯间楼板开口：只保留四周细边框（不再用整块黑色 Hole 盖住洞口，洞口靠楼板挖洞材质透视到下一层）
 	var so = load(STAIRS_OPENING_PREFAB)
 	if so is PackedScene:
 		var opening = (so as PackedScene).instantiate() as Node3D
-		ok(opening != null and opening.get_node_or_null("Hole") is MeshInstance3D and opening.get_node_or_null("Rim") is MeshInstance3D, "stairs opening has Hole and Rim")
+		ok(opening != null, "stairs opening instantiate")
 		if opening != null:
+			ok(opening.get_node_or_null("Hole") == null, "stairs opening has no opaque Hole mesh covering the opening")
+			for rn in ["Rim_W", "Rim_E", "Rim_N", "Rim_S"]:
+				ok(opening.get_node_or_null(rn) is MeshInstance3D, "stairs opening has %s frame strip" % rn)
 			opening.free()
 	var el = load(ELEVATOR_PREFAB)
 	if el is PackedScene:
@@ -873,10 +876,10 @@ func test_belt_preview_stairs_rotation() -> void:
 	# 默认 2×3，按 R 旋转为 3×2
 	inst.select_tool("stairs")
 	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "stairs default dir 0")
-	eq(inst.get_tool_dir_name(), "2×3", "stairs default orientation label")
+	eq(inst.get_tool_dir_name(), "↑ 2×3", "stairs default orientation label (low end north, 2x3)")
 	inst.rotate_tool()
 	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "R rotates stairs dir to 1")
-	eq(inst.get_tool_dir_name(), "3×2", "stairs rotated orientation label")
+	eq(inst.get_tool_dir_name(), "→ 3×2", "stairs rotated orientation label (low end east, 3x2)")
 	# 悬停预览也按 3×2 旋转 + 平移
 	inst._set_hover(Vector2i(60, 30))
 	ok(inst.is_hover_valid(), "rotated stairs hover valid")
@@ -884,8 +887,9 @@ func test_belt_preview_stairs_rotation() -> void:
 	var hn := hr.get_node_or_null("Hover_stairs") as Node3D if hr != null else null
 	ok(hn != null, "Hover_stairs exists")
 	if hn != null:
-		ok(absf(hn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 stairs hover yaw +90°, got %.3f" % hn.rotation.y)
-		ok(absf(hn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs hover shifted +1 z, got %.3f" % hn.position.z)
+		ok(absf(hn.rotation.y - (-PI * 0.5)) < 1e-4, "low-end-east stairs hover yaw -90°, got %.3f" % hn.rotation.y)
+		ok(absf(hn.position.x - ((60.0 - 40.0 + 0.5) + 2.0)) < 1e-4, "low-end-east stairs hover shifted +2 x, got %.3f" % hn.position.x)
+		ok(absf(hn.position.z - (30.0 - 24.0 + 0.5)) < 1e-4, "low-end-east stairs hover z unchanged")
 	# 放置旋转后的 3×2 楼梯间：锚点 (60,30) → 占 x=60..62, y=30..31
 	ok(inst.place_at(Vector2i(60, 30)), "3x2 stairs place on 2F")
 	eq(grid.get_dir(1, Vector2i(60, 30)), Protocol.DIR_EAST, "grid stores stairs dir 1")
@@ -896,8 +900,8 @@ func test_belt_preview_stairs_rotation() -> void:
 	var sn := f2.get_node_or_null("Stairs_2_60_30") as Node3D
 	ok(sn != null, "Stairs_2_60_30 spawned")
 	if sn != null:
-		ok(absf(sn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 stairs node yaw +90°, got %.3f" % sn.rotation.y)
-		ok(absf(sn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs node shifted +1 z")
+		ok(absf(sn.rotation.y - (-PI * 0.5)) < 1e-4, "low-end-east stairs node yaw -90°, got %.3f" % sn.rotation.y)
+		ok(absf(sn.position.x - ((60.0 - 40.0 + 0.5) + 2.0)) < 1e-4, "low-end-east stairs node shifted +2 x")
 		# 视觉 footprint 必须和网格 footprint 对齐：预制体 2×3 本地格中心经节点变换后正好落在 (60..62, 30..31)
 		var expected_local := {}
 		for cx in range(60, 63):
@@ -910,11 +914,26 @@ func test_belt_preview_stairs_rotation() -> void:
 	var opn := f3.get_node_or_null("StairsOpening_2_60_30") as Node3D
 	ok(opn != null, "rotated opening node on Floor_3")
 	if opn != null:
-		ok(absf(opn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 opening node yaw +90°")
-		ok(absf(opn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 opening node shifted +1 z")
+		ok(absf(opn.rotation.y - (-PI * 0.5)) < 1e-4, "low-end-east opening node yaw -90°")
+		ok(absf(opn.position.x - ((60.0 - 40.0 + 0.5) + 2.0)) < 1e-4, "low-end-east opening node shifted +2 x")
 	for c in cells:
 		ok(grid.is_stairwell_opening(2, c), "floor above %s opened" % str(c))
 	ok(not grid.is_stairwell_opening(2, Vector2i(60, 32)), "floor above (60,32) not opened")
+	# 上一层楼板真正挖洞：Floor_3 的 Room_7_3 地板套上 floor_with_holes 材质，洞口矩形 = 3×2 世界坐标
+	var rooms3: Node = inst._mall.get_node_or_null("Map/Floors/Floor_3/Rooms")
+	var room73: Node = rooms3.get_node_or_null("Room_7_3") if rooms3 != null else null
+	var fm73: MeshInstance3D = room73.get_node_or_null("Floor") as MeshInstance3D if room73 != null else null
+	ok(fm73 != null, "Floor_3 Room_7_3 Floor mesh exists")
+	if fm73 != null:
+		ok(fm73.material_override is ShaderMaterial, "floor above uses hole-cutting shader material")
+		if fm73.material_override is ShaderMaterial:
+			var hole_mat: ShaderMaterial = fm73.material_override
+			eq(int(hole_mat.get_shader_parameter("hole_count")), 1, "one hole rectangle on floor above")
+			var hr_arr = hole_mat.get_shader_parameter("holes")
+			ok(hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 1, "holes array has one rect")
+			if hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 1:
+				var rect: Vector4 = (hr_arr as PackedVector4Array)[0]
+				ok(absf(rect.x - 20.0) < 1e-3 and absf(rect.y - 6.0) < 1e-3 and absf(rect.z - 23.0) < 1e-3 and absf(rect.w - 8.0) < 1e-3, "hole rect matches 3x2 footprint world bounds, got %s" % str(rect))
 	# 重选工具复位为默认 2×3
 	inst.select_tool("stairs")
 	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "reselecting stairs resets dir 0")
@@ -923,6 +942,8 @@ func test_belt_preview_stairs_rotation() -> void:
 	ok(inst.demolish_at(Vector2i(62, 31), 1), "demolish rotated stairs via far cell")
 	ok(f2.get_node_or_null("Stairs_2_60_30") == null, "rotated stairs node removed")
 	ok(f3.get_node_or_null("StairsOpening_2_60_30") == null, "rotated opening node removed")
+	if fm73 != null:
+		ok(not (fm73.material_override is ShaderMaterial), "floor above restores original material after stairs removed")
 	eq(inst.get_tile_count(), count0, "tile count restored")
 	inst.free()
 
@@ -989,4 +1010,53 @@ func test_belt_preview_demolish_drag() -> void:
 	ok(inst.demolish_at(Vector2i(60, 36), 1), "cleanup walkway (60,36)")
 	ok(inst.demolish_at(Vector2i(61, 36), 1), "cleanup walkway (61,36)")
 	eq(inst.get_tile_count(), count0, "tile count restored after multi-cell demolish drag")
+	inst.free()
+
+
+func test_belt_preview_stairs_four_directions() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	inst._mall._floor_index = 1
+	inst.select_tool("stairs")
+	var labels := ["↑ 2×3", "→ 3×2", "↓ 2×3", "← 3×2"]
+	var anchor := Vector2i(60, 30)
+	for step in 4:
+		var dir: int = step
+		eq(inst.get_tool_dir(), dir, "tool dir step %d" % step)
+		eq(inst.get_tool_dir_name(), labels[step], "stairs label step %d" % step)
+		inst._set_hover(anchor)
+		ok(inst.is_hover_valid(), "stairs hover valid for dir %d" % dir)
+		var hr := inst.get_node_or_null("HoverPreview") as Node3D
+		var hn := hr.get_node_or_null("Hover_stairs") as Node3D if hr != null else null
+		ok(hn != null, "Hover_stairs exists for dir %d" % dir)
+		if hn != null:
+			# 期望的网格 footprint：北/南朝向 2×3，东/西朝向 3×2（都以锚点为左上角）
+			var w := 2 if dir % 2 == 0 else 3
+			var d := 3 if dir % 2 == 0 else 2
+			var expected := {}
+			for gx in range(anchor.x, anchor.x + w):
+				for gy in range(anchor.y, anchor.y + d):
+					var lp: Vector3 = inst._cell_local(Vector2i(gx, gy))
+					expected[Vector3(lp.x, 1.0 * 1.68, lp.z)] = true
+			# 预制体本地 2×3 的 6 个格中心经节点变换后必须正好落在这 6 格上
+			for lx in [0, 1]:
+				for lz in [0, 1, 2]:
+					var wp: Vector3 = hn.transform * Vector3(float(lx), 0.0, float(lz))
+					ok(expected.has(wp), "dir %d visual cell (%d,%d) aligns with footprint, got %s" % [dir, lx, lz, str(wp)])
+			# 低处（本地 -Z 端）朝向必须等于 dir 的 2D 方向
+			var low_world: Vector3 = hn.transform * Vector3(0.5, 0.0, -0.5)
+			var high_world: Vector3 = hn.transform * Vector3(0.5, 0.0, 2.5)
+			var facing := low_world - high_world
+			facing.y = 0.0
+			facing = facing.normalized()
+			var dv: Vector2i = Protocol.DIR_VECTORS[dir]
+			var want := Vector3(float(dv.x), 0.0, float(dv.y))
+			ok(facing.dot(want) > 0.99, "dir %d low end faces %s, got %s" % [dir, str(want), str(facing)])
+		inst.rotate_tool()
+	inst.select_tool("")
 	inst.free()
