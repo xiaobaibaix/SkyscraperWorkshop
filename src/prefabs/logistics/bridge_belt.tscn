@@ -1,0 +1,102 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_k5xxb"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_crw5i"]
+albedo_color = Color(0.36, 0.44, 0.56, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_thrho"]
+size = Vector3(1.1364858, 0.08, 0.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_vdhp1"]
+size = Vector3(1, 0.1, 0.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pcxfe"]
+size = Vector3(1.1364858, 0.08, 0.6)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gljs8"]
+albedo_color = Color(0.252, 0.308, 0.392, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_jjvg0"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_mdgar"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_242o2"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_xeigx"]
+size = Vector3(0.06, 0.8, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_fxv0p"]
+size = Vector3(1, 0.05, 0.05)
+
+[sub_resource type="BoxMesh" id="BoxMesh_8fubc"]
+size = Vector3(1, 0.05, 0.05)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vvusn"]
+albedo_color = Color(0.88, 0.93, 1, 1)
+roughness = 0.82
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_7ywv2"]
+top_radius = 0.0
+bottom_radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 1
+
+[node name="BridgeBelt" type="Node3D" unique_id=850698041]
+script = ExtResource("1_k5xxb")
+
+[node name="RampUp" type="MeshInstance3D" parent="." unique_id=1325415794]
+transform = Transform3D(0.8799054, -0.47514892, 0, 0.47514892, 0.8799054, 0, 0, 0, 1, 0.019005956, 0.5948038, 0)
+material_override = SubResource("StandardMaterial3D_crw5i")
+mesh = SubResource("BoxMesh_thrho")
+
+[node name="Span" type="MeshInstance3D" parent="." unique_id=1236953454]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0.85, 0)
+material_override = SubResource("StandardMaterial3D_crw5i")
+mesh = SubResource("BoxMesh_vdhp1")
+
+[node name="RampDown" type="MeshInstance3D" parent="." unique_id=1287509551]
+transform = Transform3D(0.8799054, 0.47514892, 0, -0.47514892, 0.8799054, 0, 0, 0, 1, 1.980994, 0.5948038, 0)
+material_override = SubResource("StandardMaterial3D_crw5i")
+mesh = SubResource("BoxMesh_pcxfe")
+
+[node name="Post_L_N" type="MeshInstance3D" parent="." unique_id=1410659919]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.4, -0.31)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_jjvg0")
+
+[node name="Post_L_S" type="MeshInstance3D" parent="." unique_id=1726967449]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.4, 0.31)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_mdgar")
+
+[node name="Post_R_N" type="MeshInstance3D" parent="." unique_id=2085700536]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.4, -0.31)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_242o2")
+
+[node name="Post_R_S" type="MeshInstance3D" parent="." unique_id=1068208643]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.4, 0.31)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_xeigx")
+
+[node name="Rail_N" type="MeshInstance3D" parent="." unique_id=94188918]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0.76, -0.3)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_fxv0p")
+
+[node name="Rail_S" type="MeshInstance3D" parent="." unique_id=1345740624]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0.76, 0.3)
+material_override = SubResource("StandardMaterial3D_gljs8")
+mesh = SubResource("BoxMesh_8fubc")
+
+[node name="Arrow" type="MeshInstance3D" parent="." unique_id=1754663029]
+transform = Transform3D(-4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 0, 0, 1, 1, 1.04, 0)
+material_override = SubResource("StandardMaterial3D_vvusn")
+mesh = SubResource("CylinderMesh_7ywv2")

@@ -24,6 +24,9 @@ const TILE_EXIT := 12
 const TILE_ESCALATOR := 13
 const TILE_CHECKOUT := 14
 const TILE_AUTO_CHECKOUT := 15
+## 平层跨带（高架跨带）：锚点格是上坡段，跨越前方 1 格（下面可走另一条传送带），再前方 1 格是下坡落地段；
+## 占用锚点格与落地格两格（同一 occupant），中间被跨越的格保持可放平面带。
+const TILE_BRIDGE_BELT := 16
 
 const TILE_KIND_NAMES := {
 	TILE_EMPTY: "empty",
@@ -42,6 +45,7 @@ const TILE_KIND_NAMES := {
 	TILE_ESCALATOR: "escalator",
 	TILE_CHECKOUT: "checkout",
 	TILE_AUTO_CHECKOUT: "auto_checkout",
+	TILE_BRIDGE_BELT: "bridge_belt",
 }
 
 # ---- 方向（2D 网格）----

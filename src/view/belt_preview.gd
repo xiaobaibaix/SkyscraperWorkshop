@@ -16,7 +16,7 @@ extends Node3D
 ##   - 对应格只能放同向垂直带（可继续叠成多层竖井）；物品从出口格出来交给出口层相邻的传送带/机器/货架。
 ##
 ## 操作（相机/楼层键由 MallMap 脚本处理）：F 鸟瞰/楼层俯视，Q/E 切层，滚轮缩放，拖拽平移/环绕；
-## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  5/X 拆除  R 旋转（垂直带切换上/下）
+## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  6 跨带  5/X 拆除  R 旋转（垂直带切换上/下）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
 ## 可建区域：只有初始房间（mall_map.json 的 rooms，当前为 hall = units rect [4,1,2,3]，即 2×3 = 6 块地板单元）
@@ -34,6 +34,7 @@ const DEMO_PATH := "res://src/data/belt_demo.json"
 const PREFAB_BELT: PackedScene = preload("res://src/prefabs/logistics/belt.tscn")
 const PREFAB_SPLITTER: PackedScene = preload("res://src/prefabs/logistics/splitter.tscn")
 const PREFAB_MERGER: PackedScene = preload("res://src/prefabs/logistics/merger.tscn")
+const PREFAB_BRIDGE_BELT: PackedScene = preload("res://src/prefabs/logistics/bridge_belt.tscn")
 const PREFAB_VERTICAL_BELT_TALL: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_tall.tscn")
 const PREFAB_VERTICAL_BELT_HOLE: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_hole.tscn")
 const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/logistics/item.tscn")
@@ -41,12 +42,13 @@ const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/logistics/
 
 ## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
 const CLICK_DRAG_TOLERANCE := 6.0
-## 快捷键可选工具（1-5）：kind=-1 为拆除。
+## 快捷键可选工具（1-6 / X）：kind=-1 为拆除。
 const TOOLS := {
 	"belt": {"name": "传送带", "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_EAST},
 	"splitter": {"name": "分流器", "kind": Protocol.TILE_SPLITTER, "dir": Protocol.DIR_EAST},
 	"merger": {"name": "合流器", "kind": Protocol.TILE_MERGER, "dir": Protocol.DIR_EAST},
 	"vertical_belt": {"name": "垂直带", "kind": Protocol.TILE_VERTICAL_BELT, "dir": Protocol.VERT_UP},
+	"bridge_belt": {"name": "跨带", "kind": Protocol.TILE_BRIDGE_BELT, "dir": Protocol.DIR_EAST},
 	"demolish": {"name": "拆除", "kind": -1, "dir": Protocol.DIR_NONE},
 }
 
@@ -61,6 +63,12 @@ const VERT_ITEM_BOTTOM := 0.46
 const VERT_ITEM_RISE := 1.0
 ## 平带物品显示高度（带面顶 0.36 + 箭头/物品中心；传送带自带架子，带面架高 0.36）。
 const BELT_ITEM_Y := 0.56
+## 跨带（平层跨带）：带面两端接地面平带（0.36），中间跨过 1 格时抬高到 0.90；物品从锚点格后沿到落地格前沿跨 3 格。
+const BRIDGE_DECK_LOW := 0.36
+const BRIDGE_DECK_HIGH := 0.90
+const BRIDGE_SPAN_CELLS := 3.0
+## 物品中心高出带面的距离（0.56 - 0.36）。
+const ITEM_ABOVE_DECK := 0.20
 ## 物品配色按类型（与原型一致）。
 const ITEM_COLORS := {
 	"wheat": Color(0.90, 0.77, 0.29),
@@ -86,6 +94,7 @@ const KIND_NAMES := {
 	"splitter": Protocol.TILE_SPLITTER,
 	"merger": Protocol.TILE_MERGER,
 	"vertical_belt": Protocol.TILE_VERTICAL_BELT,
+	"bridge_belt": Protocol.TILE_BRIDGE_BELT,
 }
 
 var _world = null
@@ -273,14 +282,20 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		return false
 	if int(_grid.get_kind(f, cell)) == Protocol.TILE_EMPTY:
 		return false
+	# 多格物体（货架 / 跨带）点任意一格都按锚点格找预制体与布局记录（拆除后 get_anchor 会失效，先取）
+	var anchor: Vector2i = cell
+	if _grid.has_method("get_anchor"):
+		var a = _grid.get_anchor(f, cell)
+		if a is Vector2i:
+			anchor = a
 	_world.queue_command(Protocol.CMD_REMOVE_TILE, {"floor": f, "cell": cell})
 	_step_sim()
 	if int(_grid.get_kind(f, cell)) != Protocol.TILE_EMPTY:
 		return false
-	_remove_tile_visual(f, cell)
+	_remove_tile_visual(f, anchor)
 	for i in range(_tiles.size() - 1, -1, -1):
 		var ti: Dictionary = _tiles[i]
-		if int(ti["floor"]) == f and ti["cell"] == cell:
+		if int(ti["floor"]) == f and ti["cell"] == anchor:
 			_tiles.remove_at(i)
 			break
 	_update_items()
@@ -299,7 +314,7 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
 	if floor_i >= 0 and floor_i < _floor_roots.size():
 		var fr: Node3D = _floor_roots[floor_i]
-		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_"]:
+		for prefix in ["Belt_", "Splitter_", "Merger_", "Bridge_", "VerticalBeltUp_", "VerticalBeltHole_"]:
 			var n := fr.get_node_or_null(prefix + suffix)
 			if n != null:
 				fr.remove_child(n)
@@ -435,9 +450,13 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 			node = PREFAB_VERTICAL_BELT_HOLE.instantiate() as Node3D
 		else:
 			node = PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
+	elif kind == Protocol.TILE_BRIDGE_BELT:
+		node = PREFAB_BRIDGE_BELT.instantiate() as Node3D
 	if node == null:
 		return null
-	if kind == Protocol.TILE_VERTICAL_BELT and node.has_method("configure"):
+	if kind == Protocol.TILE_BRIDGE_BELT:
+		node.rotation.y = _bridge_yaw(dir)
+	elif kind == Protocol.TILE_VERTICAL_BELT and node.has_method("configure"):
 		node.call("configure", dir)
 	elif kind >= 0 and node.has_method("set_arrow_dir"):
 		node.call("set_arrow_dir", dir)
@@ -565,7 +584,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个传送带格（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个传送带格（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -611,6 +630,13 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			_spawn_arrow(PREFAB_SPLITTER, floor_i, local_pos, dir, "Splitter_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
 		Protocol.TILE_MERGER:
 			_spawn_arrow(PREFAB_MERGER, floor_i, local_pos, dir, "Merger_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_BRIDGE_BELT:
+			var bridge := PREFAB_BRIDGE_BELT.instantiate() as Node3D
+			if bridge != null:
+				bridge.name = "Bridge_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+				bridge.position = local_pos
+				bridge.rotation.y = _bridge_yaw(dir)
+				_floor_roots[floor_i].add_child(bridge)
 		Protocol.TILE_VERTICAL_BELT:
 			if dir == Protocol.VERT_DOWN:
 				# 下行段：竖井下格（传送带方格 + 方形立柱）画在下一层同坐标（F-1 层），本层（上格）画正方形开口。
@@ -645,6 +671,12 @@ func _spawn_arrow(packed: PackedScene, floor_i: int, local_pos: Vector3, dir: in
 	if node.has_method("set_arrow_dir"):
 		node.call("set_arrow_dir", dir)
 	_floor_roots[floor_i].add_child(node)
+
+## 跨带预制体本地 +X 为行进方向（朝东）：按 2D 方向绕 Y 旋转根节点（北 0 → +90°，东 1 → 0°，南 2 → -90°，西 3 → 180°）。
+func _bridge_yaw(dir: int) -> float:
+	if dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST:
+		return 0.0
+	return float(1 - dir) * PI * 0.5
 
 ## 格中心在本层的局部坐标（世界坐标 = 该层节点位置 + 本坐标）。
 func _cell_local(cell: Vector2i) -> Vector3:
@@ -846,6 +878,19 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 			# 下行段在本层楼面下方（F-1 层的竖井空间）：pos 0 在 F 楼面，pos 1000 在 F-1 楼面。
 			return base + Vector3(0.0, -_story + VERT_ITEM_BOTTOM + VERT_ITEM_RISE - t * VERT_ITEM_RISE, 0.0)
 		return base + Vector3(0.0, VERT_ITEM_BOTTOM + t * VERT_ITEM_RISE, 0.0)
+	if kind == Protocol.TILE_BRIDGE_BELT:
+		# 跨带：pos 0 在锚点格后沿（x = -0.5 格），pos 999 在落地格前沿（x = +2.5 格），中间抬高跨过 1 格。
+		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+			var bdv: Vector2i = Protocol.DIR_VECTORS[dir]
+			var along: float = -0.5 + t * BRIDGE_SPAN_CELLS
+			var top: float = BRIDGE_DECK_HIGH
+			var rise: float = BRIDGE_DECK_HIGH - BRIDGE_DECK_LOW
+			if along <= 0.5:
+				top = BRIDGE_DECK_LOW + (along + 0.5) * rise
+			elif along >= 1.5:
+				top = BRIDGE_DECK_HIGH - (along - 1.5) * rise
+			return base + Vector3(float(bdv.x) * along, top + ITEM_ABOVE_DECK, float(bdv.y) * along)
+		return base + Vector3(0.0, BELT_ITEM_Y, 0.0)
 	if kind == Protocol.TILE_BELT or kind == Protocol.TILE_SPLITTER or kind == Protocol.TILE_MERGER:
 		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
 			var dv: Vector2i = Protocol.DIR_VECTORS[dir]
@@ -854,7 +899,7 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 	return base + Vector3(0.0, BELT_ITEM_Y, 0.0)
 
 ## 输入用 _input（先于 MallMap 的 _unhandled_input）：
-## - 键：1-5 / X 选工具，R 旋转，0/Esc 取消，空格暂停——这些标记为已处理；
+## - 键：1-6 / X 选工具，R 旋转，0/Esc 取消，空格暂停——这些标记为已处理；
 ## - 鼠标：左键按下→抬起移动 ≤ CLICK_DRAG_TOLERANCE 像素算「单击放置/拆除」；
 ##   不消费鼠标事件，MallMap 照常收到按下/抬起做平移、环绕。
 func _input(event: InputEvent) -> void:
@@ -876,6 +921,9 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_4:
 				select_tool("vertical_belt")
+				_mark_handled()
+			KEY_6:
+				select_tool("bridge_belt")
 				_mark_handled()
 			KEY_5, KEY_X:
 				select_tool("demolish")

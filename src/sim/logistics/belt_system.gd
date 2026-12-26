@@ -1,7 +1,10 @@
 extends "res://src/sim/system_base.gd"
 ## S2 ItemLogistics — 物品池（ItemPool）+ 平面传送带 / 分流器 / 合流器。
 ##
-## 所有权：ItemPool（全部物品实体，ENTITY_ITEM）；TILE_BELT / TILE_SPLITTER / TILE_MERGER 上的物品搬运。
+## 所有权：ItemPool（全部物品实体，ENTITY_ITEM）；TILE_BELT / TILE_SPLITTER / TILE_MERGER / TILE_BRIDGE_BELT 上的物品搬运。
+## 平层跨带（TILE_BRIDGE_BELT）：锚点格是上坡段，跨过前方 1 格（该格可走另一条平面带），在前方第 3 格落地出口；
+##   本模块把它当作一条 3 格长的平面带：记录在锚点格，入口从后方进入（pos 0），出口 = 锚点 + 3×DIR_VECTORS[dir]；
+##   落地格（锚点 + 2×dir）属于同一条跨带、不是入口（grid.get_anchor 归一化到锚点）。
 ## TILE_VERTICAL_BELT 归 S3；机器/货源归 S4；货架归 S7；回收设施归 S5。
 ##
 ## 平面传送带模型：
@@ -188,7 +191,7 @@ func try_accept(from_floor: int, from_cell: Vector2i, item_id: int) -> bool:
 		var tinfo := _tile_kind_dir(floor, target)
 		kind = tinfo.x
 		dir = tinfo.y
-	if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER:
+	if not _is_s2_kind(kind):
 		return false
 	var rec = _cells.get(_key(floor, target), null)
 	if rec == null or bool(rec["removed"]):
@@ -215,7 +218,7 @@ func has_space(floor: int, cell: Vector2i) -> bool:
 	_listen_events()
 	var info := _tile_kind_dir(floor, cell)
 	var kind: int = info.x
-	if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER:
+	if not _is_s2_kind(kind):
 		return false
 	var rec = _cells.get(_key(floor, cell), null)
 	if rec == null or bool(rec["removed"]):
@@ -536,7 +539,7 @@ func _on_tile_removed(p: Dictionary) -> void:
 func _handle_placed(floor: int, cell: Vector2i, kind: int, dir: int) -> void:
 	var key := _key(floor, cell)
 	_tile_kinds[key] = Vector2i(kind, dir)
-	if kind == Protocol.TILE_BELT or kind == Protocol.TILE_SPLITTER or kind == Protocol.TILE_MERGER:
+	if _is_s2_kind(kind):
 		var rec = _cells.get(key, null)
 		if rec == null:
 			_create_cell_record(floor, cell, kind, dir)
@@ -570,6 +573,19 @@ func _handle_removed(floor: int, cell: Vector2i) -> void:
 # 布局查询 / 同步
 # ============================================================
 
+## S2 管理的带格类型：平面带 / 分流器 / 合流器 / 平层跨带。
+func _is_s2_kind(kind: int) -> bool:
+	return kind == Protocol.TILE_BELT or kind == Protocol.TILE_SPLITTER \
+			or kind == Protocol.TILE_MERGER or kind == Protocol.TILE_BRIDGE_BELT
+
+## 该带格的出口目标格：普通带/分流器/合流器 = 前方 1 格；跨带 = 锚点 + 3×方向（跨 1 格后落地出口）。
+func _front_cell(rec: Dictionary) -> Vector2i:
+	var cell: Vector2i = rec["cell"]
+	var dir: int = int(rec["dir"])
+	if int(rec["kind"]) == Protocol.TILE_BRIDGE_BELT:
+		return cell + Protocol.DIR_VECTORS[dir] * 3
+	return cell + Protocol.DIR_VECTORS[dir]
+
 func _tile_kind_dir(floor: int, cell: Vector2i) -> Vector2i:
 	# 1) S1 Grid 为主（权威布局）
 	var grid = _get_grid()
@@ -581,6 +597,11 @@ func _tile_kind_dir(floor: int, cell: Vector2i) -> Vector2i:
 		if inb:
 			var k: int = int(grid.get_kind(floor, cell))
 			if k != Protocol.TILE_EMPTY:
+				# 跨带的落地格属于同一条跨带（锚点在 2 格之后）：不是入口，按空格处理
+				if k == Protocol.TILE_BRIDGE_BELT and grid.has_method("get_anchor"):
+					var anc = grid.get_anchor(floor, cell)
+					if anc != null and anc != cell:
+						return Vector2i(Protocol.TILE_EMPTY, Protocol.DIR_NONE)
 				var d: int = Protocol.DIR_NONE
 				if grid.has_method("get_dir"):
 					var rd = grid.get_dir(floor, cell)
@@ -608,8 +629,12 @@ func _sync_from_grid() -> void:
 			for x in size.x:
 				var cell := Vector2i(x, y)
 				var k: int = int(grid.get_kind(f, cell))
-				if k != Protocol.TILE_BELT and k != Protocol.TILE_SPLITTER and k != Protocol.TILE_MERGER:
+				if not _is_s2_kind(k):
 					continue
+				if k == Protocol.TILE_BRIDGE_BELT and grid.has_method("get_anchor"):
+					var anc = grid.get_anchor(f, cell)
+					if anc != null and anc != cell:
+						continue
 				var d: int = 0
 				if grid.has_method("get_dir"):
 					var rd = grid.get_dir(f, cell)
@@ -669,7 +694,7 @@ func _create_cell_record(floor: int, cell: Vector2i, kind: int, dir: int) -> Dic
 	return rec
 
 func _ensure_cell(floor: int, cell: Vector2i, kind: int, dir: int) -> Dictionary:
-	if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER:
+	if not _is_s2_kind(kind):
 		return {}
 	var key := _key(floor, cell)
 	var rec = _cells.get(key, null)
@@ -721,7 +746,7 @@ func _next_cell_keys(rec: Dictionary) -> Array:
 	var out: Array = []
 	if dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST:
 		return out
-	var f: Vector2i = cell + Protocol.DIR_VECTORS[dir]
+	var f: Vector2i = _front_cell(rec)
 	out.append(Vector3i(floor, f.x, f.y))
 	if int(rec["kind"]) == Protocol.TILE_SPLITTER:
 		var r: Vector2i = cell + Protocol.DIR_VECTORS[(dir + 1) % 4]
@@ -840,7 +865,7 @@ func _try_exit(rec: Dictionary, item_id: int, carry: int) -> bool:
 		return false
 	if bool(rec["removed"]):
 		# 孤儿格（原带格已被拆除）：只按旧方向继续把物品送出去。
-		return _deliver_to(rec, floor, cell + Protocol.DIR_VECTORS[dir], item_id, carry)
+		return _deliver_to(rec, floor, _front_cell(rec), item_id, carry)
 	var kind: int = int(rec["kind"])
 	if kind == Protocol.TILE_SPLITTER:
 		var out0: Vector2i = cell + Protocol.DIR_VECTORS[dir]
@@ -861,8 +886,8 @@ func _try_exit(rec: Dictionary, item_id: int, carry: int) -> bool:
 				rec["rr"] = 0
 				return true
 		return false
-	# TILE_BELT / TILE_MERGER：单输出 front
-	return _deliver_to(rec, floor, cell + Protocol.DIR_VECTORS[dir], item_id, carry)
+	# TILE_BELT / TILE_MERGER / TILE_BRIDGE_BELT：单输出 front（跨带跨 3 格）
+	return _deliver_to(rec, floor, _front_cell(rec), item_id, carry)
 
 ## 把 src_rec 的队首物品尝试交给 (floor, target_cell)。成功时从源格移除并更新物品池/事件。
 func _deliver_to(src_rec: Dictionary, floor: int, target_cell: Vector2i, item_id: int, carry: int) -> bool:
@@ -875,7 +900,7 @@ func _deliver_to(src_rec: Dictionary, floor: int, target_cell: Vector2i, item_id
 	# 非 S2 带格（或尚未登记的带格）→ 看布局
 	var info := _tile_kind_dir(floor, target_cell)
 	var kind: int = info.x
-	if kind == Protocol.TILE_BELT or kind == Protocol.TILE_SPLITTER or kind == Protocol.TILE_MERGER:
+	if _is_s2_kind(kind):
 		var trec2 = _ensure_cell(floor, target_cell, kind, info.y)
 		if trec2 == null or bool(trec2["removed"]):
 			return false
@@ -973,10 +998,15 @@ func _merger_source_port(rec: Dictionary, src_rec: Dictionary) -> int:
 		return -1
 	var cell: Vector2i = rec["cell"]
 	var dir: int = int(rec["dir"])
-	var sc: Vector2i = src_rec["cell"]
-	if sc == cell - Protocol.DIR_VECTORS[dir]:
+	var sdir: int = int(src_rec["dir"])
+	if sdir < Protocol.DIR_NORTH or sdir > Protocol.DIR_WEST:
+		return -1
+	# 按来源的出口格判断（跨带跨 3 格，普通带/分流器 1 格）
+	if _front_cell(src_rec) != cell:
+		return -1
+	if sdir == dir:
 		return 0
-	if sc == cell + Protocol.DIR_VECTORS[(dir + 1) % 4]:
+	if sdir == (dir + 3) % 4:
 		return 1
 	return -1
 
@@ -985,12 +1015,20 @@ func _merger_port_ready(rec: Dictionary, port: int) -> bool:
 	var floor: int = int(rec["floor"])
 	var cell: Vector2i = rec["cell"]
 	var dir: int = int(rec["dir"])
-	var ncell: Vector2i
+	# 上游可能在 1 格外（普通带 / 分流器）或 3 格外（跨带：锚点 + 3×dir = 本合流器）
+	var step: Vector2i
 	if port == 0:
-		ncell = cell - Protocol.DIR_VECTORS[dir]
+		step = Protocol.DIR_VECTORS[dir]
 	else:
-		ncell = cell + Protocol.DIR_VECTORS[(dir + 1) % 4]
-	var nrec = _cells.get(_key(floor, ncell), null)
+		step = -Protocol.DIR_VECTORS[(dir + 1) % 4]
+	var nrec = null
+	for dist in [1, 3]:
+		var cand = _cells.get(_key(floor, cell - step * dist), null)
+		if cand == null:
+			continue
+		if _outputs_include(cand, rec["key"]):
+			nrec = cand
+			break
 	if nrec == null:
 		return false
 	var items: Array = nrec["items"]
@@ -1010,7 +1048,7 @@ func _outputs_include(nrec: Dictionary, target_key: Vector3i) -> bool:
 		return false
 	var floor: int = int(nrec["floor"])
 	var cell: Vector2i = nrec["cell"]
-	var f: Vector2i = cell + Protocol.DIR_VECTORS[dir]
+	var f: Vector2i = _front_cell(nrec)
 	if _key(floor, f) == target_key:
 		return true
 	if int(nrec["kind"]) == Protocol.TILE_SPLITTER:

@@ -1029,3 +1029,80 @@ func test_integration_real_production_source_belt_mill_shelf() -> void:
 	_run(ctx2["world"], 40)
 	ok(ctx2["s2"].item_count() > 0)
 	ok(int(ctx2["prod"].get_machine_state(0, Vector2i(4, 0)).get("produced_total", 0)) >= int(mill_st["produced_total"]), "production continues after restore")
+
+# ------------------------------------------------------------
+# 平层跨带（TILE_BRIDGE_BELT）：跨过 1 格（下面可走另一条平面带），在锚点 + 3 格处落地出口
+# ------------------------------------------------------------
+
+func test_bridge_belt_crosses_over_ground_belt() -> void:
+	var ctx := _make_world()
+	var w = ctx["world"]
+	var s2 = ctx["s2"]
+	var s4: StubProd = ctx["s4"]
+	# 东西向：belt (1,2) east → 跨带 (2,2) east（跨过 (3,2)，落地 (4,2)）→ belt (5,2) east → 机器 (6,2)
+	# 南北向：belt (3,1) south → belt (3,2) south（从桥下穿过）→ belt (3,3) south → 机器 (3,4)
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(1, 2), Protocol.DIR_EAST), "belt before bridge")
+	ok(_place(ctx, Protocol.TILE_BRIDGE_BELT, Vector2i(2, 2), Protocol.DIR_EAST), "bridge east")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 2), Protocol.DIR_SOUTH), "ground belt under the bridge")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(5, 2), Protocol.DIR_EAST), "belt after the landing")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(6, 2), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine at bridge exit")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 1), Protocol.DIR_SOUTH), "ground belt north of the bridge")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 3), Protocol.DIR_SOUTH), "ground belt south of the bridge")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(3, 4), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine after the ground belt")
+	var a: int = s2.create_item("wheat", 0)
+	var b: int = s2.create_item("flour", 0)
+	ok(s2.try_accept(0, Vector2i(1, 2), a), "accept a before the bridge")
+	ok(s2.try_accept(0, Vector2i(3, 1), b), "accept b on the ground belt")
+	_run(w, 60)
+	var a_calls: Array = []
+	var b_calls: Array = []
+	for c in s4.calls:
+		if int(c["item_id"]) == a:
+			a_calls.append(c)
+		if int(c["item_id"]) == b:
+			b_calls.append(c)
+	eq(a_calls.size(), 1, "item a delivered through the bridge to the machine")
+	eq(a_calls[0]["cell"], Vector2i(6, 2), "a arrives at (6,2) after crossing the bridge")
+	eq(b_calls.size(), 1, "item b delivered under the bridge to the machine")
+	eq(b_calls[0]["cell"], Vector2i(3, 4), "b arrives at (3,4) under the bridge")
+	eq(s2.get_item_count(0, Vector2i(2, 2)), 0, "bridge cell drained")
+	eq(s2.get_item_count(0, Vector2i(3, 2)), 0, "under-bridge belt drained")
+	# 跨带落地格 (4,2) 不是入口：跨越段上的带朝东指着落地格时，物品停在带尾，不会钻进跨带
+	var ctx2 := _make_world()
+	var w2 = ctx2["world"]
+	var s2b = ctx2["s2"]
+	ok(_place(ctx2, Protocol.TILE_BRIDGE_BELT, Vector2i(2, 1), Protocol.DIR_EAST), "bridge at (2,1) east (landing (4,1))")
+	ok(_place(ctx2, Protocol.TILE_BELT, Vector2i(3, 1), Protocol.DIR_EAST), "belt under the span facing the landing cell")
+	var c: int = s2b.create_item("cake", 0)
+	ok(s2b.try_accept(0, Vector2i(3, 1), c), "accept c on the under-bridge belt")
+	_run(w2, 30)
+	eq(s2b.get_item_count(0, Vector2i(3, 1)), 1, "item stays at the end of the under-bridge belt")
+	eq(s2b.get_item_count(0, Vector2i(2, 1)), 0, "landing cell is not an entry into the bridge")
+	eq(int(s2b.get_item(c).get("pos_milli", -1)), 999, "item held at pos 999 (backpressure)")
+
+func test_bridge_belt_feeds_merger() -> void:
+	var ctx := _make_world()
+	var w = ctx["world"]
+	var s2 = ctx["s2"]
+	var s4: StubProd = ctx["s4"]
+	# 跨带 (1,2) 朝东 → 出口 (4,2) 是合流器（朝东）；合流器右侧输入 (4,3) 朝北的带；输出 (5,2) 带 → 机器 (6,2)
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(0, 2), Protocol.DIR_EAST), "belt before bridge")
+	ok(_place(ctx, Protocol.TILE_BRIDGE_BELT, Vector2i(1, 2), Protocol.DIR_EAST), "bridge at (1,2) east")
+	ok(_place(ctx, Protocol.TILE_MERGER, Vector2i(4, 2), Protocol.DIR_EAST), "merger at bridge exit (4,2)")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(4, 3), Protocol.DIR_NORTH), "side belt (4,3) north into merger right port")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(5, 2), Protocol.DIR_EAST), "belt after merger")
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(6, 2), Protocol.DIR_EAST, 0, {"machine": "mill"}), "machine at (6,2)")
+	var a: int = s2.create_item("wheat", 0)
+	var b: int = s2.create_item("flour", 0)
+	ok(s2.try_accept(0, Vector2i(0, 2), a), "accept a before bridge")
+	ok(s2.try_accept(0, Vector2i(4, 3), b), "accept b on side belt")
+	_run(w, 80)
+	var got_a := false
+	var got_b := false
+	for c in s4.calls:
+		if int(c["item_id"]) == a and c["cell"] == Vector2i(6, 2):
+			got_a = true
+		if int(c["item_id"]) == b and c["cell"] == Vector2i(6, 2):
+			got_b = true
+	ok(got_a, "item from the bridge reaches the machine through the merger")
+	ok(got_b, "item from the side belt reaches the machine through the merger")

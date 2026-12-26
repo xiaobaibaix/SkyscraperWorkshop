@@ -9,6 +9,7 @@
     { "id": "scrap_recycler", "name": "废料回收机", "category": "recycle", "size": [1, 1], "cost": 80, "workers": 1, "recipe": "scrap_from_recyclable" },
     { "id": "cash_recycler", "name": "低价回收机", "category": "recycle", "size": [1, 1], "cost": 60, "workers": 0, "recipe": "cash_from_recyclable" },
     { "id": "splitter", "name": "分流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
-    { "id": "merger", "name": "合流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" }
+    { "id": "merger", "name": "合流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
+    { "id": "bridge_belt", "name": "跨带", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" }
   ]
 }
