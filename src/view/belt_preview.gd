@@ -70,6 +70,8 @@ const PREFAB_STAIRS_DOUBLE_OPENING: PackedScene = preload("res://src/prefabs/ret
 const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_with_holes.tres")
 const PREFAB_ELEVATOR_SHAFT: PackedScene = preload("res://src/prefabs/retail/elevator_shaft.tscn")
 const PREFAB_ELEVATOR_CAR: PackedScene = preload("res://src/prefabs/retail/elevator_car.tscn")
+const PREFAB_ELEVATOR_MACHINE_ROOM: PackedScene = preload("res://src/prefabs/retail/elevator_machine_room.tscn")
+const ROOF_LEVEL_COLOR := Color(0.25, 0.27, 0.34, 1.0)
 const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
 const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wall_2.tscn")
 const PREFAB_MALL_WALL_4: PackedScene = preload("res://src/prefabs/mall/mall_wall_4.tscn")
@@ -237,6 +239,8 @@ var _story: float = 1.68
 var _room_size: int = 8
 ## 每层的地板单元平面（Array[String]，按 floor_tiers inset 收进后），供调试小人判定楼板可站立区域。
 var _floor_rows: Array = []
+## 屋顶层（_floor_roots 的第 _floors 个节点，y = _floors * story，即屋面板顶面）被挖洞的格子集合。
+var _walk_roof_holes: Dictionary = {}
 var _tiles: Array = []
 var _feeds: Array = []
 var _item_nodes: Array[MeshInstance3D] = []
@@ -313,15 +317,29 @@ func is_walk_mode() -> bool:
 
 ## 调试小人 / 碰撞世界需要的地图信息（网格、楼层、层高、地板单元平面）。
 func get_walk_info() -> Dictionary:
+	# 屋顶层（index = _floors）沿用顶层地板单元平面，供第一人称调试走到楼顶。
+	var rows_out: Array = _floor_rows.duplicate()
+	var levels: int = maxi(_floors, _floor_roots.size())
+	while rows_out.size() < levels and not rows_out.is_empty():
+		rows_out.append(rows_out[rows_out.size() - 1])
 	return {
 		"grid": _grid,
 		"w": _w,
 		"h": _h,
 		"floors": _floors,
+		"walk_levels": levels,
 		"story": _story,
 		"room_size": _room_size,
-		"floor_rows": _floor_rows,
+		"floor_rows": rows_out,
 	}
+
+## 调试小人用：某层某格楼板是否被挖洞（普通楼层查 grid openings；屋顶层查楼梯/电梯井在屋面板上的洞口）。
+func is_walk_floor_opening(floor_i: int, cell: Vector2i) -> bool:
+	if floor_i < _floors:
+		return _grid != null and _grid.is_stairwell_opening(floor_i, cell)
+	if floor_i == _floors:
+		return _walk_roof_holes.has(cell)
+	return false
 
 func get_walker_floor() -> int:
 	if _walker != null and is_instance_valid(_walker) and _walker.has_method("get_current_floor"):
@@ -736,6 +754,13 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 		if en != null:
 			fr_e.remove_child(en)
 			en.queue_free()
+	# 楼顶电梯机房（每个井道一个）：随竖井一起移除
+	if _floor_roots.size() > _floors:
+		var roof_fr: Node3D = _floor_roots[_floors]
+		var mr := roof_fr.get_node_or_null("ElevatorMachine_%d_%d" % [cell.x, cell.y])
+		if mr != null:
+			roof_fr.remove_child(mr)
+			mr.queue_free()
 	# 电梯轿厢（每个井道一个）：随竖井一起移除
 	var car_name := "ElevatorCar_%d_%d" % [cell.x, cell.y]
 	if _elevator_cars_root != null and is_instance_valid(_elevator_cars_root):
@@ -845,6 +870,19 @@ func _collect_floor_meshes() -> void:
 				meshes.append(fm)
 		if not meshes.is_empty():
 			_floor_meshes[fi] = meshes
+	# 屋顶层（index = _floors）：顶层 Floor_N/Roof 下的 roof_unit 屋面板，也可被楼梯/电梯井挖洞
+	if _floors > 0:
+		var top_node := floors_root.get_node_or_null("Floor_%d" % _floors)
+		if top_node != null:
+			var roof_root := top_node.get_node_or_null("Roof")
+			if roof_root != null:
+				var rmeshes: Array = []
+				for rc in roof_root.get_children():
+					var rm := rc.get_node_or_null("Roof") as MeshInstance3D
+					if rm != null:
+						rmeshes.append(rm)
+				if not rmeshes.is_empty():
+					_floor_meshes[_floors] = rmeshes
 
 ## 按当前楼梯间位置刷新每层楼板洞口：把上一层对应 2×3 / 3×2 区域的世界 XZ 矩形写入 floor_with_holes 材质，
 ## 让楼板片元被丢弃（真正透出下一层的楼梯/地面）；没有洞口的楼层恢复原始地板材质。
@@ -852,12 +890,13 @@ func _refresh_floor_holes() -> void:
 	if _grid == null:
 		return
 	var holes_by_floor: Dictionary = {}
+	_walk_roof_holes.clear()
 	for t in _tiles:
 		var hk_st := int(t.get("kind", -1))
 		var anchor: Vector2i = t["cell"]
 		var f: int = int(t["floor"])
 		if hk_st == Protocol.TILE_ELEVATOR:
-			# 电梯井：贯穿所有楼层，2F 及以上同 footprint 楼板全部去掉（1F 保留楼板作井底）
+			# 电梯井：贯穿所有楼层并延伸穿出屋顶，2F 及以上楼板 + 屋面板同 footprint 全部去掉（1F 保留楼板作井底）
 			var ecells: Array = []
 			if _grid.has_method("get_cells"):
 				var eraw = _grid.get_cells(f, anchor)
@@ -866,15 +905,18 @@ func _refresh_floor_holes() -> void:
 			if ecells.is_empty():
 				continue
 			var erect := _cells_hole_rect(ecells)
-			for above_e in range(1, _floors):
+			for above_e in range(1, _floor_roots.size()):
 				if not holes_by_floor.has(above_e):
 					holes_by_floor[above_e] = []
 				(holes_by_floor[above_e] as Array).append(erect)
+			if _floor_roots.size() > _floors:
+				for ec in ecells:
+					_walk_roof_holes[ec] = true
 			continue
 		if hk_st != Protocol.TILE_STAIRS and hk_st != Protocol.TILE_STAIRS_DOUBLE:
 			continue
 		var above := f + 1
-		if above < 0 or above >= _floors:
+		if above < 0 or above >= _floor_roots.size():
 			continue
 		var cells: Array = []
 		if _grid.has_method("get_cells"):
@@ -887,7 +929,10 @@ func _refresh_floor_holes() -> void:
 		if not holes_by_floor.has(above):
 			holes_by_floor[above] = []
 		(holes_by_floor[above] as Array).append(rect)
-	for fi in _floors:
+		if above == _floors:
+			for sc in cells:
+				_walk_roof_holes[sc] = true
+	for fi in _floor_roots.size():
 		var meshes: Array = _floor_meshes.get(fi, [])
 		if meshes.is_empty():
 			continue
@@ -905,6 +950,9 @@ func _refresh_floor_holes() -> void:
 			mat = _floor_hole_mats[fi]
 		else:
 			mat = FLOOR_HOLES_MAT.duplicate() as ShaderMaterial
+			if fi == _floors:
+				# 屋顶层沿用屋顶板配色，而不是深色室内楼板色
+				mat.set_shader_parameter("base_color", ROOF_LEVEL_COLOR)
 			_floor_hole_mats[fi] = mat
 		var count: int = mini(holes.size(), 16)
 		var packed := PackedVector4Array()
@@ -1305,7 +1353,9 @@ func _build_visuals() -> void:
 	_item_nodes.clear()
 	_item_visible = 0
 	_floor_roots.clear()
-	for fi in _floors:
+	# 0.._floors-1 = 各楼层；额外一个 index=_floors 的屋顶层（y = _floors * story = 屋面板顶面），
+	# 放楼顶楼梯开口框、电梯井顶部机房等屋顶层物体。
+	for fi in _floors + 1:
 		var fr := Node3D.new()
 		fr.name = "Floor_%d" % (fi + 1)
 		fr.position = Vector3(0.0, float(fi) * _story, 0.0)
@@ -1534,6 +1584,14 @@ func _spawn_stairs_double(floor_i: int, cell: Vector2i, local_pos: Vector3, dir:
 ## （ElevatorCar_x_y，可上下移动）；start_floor 是轿厢初始停靠层。
 func _spawn_elevator_shaft(cell: Vector2i, dir: int, start_floor: int = 0) -> void:
 	for fi in _floor_roots.size():
+		if fi == _floors:
+			# 屋顶层：电梯井顶部接一个吊索机房小房间（替代普通井道段）
+			var mr := PREFAB_ELEVATOR_MACHINE_ROOM.instantiate() as Node3D
+			if mr != null:
+				mr.name = "ElevatorMachine_%d_%d" % [cell.x, cell.y]
+				_stairs_visual_transform(mr, _cell_local(cell), dir)
+				_floor_roots[fi].add_child(mr)
+			continue
 		var node := PREFAB_ELEVATOR_SHAFT.instantiate() as Node3D
 		if node == null:
 			continue

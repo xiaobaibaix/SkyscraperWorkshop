@@ -159,7 +159,7 @@ func test_belt_demo_data_is_valid() -> void:
 	ok(kinds.has(Protocol.TILE_ELEVATOR), "demo should include default elevator shafts")
 	ok(kinds.has(Protocol.TILE_STAIRS_DOUBLE), "demo should include default double-run stairs")
 	eq(int(kinds.get(Protocol.TILE_ELEVATOR, 0)), 4, "demo should place four elevator shafts (2 per side)")
-	eq(int(kinds.get(Protocol.TILE_STAIRS_DOUBLE, 0)), 18, "demo should place 18 double-run stairs (9 floors x 2 sides)")
+	eq(int(kinds.get(Protocol.TILE_STAIRS_DOUBLE, 0)), 20, "demo should place 20 double-run stairs (10 floors x 2 sides, reaching the roof)")
 	eq(int(kinds.get(Protocol.TILE_STAIRS, 0)), 0, "default demo uses double-run stairs, not single stairs")
 	# 注入点落在带格上
 	var feeds: Array = demo.get("feeds", [])
@@ -366,7 +366,7 @@ func test_belt_preview_scene_builds() -> void:
 	var root3: Node3D = inst.get_belt_root()
 	ok(root3 != null, "BeltLayer should exist")
 	if root3 != null:
-		eq(root3.get_child_count(), 10, "BeltLayer should have one node per floor")
+		eq(root3.get_child_count(), 11, "BeltLayer should have 10 floors + 1 roof level (Floor_11)")
 		var f1 := root3.get_node_or_null("Floor_1") as Node3D
 		var f2 := root3.get_node_or_null("Floor_2") as Node3D
 		ok(f1 != null and f2 != null, "Floor_1 / Floor_2 nodes should exist")
@@ -392,11 +392,17 @@ func test_belt_preview_scene_builds() -> void:
 			ok(f2.get_node_or_null("Elevator_2_26_20") != null, "default left elevator 2 passes through Floor_2")
 			var f10 := root3.get_node_or_null("Floor_10") as Node3D
 			ok(f10 != null and f10.get_node_or_null("Elevator_10_51_18") != null, "default elevator shaft reaches Floor_10")
-			var top_op_r := f10.get_node_or_null("StairsOpening_9_51_22") as Node3D if f10 != null else null
-			var top_op_l := f10.get_node_or_null("StairsOpening_9_26_22") as Node3D if f10 != null else null
-			ok(top_op_r != null and top_op_r.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor right double stairs opening frame on Floor_10")
-			ok(top_op_l != null and top_op_l.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor left double stairs opening frame on Floor_10")
-			eq(inst.get_tile_count(), 694, "default scene has 694 logical tiles (672 + 4 elevators + 18 stairs)")
+			ok(f10 != null and f10.get_node_or_null("StairsDouble_10_51_22") != null and f10.get_node_or_null("StairsDouble_10_26_22") != null, "default double stairs on 10F reach the roof")
+			eq(f10.get_child_count(), 6, "Floor_10 should hold 2 double stairs + 4 elevator shafts")
+			var f11 := root3.get_node_or_null("Floor_11") as Node3D
+			ok(f11 != null and absf(f11.position.y - 16.8) < 1e-4, "Floor_11 is the roof level at y=16.8")
+			if f11 != null:
+				ok(f11.get_node_or_null("ElevatorMachine_51_18") != null and f11.get_node_or_null("ElevatorMachine_51_18").scene_file_path == "res://src/prefabs/retail/elevator_machine_room.tscn", "roof elevator machine room over right elevator 1")
+				ok(f11.get_node_or_null("ElevatorMachine_26_20") != null, "roof elevator machine room over left elevator 2")
+				ok(f11.get_node_or_null("StairsOpening_10_51_22") != null and f11.get_node_or_null("StairsOpening_10_51_22").scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "roof right double stairs opening frame on Floor_11")
+				ok(f11.get_node_or_null("StairsOpening_10_26_22") != null, "roof left double stairs opening frame on Floor_11")
+				eq(f11.get_child_count(), 2 + 4, "Floor_11 roof level holds 2 stair opening frames + 4 machine rooms")
+			eq(inst.get_tile_count(), 696, "default scene has 696 logical tiles (672 + 4 elevators + 20 stairs)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
 			var down_shaft := f1.get_node_or_null("VerticalBeltDown_2_46_11") as Node3D
 			var down_hole := f2.get_node_or_null("VerticalBeltHole_2_46_11") as Node3D

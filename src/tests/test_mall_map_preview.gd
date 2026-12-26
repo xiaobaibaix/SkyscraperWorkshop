@@ -794,6 +794,22 @@ func test_mall_map_preview_scene_structure() -> void:
 			ok((tside as Node3D).position.is_equal_approx(Vector3(0, 0, 30)), "sidewalk should lead from the gate (z=24) to the road (z=36)")
 		var tcross := terrain.get_node_or_null("Crosswalk")
 		ok(tcross != null and tcross.scene_file_path.ends_with("terrain_crosswalk.tscn"), "Terrain/Crosswalk should be terrain_crosswalk.tscn")
+		# 副门（东/西/北东段/北西段）同样各有门口人行道 + 对应斑马线
+		for sw in ["Sidewalk_East", "Sidewalk_West", "Sidewalk_North", "Sidewalk_NorthWest"]:
+			var swn := terrain.get_node_or_null(sw)
+			ok(swn != null and swn.scene_file_path.ends_with("terrain_sidewalk.tscn"), "Terrain/%s should be terrain_sidewalk.tscn" % sw)
+		for cw in ["Crosswalk_East", "Crosswalk_West", "Crosswalk_North", "Crosswalk_NorthWest"]:
+			var cwn := terrain.get_node_or_null(cw)
+			ok(cwn != null and cwn.scene_file_path.ends_with("terrain_crosswalk.tscn"), "Terrain/%s should be terrain_crosswalk.tscn" % cw)
+		# 东/西人行道旋转 90° 沿 X 铺 12m（x 40..52 / -52..-40），北侧两条沿 Z 铺 12m（z -36..-24）
+		var se := terrain.get_node_or_null("Sidewalk_East") as Node3D
+		if se != null:
+			var e_local_x := se.transform.basis.x
+			ok(absf(e_local_x.z) > 0.9 or absf(se.rotation.y) > 1.0, "east sidewalk rotated to run along X")
+			ok(absf(se.position.x - 46.0) < 0.01 and absf(se.position.z) < 0.01, "east sidewalk centered between gate x=40 and road edge x=52")
+		var sn := terrain.get_node_or_null("Sidewalk_North") as Node3D
+		if sn != null:
+			ok(absf(sn.position.x - 16.0) < 0.01 and absf(sn.position.z + 30.0) < 0.01, "north sidewalk centered between gate z=-24 and road edge z=-36")
 		if tcross != null:
 			ok((tcross as Node3D).position.is_equal_approx(Vector3(0, 0, 40)), "crosswalk should sit on the south road")
 		var ttrees := terrain.get_node_or_null("Trees")

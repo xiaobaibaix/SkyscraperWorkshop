@@ -146,6 +146,7 @@ func _initialize() -> void:
 	_gen_stairs_double_opening()
 	_gen_elevator_shaft()
 	_gen_elevator_car()
+	_gen_elevator_machine_room()
 	_gen_hover_demolish()
 	_gen_item()
 	_gen_customer()
@@ -857,6 +858,41 @@ func _gen_elevator_car() -> void:
 	_box(r, "AccentDoorN", Vector3(0.5, 0.62, -0.44), Vector3(1.20, 1.16, 0.06), COL_ELEVATOR_ACCENT, 0.08)
 	_box(r, "DoorSeam", Vector3(0.5, 0.62, -0.475), Vector3(0.04, 1.16, 0.02), COL_ELEVATOR_DARK)
 	_save(r, "retail/elevator_car.tscn")
+
+# 电梯机房（retail/elevator_machine_room.tscn）：楼顶电梯井顶部的吊索机房小房间，2×3 footprint（与电梯井一致，随电梯朝向旋转）。
+# 整块地面板封住屋顶洞口（顶面 0.05）；三面墙 + 前侧门洞/门楣（门楣底 0.90，第一人称小人可进入），墙高 1.30；
+# 顶部屋面板 1.30..1.40；房间内有曳引机、曳引轮/绳鼓、控制柜；Skirt_* 封住 0.12 屋顶板厚度切口。
+func _gen_elevator_machine_room() -> void:
+	var r := _root("ElevatorMachineRoom")
+	r.set_meta("kind", "elevator_machine_room")
+	r.set_meta("footprint", "2x3")
+	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）
+	_box(r, "Floor", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_ELEVATOR_DARK)
+	var wall_col := COL_WALL_BODY
+	# 三面墙（西/东/南）+ 四角柱，高 1.30（屋顶小房间，比商场层高低）
+	_box(r, "Wall_W", Vector3(-0.46, 0.70, 1.0), Vector3(0.08, 1.30, 2.80), wall_col)
+	_box(r, "Wall_E", Vector3(1.46, 0.70, 1.0), Vector3(0.08, 1.30, 2.80), wall_col)
+	_box(r, "Wall_S", Vector3(0.5, 0.70, 2.46), Vector3(1.84, 1.30, 0.08), wall_col)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var nm := "Post_%s%s" % ["N" if sz < 0.0 else "S", "W" if sx < 0.0 else "E"]
+			_box(r, nm, Vector3(0.5 + sx * 0.94, 0.70, 1.0 + sz * 1.44), Vector3(0.12, 1.30, 0.12), COL_WALL_TOP)
+	# 前侧（本地 -Z）门楣：底 0.90（第一人称小人可穿过门洞）+ 顶部屋面板
+	_box(r, "Lintel_N", Vector3(0.5, 1.10, -0.44), Vector3(1.52, 0.40, 0.12), wall_col)
+	_box(r, "Roof", Vector3(0.5, 1.35, 1.0), Vector3(2.0, 0.10, 3.0), COL_ELEVATOR_FRAME.lightened(0.05))
+	# 内部吊索设备：曳引机（青色机座）+ 曳引轮/绳鼓（黄色横置圆柱）+ 控制柜
+	_box(r, "HoistMotor", Vector3(0.5, 0.28, 1.75), Vector3(0.70, 0.46, 0.55), COL_ELEVATOR_BODY)
+	_box(r, "MotorTop", Vector3(0.5, 0.54, 1.75), Vector3(0.50, 0.08, 0.40), COL_ELEVATOR_ACCENT, 0.10)
+	var drum := _cylinder(r, "HoistDrum", Vector3(0.5, 0.50, 2.05), Vector3(0.85, 0.42, 0.85), COL_STAIRS_ACCENT, 0.10)
+	drum.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	_box(r, "ControlBox", Vector3(-0.15, 0.75, 1.25), Vector3(0.18, 0.55, 0.40), COL_ELEVATOR_DARK)
+	_box(r, "ControlLight", Vector3(-0.045, 0.92, 1.25), Vector3(0.02, 0.08, 0.12), COL_ELEVATOR_ACCENT, 0.5)
+	# 楼板厚度封边（y -0.12..0）：封住屋顶板挖洞后的切口侧面
+	_box(r, "Skirt_W", Vector3(-0.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_E", Vector3(1.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_N", Vector3(0.5, -0.06, -0.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_S", Vector3(0.5, -0.06, 2.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
+	_save(r, "retail/elevator_machine_room.tscn")
 
 # 调试小人（retail/debug_walker.tscn）：第一人称调试预制体（进入模式时模型隐藏，镜头放在眼睛高度）。
 # 根节点挂 src/view/debug_walker.gd；子节点 Model 是分件角色网格（可保留作第三人称/预览），WalkCamera 为相机（top_level）。

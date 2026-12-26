@@ -464,7 +464,10 @@ func _sync_state() -> void:
 		view_cn = "调试自由视角"
 	elif view_mode == "walk":
 		view_cn = "第一人称调试"
-	_view_label.text = "楼层：%dF / %dF    视角：%s" % [floor_i + 1, floor_n, view_cn]
+	var floor_txt := "%dF / %dF" % [floor_i + 1, floor_n]
+	if view_mode == "walk" and floor_i >= floor_n:
+		floor_txt = "楼顶"
+	_view_label.text = "楼层：%s    视角：%s" % [floor_txt, view_cn]
 	if view_mode == "walk" and _controller.has_method("get_walker_status"):
 		_status_label.text = String(_controller.call("get_walker_status"))
 

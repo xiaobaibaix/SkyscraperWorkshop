@@ -55,6 +55,8 @@ var _grid = null
 var _w: int = 0
 var _h: int = 0
 var _floors: int = 0
+## 可行走层数：普通楼层 + 楼顶（index = _floors，y = _floors * story = 屋面板顶面）。
+var _walk_levels: int = 0
 var _story: float = 1.68
 var _room_size: int = 8
 var _floor_rows: Array = []
@@ -125,6 +127,7 @@ func setup(controller) -> void:
 	_w = int(_info.get("w", 0))
 	_h = int(_info.get("h", 0))
 	_floors = int(_info.get("floors", 0))
+	_walk_levels = maxi(_floors, int(_info.get("walk_levels", _floors)))
 	_story = float(_info.get("story", 1.68))
 	_room_size = maxi(1, int(_info.get("room_size", 8)))
 	var rows = _info.get("floor_rows", [])
@@ -145,13 +148,15 @@ func get_feet_position() -> Vector3:
 	return _feet
 
 func get_current_floor() -> int:
-	if _floors <= 0:
+	if _walk_levels <= 0:
 		return 0
 	var f := int(round(_feet.y / _story))
-	return clampi(f, 0, _floors - 1)
+	return clampi(f, 0, _walk_levels - 1)
 
 func get_status_text() -> String:
-	return "第一人称调试：%dF  位置 (%.1f, %.1f)  电梯旁 Q 下楼 / E 上楼  G 退出" % [get_current_floor() + 1, _feet.x, _feet.z]
+	var f := get_current_floor()
+	var floor_txt := "楼顶" if f >= _floors else "%dF" % (f + 1)
+	return "第一人称调试：%s  位置 (%.1f, %.1f)  电梯旁 Q 下楼 / E 上楼  G 退出" % [floor_txt, _feet.x, _feet.z]
 
 func get_camera_fov() -> float:
 	return _cam_fov
@@ -245,7 +250,7 @@ func teleport_to(pos: Vector3) -> bool:
 
 ## 传送到指定楼层的格子中心（floor 从 0 开始）。
 func teleport_to_cell(cell: Vector2i, floor: int = 0) -> bool:
-	var f := clampi(floor, 0, maxi(0, _floors - 1))
+	var f := clampi(floor, 0, maxi(0, _walk_levels - 1))
 	var x := float(cell.x) - float(_w) * 0.5 + 0.5
 	var z := float(cell.y) - float(_h) * 0.5 + 0.5
 	return teleport_to(Vector3(x, float(f) * _story, z))
@@ -439,8 +444,8 @@ func _support_at(x: float, z: float, ref_y: float) -> float:
 	var best := NAN
 	var lo := ref_y - STEP_DOWN
 	var hi := ref_y + STEP_UP
-	# 楼板：解析平面（按楼层单元布局 + 楼梯开口挖洞）。
-	for f in _floors:
+	# 楼板：解析平面（按楼层单元布局 + 楼梯开口挖洞；index = _floors 是屋顶层）。
+	for f in _walk_levels:
 		var base := float(f) * _story
 		if base < lo - 0.001 or base > hi + 0.001:
 			continue
@@ -469,8 +474,12 @@ func _is_slab_at(floor_i: int, x: float, z: float) -> bool:
 	var cell := _cell_from_world(x, z)
 	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
 		return false
-	if _grid != null and _grid.is_stairwell_opening(floor_i, cell):
-		return false
+	if floor_i < _floors:
+		if _grid != null and _grid.is_stairwell_opening(floor_i, cell):
+			return false
+	elif _controller != null and _controller.has_method("is_walk_floor_opening"):
+		if bool(_controller.call("is_walk_floor_opening", floor_i, cell)):
+			return false
 	return _in_floor_footprint(floor_i, x, z)
 
 ## 该位置是否位于某层地板单元平面（footprint）内（不扣除楼梯开口）。
@@ -492,8 +501,13 @@ func _cell_from_world(x: float, z: float) -> Vector2i:
 	return Vector2i(int(floor(x + float(_w) * 0.5)), int(floor(z + float(_h) * 0.5)))
 
 func _outdoor_ground_height(x: float, z: float) -> float:
-	# 通往南侧主大门的人行道（x ±4，z 24..36，顶面 -0.02）。
+	# 各个人行道（顶面 -0.02）：南侧主大门（x ±4，z 24..36）；东/西副门（x 40..52 / -52..-40，z ±4）；
+	# 北侧两个副门（z -36..-24，x 12..20 / -20..-12）。
 	if absf(x) <= 4.0 and z >= 24.0 and z <= 36.0:
+		return -0.02
+	if absf(z) <= 4.0 and ((x >= 40.0 and x <= 52.0) or (x >= -52.0 and x <= -40.0)):
+		return -0.02
+	if z >= -36.0 and z <= -24.0 and ((x >= 12.0 and x <= 20.0) or (x >= -20.0 and x <= -12.0)):
 		return -0.02
 	# 环形马路（南北向路面中心 z=±40，东西向路面中心 x=±56，顶面 -0.08）。
 	if absf(absf(z) - 40.0) <= 4.0 and absf(x) <= 60.0:

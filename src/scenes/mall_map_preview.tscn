@@ -5706,6 +5706,46 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 40)
 script = ExtResource("5_fb3vm")
 metadata/kind = "terrain"
 
+[node name="Sidewalk_East" type="Node3D" parent="Terrain" unique_id=1800000101 instance=ExtResource("15_7nf0r")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 46, 0, 0)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Sidewalk_West" type="Node3D" parent="Terrain" unique_id=1800000102 instance=ExtResource("15_7nf0r")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -46, 0, 0)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Sidewalk_North" type="Node3D" parent="Terrain" unique_id=1800000103 instance=ExtResource("15_7nf0r")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, -30)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Sidewalk_NorthWest" type="Node3D" parent="Terrain" unique_id=1800000104 instance=ExtResource("15_7nf0r")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 0, -30)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Crosswalk_East" type="Node3D" parent="Terrain" unique_id=1800000105 instance=ExtResource("16_1bwtq")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 56, 0, 0)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Crosswalk_West" type="Node3D" parent="Terrain" unique_id=1800000106 instance=ExtResource("16_1bwtq")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -56, 0, 0)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Crosswalk_North" type="Node3D" parent="Terrain" unique_id=1800000107 instance=ExtResource("16_1bwtq")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 0, -40)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
+[node name="Crosswalk_NorthWest" type="Node3D" parent="Terrain" unique_id=1800000108 instance=ExtResource("16_1bwtq")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 0, -40)
+script = ExtResource("5_fb3vm")
+metadata/kind = "terrain"
+
 [node name="Trees" type="Node3D" parent="Terrain" unique_id=402731922]
 
 [node name="Tree_00" type="Node3D" parent="Terrain/Trees" unique_id=474947787 instance=ExtResource("17_2tabh")]

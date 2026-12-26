@@ -23,6 +23,7 @@ const STAIRS_PREFAB := "res://src/prefabs/retail/stairs.tscn"
 const STAIRS_OPENING_PREFAB := "res://src/prefabs/retail/stairs_opening.tscn"
 const ELEVATOR_SHAFT_PREFAB := "res://src/prefabs/retail/elevator_shaft.tscn"
 const ELEVATOR_CAR_PREFAB := "res://src/prefabs/retail/elevator_car.tscn"
+const ELEVATOR_MACHINE_ROOM_PREFAB := "res://src/prefabs/retail/elevator_machine_room.tscn"
 const DEBUG_WALKER_PREFAB := "res://src/prefabs/retail/debug_walker.tscn"
 const PREVIEW_SCENE := "res://src/scenes/belt_preview.tscn"
 
@@ -164,7 +165,7 @@ func test_shop_data_and_prefabs() -> void:
 	ok(int(reg.get_route_tile("elevator")["cost"]) > 0, "elevator cost")
 	ok(int(reg.get_route_tile("stairs_double")["cost"]) > 0, "double stairs cost")
 
-	for path in [SHOP_PREFAB, SHOP_TOAST_PREFAB, SHOP_CAKE_PREFAB, SHOP_DESSERT_PREFAB, NPC_FLOOR_PREFAB, STAIRS_PREFAB, STAIRS_OPENING_PREFAB, ELEVATOR_SHAFT_PREFAB, ELEVATOR_CAR_PREFAB]:
+	for path in [SHOP_PREFAB, SHOP_TOAST_PREFAB, SHOP_CAKE_PREFAB, SHOP_DESSERT_PREFAB, NPC_FLOOR_PREFAB, STAIRS_PREFAB, STAIRS_OPENING_PREFAB, ELEVATOR_SHAFT_PREFAB, ELEVATOR_CAR_PREFAB, ELEVATOR_MACHINE_ROOM_PREFAB]:
 		var packed = load(String(path))
 		ok(packed is PackedScene, "%s should load" % String(path))
 		if packed is PackedScene:
@@ -381,6 +382,24 @@ func test_shop_data_and_prefabs() -> void:
 					car_top = maxf(car_top, cm.position.y + (cm.mesh as BoxMesh).size.y * 0.5)
 			ok(car_top < 1.32, "elevator car fits under the shaft door lintel (top %.3f < 1.32)" % car_top)
 			car.free()
+	# 楼顶电梯机房：小房间（2×3）+ 曳引机/曳引轮/控制柜 + 顶部屋面板 + 封边条
+	var mrp = load(ELEVATOR_MACHINE_ROOM_PREFAB)
+	if mrp is PackedScene:
+		var mr = (mrp as PackedScene).instantiate() as Node3D
+		ok(mr != null, "elevator_machine_room instantiate")
+		if mr != null:
+			eq(String(mr.get_meta("footprint", "")), "2x3", "machine room prefab is 2x3 footprint")
+			for part in ["Floor", "Wall_W", "Wall_E", "Wall_S", "Post_NW", "Post_SE", "Lintel_N", "Roof", "HoistMotor", "HoistDrum", "ControlBox", "Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				ok(mr.get_node_or_null(part) is MeshInstance3D, "machine room has %s" % part)
+			var lintel := mr.get_node_or_null("Lintel_N") as MeshInstance3D
+			if lintel != null and lintel.mesh is BoxMesh:
+				var lintel_bottom: float = lintel.position.y - (lintel.mesh as BoxMesh).size.y * 0.5
+				ok(lintel_bottom >= 0.86, "machine room door opening is tall enough for walker (lintel bottom %.2f)" % lintel_bottom)
+			var mr_roof := mr.get_node_or_null("Roof") as MeshInstance3D
+			if mr_roof != null and mr_roof.mesh is BoxMesh:
+				var roof_top: float = mr_roof.position.y + (mr_roof.mesh as BoxMesh).size.y * 0.5
+				ok(roof_top > 1.3 and roof_top < 1.5, "machine room roof caps the small room (top %.2f)" % roof_top)
+			mr.free()
 
 # ---------------------------------------------------------------------------
 # S1 放置规则
@@ -1639,8 +1658,8 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 	var f1 := root3.get_node("Floor_1") as Node3D
 	var f2 := root3.get_node("Floor_2") as Node3D
 
-	# 默认双跑楼梯：左右对称两组核心筒，各自 0..8 层叠放 3×4 双跑楼梯预制体（右侧朝东、左侧朝西），通向 10F
-	for f in 9:
+	# 默认双跑楼梯：左右对称两组核心筒，各自 0..9 层叠放 3×4 双跑楼梯预制体（右侧朝东、左侧朝西），从 1F 一直通向楼顶
+	for f in 10:
 		var r_anchor := Vector2i(51, 22)
 		var l_anchor := Vector2i(26, 22)
 		eq(grid.get_kind(f, r_anchor), Protocol.TILE_STAIRS_DOUBLE, "right double stairs on floor %d" % f)
@@ -1658,16 +1677,24 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 		var ln := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("StairsDouble_%d_26_22" % (f + 1)) as Node3D
 		ok(rn != null and rn.scene_file_path == "res://src/prefabs/retail/stairs_double.tscn", "right double stairs prefab on Floor_%d" % (f + 1))
 		ok(ln != null and ln.scene_file_path == "res://src/prefabs/retail/stairs_double.tscn", "left double stairs prefab on Floor_%d" % (f + 1))
-		# 上一层对应 3×4 footprint 的楼板被去掉（openings）
-		ok(grid.is_stairwell_opening(f + 1, Vector2i(51, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(53, 25)), "right double stairs floor %d opens floor %d" % [f, f + 1])
-		ok(grid.is_stairwell_opening(f + 1, Vector2i(26, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(28, 25)), "left double stairs floor %d opens floor %d" % [f, f + 1])
-	eq(grid.get_kind(9, Vector2i(51, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) right")
-	eq(grid.get_kind(9, Vector2i(26, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) left")
+		# 上一层对应 3×4 footprint 的楼板被去掉（openings）；10F 楼梯上去是屋顶层（屋面板挖洞）
+		if f < 9:
+			ok(grid.is_stairwell_opening(f + 1, Vector2i(51, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(53, 25)), "right double stairs floor %d opens floor %d" % [f, f + 1])
+			ok(grid.is_stairwell_opening(f + 1, Vector2i(26, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(28, 25)), "left double stairs floor %d opens floor %d" % [f, f + 1])
+		else:
+			for rc in [Vector2i(51, 22), Vector2i(53, 25), Vector2i(26, 22), Vector2i(28, 25)]:
+				ok(inst.is_walk_floor_opening(10, rc), "10F stairs open roof slab at %s" % str(rc))
+	eq(grid.get_kind(9, Vector2i(51, 22)), Protocol.TILE_STAIRS_DOUBLE, "10F right double stairs reach the roof")
+	eq(grid.get_kind(9, Vector2i(26, 22)), Protocol.TILE_STAIRS_DOUBLE, "10F left double stairs reach the roof")
 	var f10 := root3.get_node("Floor_10") as Node3D
-	var top_op_r := f10.get_node_or_null("StairsOpening_9_51_22") as Node3D
-	var top_op_l := f10.get_node_or_null("StairsOpening_9_26_22") as Node3D
-	ok(top_op_r != null and top_op_r.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor right double stairs opening on Floor_10")
-	ok(top_op_l != null and top_op_l.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor left double stairs opening on Floor_10")
+	var f11 := root3.get_node("Floor_11") as Node3D
+	ok(f10.get_node_or_null("StairsDouble_10_51_22") != null and f10.get_node_or_null("StairsDouble_10_26_22") != null, "10F has double stairs on both cores")
+	ok(f10.get_node_or_null("StairsOpening_9_51_22") == null, "Floor_10 shows no opening frame where 10F double stairs covers it")
+	ok(f11 != null and absf(f11.position.y - 16.8) < 1e-4, "roof level Floor_11 at y=16.8")
+	var top_op_r := f11.get_node_or_null("StairsOpening_10_51_22") as Node3D
+	var top_op_l := f11.get_node_or_null("StairsOpening_10_26_22") as Node3D
+	ok(top_op_r != null and top_op_r.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "roof right double stairs opening frame on Floor_11")
+	ok(top_op_l != null and top_op_l.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "roof left double stairs opening frame on Floor_11")
 	ok(f2.get_node_or_null("StairsOpening_1_51_22") == null, "Floor_2 shows no opening frame where Floor_2 double stairs covers it")
 
 	# 默认四个电梯：左右各两个 3×2 竖井，竖向排列在楼梯上方，贯穿 10 层；右侧门朝东、左侧门朝西
@@ -1697,6 +1724,10 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 		ok(dcar != null and dcar.scene_file_path == ELEVATOR_CAR_PREFAB, "default elevator %s has one car prefab" % str(ea))
 		if dcar != null:
 			ok(absf(dcar.position.y) < 0.01, "default elevator %s car starts at 1F" % str(ea))
+		for c in ecells:
+			ok(inst.is_walk_floor_opening(10, c), "elevator %s opens roof slab at %s" % [str(ea), str(c)])
+		var mr := f11.get_node_or_null("ElevatorMachine_%d_%d" % [ea.x, ea.y]) as Node3D
+		ok(mr != null and mr.scene_file_path == ELEVATOR_MACHINE_ROOM_PREFAB, "default elevator %s has rooftop machine room on Floor_11" % str(ea))
 	eq(inst.get_elevator_car_count(), 4, "4 default elevator shafts have 4 cars total (not one per floor)")
 	# 两侧：下排电梯底部 (row 21) 紧邻双跑楼梯顶部 (row 22)
 	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "right 2F double stairs opening row adjacent to elevator shaft row")
@@ -2037,6 +2068,17 @@ func test_debug_walker_prefab_and_controller() -> void:
 	var ps3: Vector3 = walker.get_feet_position()
 	ok(absf(ps3.y - 1.68) < 0.06, "right run reaches upper floor 1.68, y=%.3f" % ps3.y)
 	eq(walker.get_current_floor(), 1, "walker ends on 2F after climbing double stairs")
+	# 10F 双跑楼梯通向楼顶：从 10F 楼梯入口沿同样路线爬到屋顶层（index 10, y=16.8）
+	ok(walker.teleport_to(Vector3(14.4, 15.12, -0.97)), "teleport to 10F double stairs entrance")
+	walker.simulate_walk(Vector3(-1.0, 0.0, 0.0), 0.8)
+	walker.simulate_walk(Vector3(0.0, 0.0, 1.0), 0.62)
+	walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 0.9)
+	var pr: Vector3 = walker.get_feet_position()
+	ok(absf(pr.y - 16.8) < 0.06, "10F double stairs reach the roof top (y=%.3f)" % pr.y)
+	eq(walker.get_current_floor(), 10, "walker ends on roof level after climbing 10F stairs")
+	ok(walker.get_status_text().contains("楼顶"), "status shows 楼顶 on the roof, got '%s'" % walker.get_status_text())
+	walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 0.8)
+	ok(absf(walker.get_feet_position().y - 16.8) < 0.02, "walker can walk on the roof slab")
 	# 电梯：右核心筒电梯 (51,18) 朝东，站在门口 (54,18)，Q/E 上下楼
 	ok(walker.teleport_to_cell(Vector2i(54, 18), 0), "teleport to elevator door on 1F")
 	var pe0: Vector3 = walker.get_feet_position()

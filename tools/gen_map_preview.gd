@@ -349,15 +349,34 @@ func _add_terrain(root: Node3D, scenes: Dictionary) -> int:
 		rnode.name = String(rd[0])
 		rnode.position = rd[2]
 		roads.add_child(rnode)
-	# 通往大门的人行道（8 格宽，从大门 z=24 铺到南侧路边 z=36）+ 南侧马路上的斑马线
-	var sidewalk = (scenes["sidewalk"] as PackedScene).instantiate() as Node3D
-	sidewalk.name = "Sidewalk"
-	sidewalk.position = Vector3(0.0, 0.0, 30.0)
-	terrain.add_child(sidewalk)
-	var crosswalk = (scenes["crosswalk"] as PackedScene).instantiate() as Node3D
-	crosswalk.name = "Crosswalk"
-	crosswalk.position = Vector3(0.0, 0.0, 40.0)
-	terrain.add_child(crosswalk)
+	# 大门人行道（8 格宽 ×12 深，从门口铺到路边）+ 马路上对应的斑马线：
+	# 南侧主大门；东/西/北（东段/西段）四个副门同样各接一条人行道 + 斑马线。
+	var walks := [
+		["Sidewalk", Vector3(0.0, 0.0, 30.0), 0.0],
+		["Sidewalk_East", Vector3(46.0, 0.0, 0.0), PI * 0.5],
+		["Sidewalk_West", Vector3(-46.0, 0.0, 0.0), PI * 0.5],
+		["Sidewalk_North", Vector3(16.0, 0.0, -30.0), 0.0],
+		["Sidewalk_NorthWest", Vector3(-16.0, 0.0, -30.0), 0.0],
+	]
+	for wd in walks:
+		var sidewalk := (scenes["sidewalk"] as PackedScene).instantiate() as Node3D
+		sidewalk.name = String(wd[0])
+		sidewalk.position = wd[1]
+		sidewalk.rotation.y = float(wd[2])
+		terrain.add_child(sidewalk)
+	var crosswalks := [
+		["Crosswalk", Vector3(0.0, 0.0, 40.0), 0.0],
+		["Crosswalk_East", Vector3(56.0, 0.0, 0.0), PI * 0.5],
+		["Crosswalk_West", Vector3(-56.0, 0.0, 0.0), PI * 0.5],
+		["Crosswalk_North", Vector3(16.0, 0.0, -40.0), 0.0],
+		["Crosswalk_NorthWest", Vector3(-16.0, 0.0, -40.0), 0.0],
+	]
+	for cd in crosswalks:
+		var crosswalk := (scenes["crosswalk"] as PackedScene).instantiate() as Node3D
+		crosswalk.name = String(cd[0])
+		crosswalk.position = cd[1]
+		crosswalk.rotation.y = float(cd[2])
+		terrain.add_child(crosswalk)
 	var trees_root := Node3D.new()
 	trees_root.name = "Trees"
 	terrain.add_child(trees_root)
