@@ -17,8 +17,9 @@ extends Node3D
 ## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  5/X 拆除  R 旋转（垂直带切换上/下）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
-## 可建区域：每层只有地板单元（mall_map.json 的 units 按 floor_tiers 退台收进）内可建造，其余格（楼外/露台无地板处）
-##   悬停显示红色、放置被 S1 以 not_buildable 拒绝；垂直带还要求相邻层同格也可建。
+## 可建区域：只有初始房间（mall_map.json 的 rooms，当前为 hall = units rect [4,1,2,3]，即 2×3 = 6 块地板单元）
+##   范围内、且该层是地板单元（units 按 floor_tiers 退台收进）的格才可建造；其余区域不可点击（悬停显示红色、
+##   放置被 S1 以 not_buildable 拒绝）；垂直带还要求相邻层同格也可建。
 ## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
 
 const Protocol = preload("res://src/core/protocol.gd")
@@ -482,14 +483,15 @@ func _build() -> void:
 	var econ = _world.get_system("S9_economy")
 	if econ != null and econ.has_method("add_cash"):
 		econ.add_cash(100000)
-	# ---- 可建区域：每层的地板单元（与 gen_map_preview.gd 一致：base units 按 floor_tiers 的 inset 收进）----
+	# ---- 可建区域：初始房间（rooms 的 rect，2×3 = 6 块地板单元）范围内、且该层是地板单元（floor_tiers 退台）的格 ----
 	var rows_list := _floor_rows(map_d, units_w, units_h)
+	var room_units := _room_unit_mask(map_d, units_w, units_h)
 	var sizes: Array = []
 	var masks: Array = []
 	for fi in _floors:
 		sizes.append(Vector2i(_w, _h))
 		var rows_f: Array = rows_list[fi] if fi < rows_list.size() else (rows_list[rows_list.size() - 1] if not rows_list.is_empty() else [])
-		masks.append(_buildable_mask_for(rows_f, room_size))
+		masks.append(_buildable_mask_for(rows_f, room_units, units_w, room_size))
 	if _grid == null or not _grid.reset_layout(sizes, masks):
 		push_warning("[belt_preview] 楼层网格重建失败")
 		return
@@ -669,8 +671,33 @@ func _floor_rows(map_d: Dictionary, units_w: int, units_h: int) -> Array:
 		out.append(rows)
 	return out
 
-## 某层可建掩码（w*h 的 PackedByteArray：1 = 地板单元内可建，0 = 楼外/非地板单元不可建）。
-func _buildable_mask_for(rows_f: Array, room_size: int) -> PackedByteArray:
+## 初始房间覆盖的单元集合（units 下标 uy*units_w+ux → 1 = 属于某个房间）。
+## mall_map.json 的 rooms[].rect = [ux, uy, uw, uh]（单元坐标 + 宽高）。
+func _room_unit_mask(map_d: Dictionary, units_w: int, units_h: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(units_w * units_h)
+	var rooms = map_d.get("rooms", [])
+	if not (rooms is Array):
+		return out
+	for r in rooms:
+		if not (r is Dictionary):
+			continue
+		var rect = (r as Dictionary).get("rect", null)
+		if not (rect is Array) or (rect as Array).size() < 4:
+			continue
+		var rx := int(rect[0])
+		var ry := int(rect[1])
+		var rw := int(rect[2])
+		var rh := int(rect[3])
+		for uy in range(ry, ry + rh):
+			for ux in range(rx, rx + rw):
+				if ux >= 0 and ux < units_w and uy >= 0 and uy < units_h:
+					out[uy * units_w + ux] = 1
+	return out
+
+## 某层可建掩码（w*h 的 PackedByteArray）：该层是地板单元（rows_f 里为 '#'）且位于初始房间（room_units）内的格 = 1，
+## 其余（楼外、露台无地板处、房间之外的地板单元）= 0。
+func _buildable_mask_for(rows_f: Array, room_units: PackedByteArray, units_w: int, room_size: int) -> PackedByteArray:
 	var mask := PackedByteArray()
 	mask.resize(_w * _h)
 	if room_size <= 0:
@@ -683,7 +710,9 @@ func _buildable_mask_for(rows_f: Array, room_size: int) -> PackedByteArray:
 			@warning_ignore("integer_division")
 			var ux: int = x / room_size
 			if ux >= 0 and ux < line.length() and line[ux] == "#":
-				mask[y * _w + x] = 1
+				var ui: int = uy * units_w + ux
+				if ui >= 0 and ui < room_units.size() and room_units[ui] != 0:
+					mask[y * _w + x] = 1
 	return mask
 
 # ============================================================================
