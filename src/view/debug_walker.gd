@@ -78,7 +78,11 @@ var _arm_r: Node3D = null
 var _cam_yaw: float = SPAWN_YAW
 var _cam_pitch: float = SPAWN_PITCH
 var _cam_dist: float = CAM_DIST_DEFAULT
+var _cam_actual_dist: float = CAM_DIST_DEFAULT
+var _cam_ceiling_y: float = CAM_MAX_ABOVE_FLOOR
 var _cam_focus: Vector3 = Vector3.ZERO
+## 平滑后的视觉脚底高度（楼梯/地砖高度离散跳变时只影响模型和相机，不影响碰撞）。
+var _visual_y: float = 0.0
 var _orbiting: bool = false
 
 ## 碰撞世界：所有实体网格的 AABB 盒 + 空间哈希（只查询角色附近的盒子）。
@@ -87,6 +91,11 @@ var _cell_boxes: Dictionary = {}
 var _box_stamp: PackedInt32Array = PackedInt32Array()
 var _query_stamp: int = 0
 var _collision_built: bool = false
+## 小人模式下只显示当前层与相邻上下层（其余楼层隐藏），大幅减少地面视角的绘制调用。
+var _floor_nodes: Array = []
+var _floor_nodes_collected: bool = false
+var _last_vis_floor: int = -99
+var _last_vis_all: bool = false
 
 func _ready() -> void:
 	_resolve_nodes()
@@ -158,6 +167,7 @@ func set_active(active: bool) -> void:
 	if not active:
 		if _cam != null:
 			_cam.current = false
+		_restore_floor_visibility()
 		return
 	_build_collision_world()
 	if not _has_spawned:
@@ -207,6 +217,7 @@ func reset_to_spawn() -> void:
 	_cam_pitch = SPAWN_PITCH
 	_cam_dist = CAM_DIST_DEFAULT
 	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
+	_visual_y = _feet.y
 	_walk_phase = 0.0
 	_moving = false
 	_apply_model_pose()
@@ -222,6 +233,7 @@ func teleport_to(pos: Vector3) -> bool:
 	_feet = Vector3(pos.x, sup, pos.z)
 	_has_spawned = true
 	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
+	_visual_y = _feet.y
 	_update_camera(0.0, true)
 	return true
 
@@ -270,6 +282,7 @@ func ride_elevator(delta_floor: int) -> bool:
 		return false
 	_feet.y = sup
 	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
+	_visual_y = _feet.y
 	_update_camera(0.0, true)
 	print("[debug_walker] 电梯 %dF -> %dF" % [f + 1, target + 1])
 	return true
@@ -449,6 +462,15 @@ func _is_slab_at(floor_i: int, x: float, z: float) -> bool:
 		return false
 	if _grid != null and _grid.is_stairwell_opening(floor_i, cell):
 		return false
+	return _in_floor_footprint(floor_i, x, z)
+
+## 该位置是否位于某层地板单元平面（footprint）内（不扣除楼梯开口）。
+func _in_floor_footprint(floor_i: int, x: float, z: float) -> bool:
+	if floor_i < 0 or floor_i >= _floor_rows.size():
+		return false
+	var cell := _cell_from_world(x, z)
+	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		return false
 	var rows: Array = _floor_rows[floor_i]
 	var uy := cell.y / _room_size
 	var ux := cell.x / _room_size
@@ -507,6 +529,68 @@ func _near_elevator(floor_i: int) -> bool:
 				if dxw * dxw + dzw * dzw <= 0.9 * 0.9:
 					return true
 	return false
+
+# ============================================================================
+# 小人模式楼层可见性：只保留当前层与上下相邻层
+# ============================================================================
+
+func _collect_floor_nodes() -> void:
+	_floor_nodes.clear()
+	_floor_nodes_collected = true
+	if _controller == null or not (_controller is Node):
+		return
+	var root: Node = _controller
+	var belt_root = null
+	if _controller.has_method("get_belt_root"):
+		belt_root = _controller.call("get_belt_root")
+	if belt_root != null and is_instance_valid(belt_root):
+		for c in (belt_root as Node).get_children():
+			if c is Node3D and String(c.name).begins_with("Floor_"):
+				var fi := String(c.name).substr(6).to_int() - 1
+				if fi >= 0:
+					_floor_nodes.append([fi, c])
+	var mall = root.get_node_or_null("MallMap")
+	if mall != null:
+		var floors = mall.get_node_or_null("Map/Floors")
+		if floors != null:
+			for c in floors.get_children():
+				if c is Node3D and String(c.name).begins_with("Floor_"):
+					var fi2 := String(c.name).substr(6).to_int() - 1
+					if fi2 >= 0:
+						_floor_nodes.append([fi2, c])
+
+func _update_floor_visibility() -> void:
+	if not _active:
+		return
+	if not _floor_nodes_collected:
+		_collect_floor_nodes()
+	var cur := get_current_floor()
+	# 室外 / 露台（头顶没有上一层楼板）时显示整栋楼，方便从外面/露台观察建筑外观；
+	# 室内（当前格与上一层都有楼板覆盖）只显示当前层与上下相邻层，地面视角帧率更稳。
+	var show_all := false
+	if not _in_floor_footprint(cur, _feet.x, _feet.z):
+		show_all = true
+	elif cur + 1 < _floors and not _in_floor_footprint(cur + 1, _feet.x, _feet.z):
+		show_all = true
+	if cur == _last_vis_floor and show_all == _last_vis_all:
+		return
+	_last_vis_floor = cur
+	_last_vis_all = show_all
+	for entry in _floor_nodes:
+		var fi: int = int(entry[0])
+		var n: Node3D = entry[1]
+		if is_instance_valid(n):
+			n.visible = show_all or absi(fi - cur) <= 1
+
+func _restore_floor_visibility() -> void:
+	_last_vis_floor = -99
+	_last_vis_all = false
+	if not _floor_nodes_collected:
+		return
+	for entry in _floor_nodes:
+		var n: Node3D = entry[1]
+		if is_instance_valid(n):
+			n.visible = true
 
 # ============================================================================
 # 碰撞世界：扫描场景网格 AABB + 空间哈希
@@ -620,6 +704,28 @@ func _query_box_indices(x: float, z: float, radius: float) -> Array:
 				out.append(idx)
 	return out
 
+func _query_box_indices_rect(minx: float, maxx: float, minz: float, maxz: float) -> Array:
+	var out: Array = []
+	if _boxes.is_empty():
+		return out
+	_query_stamp += 1
+	var qid := _query_stamp
+	var x0 := int(floor(minx / HASH_CELL))
+	var x1 := int(floor(maxx / HASH_CELL))
+	var z0 := int(floor(minz / HASH_CELL))
+	var z1 := int(floor(maxz / HASH_CELL))
+	for cx in range(x0, x1 + 1):
+		for cz in range(z0, z1 + 1):
+			var arr = _cell_boxes.get(Vector2i(cx, cz), null)
+			if arr == null:
+				continue
+			for idx in arr:
+				if _box_stamp[idx] == qid:
+					continue
+				_box_stamp[idx] = qid
+				out.append(idx)
+	return out
+
 func _circle_hits_aabb_xz(x: float, z: float, radius: float, b: AABB) -> bool:
 	var cx := clampf(x, b.position.x, b.end.x)
 	var cz := clampf(z, b.position.z, b.end.z)
@@ -644,11 +750,19 @@ func _point_blocked(p: Vector3, margin: float) -> bool:
 # ============================================================================
 
 func _update_camera(delta: float, snap: bool = false) -> void:
-	# 根节点跟随脚底位置（只平移不旋转，模型朝向由 Model.rotation.y 负责；相机 top_level 不受影响）。
-	position = _feet
 	if _cam == null:
+		_visual_y = _feet.y
+		position = _feet
 		return
-	var target := _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
+	# 视觉高度平滑：迈上/迈下楼梯台阶或地砖边缘时脚底高度会离散跳变，模型和相机跟随平滑后的高度，避免一抖一抖。
+	if snap or delta <= 0.0:
+		_visual_y = _feet.y
+	else:
+		_visual_y = lerpf(_visual_y, _feet.y, 1.0 - exp(-20.0 * delta))
+	# 根节点跟随脚底位置（只平移不旋转，模型朝向由 Model.rotation.y 负责；相机 top_level 不受影响）。
+	position = Vector3(_feet.x, _visual_y, _feet.z)
+	_update_floor_visibility()
+	var target := Vector3(_feet.x, _visual_y, _feet.z) + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
 	if snap or delta <= 0.0:
 		_cam_focus = target
 	else:
@@ -657,29 +771,81 @@ func _update_camera(delta: float, snap: bool = false) -> void:
 	var cp := cos(_cam_pitch)
 	var fwd := Vector3(-sin(_cam_yaw) * cp, -sin(_cam_pitch), -cos(_cam_yaw) * cp).normalized()
 	var back := -fwd
-	var dist := _clamp_camera_distance(_cam_focus, back, _cam_dist)
-	var cam_pos := _cam_focus + back * dist
-	# 室内层高只有 1.68m（楼板底 1.56）：把镜头压在当前空间的地面与天花板之间，避免穿到上一层楼板上面。
+	var dist_limit := _clamp_camera_distance(_cam_focus, back, _cam_dist)
+	# 镜头遮挡距离平滑：被遮挡时较快收近（避免穿墙），离开遮挡后缓慢拉回（避免突然弹开造成一顿一顿）。
+	if snap or delta <= 0.0:
+		_cam_actual_dist = dist_limit
+	elif _cam_actual_dist > dist_limit:
+		# 收近限速（约 7 m/s）：即使一整面墙突然挡在镜头前也平滑滑近，不会单帧猛跳。
+		_cam_actual_dist = maxf(dist_limit, _cam_actual_dist - 7.0 * delta)
+	else:
+		# 离开遮挡后缓慢拉回（约 3.5 m/s）。
+		_cam_actual_dist = minf(dist_limit, _cam_actual_dist + 3.5 * delta)
+	_cam_actual_dist = clampf(_cam_actual_dist, 0.55, _cam_dist)
+	var cam_pos := _cam_focus + back * _cam_actual_dist
+	# 室内层高只有 1.68m（楼板底 1.56）：把镜头压在当前空间的地面与天花板之间，避免穿到上一层楼板上面；
+	# 天花板限制同样平滑过渡（上下楼跨过楼层分界时不会突然跳高/跳低）。
 	var space_base := float(int(floor((_feet.y + 0.20) / maxf(_story, 0.01)))) * _story
-	var max_y := space_base + CAM_MAX_ABOVE_FLOOR
-	var min_y := space_base + CAM_MIN_ABOVE_FLOOR
-	cam_pos.y = clampf(cam_pos.y, min_y, maxf(min_y, max_y))
+	var target_ceiling := space_base + CAM_MAX_ABOVE_FLOOR
+	if snap or delta <= 0.0:
+		_cam_ceiling_y = target_ceiling
+	else:
+		_cam_ceiling_y = lerpf(_cam_ceiling_y, target_ceiling, 1.0 - exp(-6.0 * delta))
+	var min_y := _visual_y + CAM_MIN_ABOVE_FLOOR
+	cam_pos.y = clampf(cam_pos.y, min_y, maxf(min_y, _cam_ceiling_y))
 	var look_dir := _cam_focus - cam_pos
 	if look_dir.length_squared() < 1e-8:
 		look_dir = fwd
 	look_dir = look_dir.normalized()
 	_cam.transform = Transform3D(Basis.looking_at(look_dir, Vector3.UP), cam_pos)
 
+## 镜头遮挡：从注视点沿 -back 方向对附近的 AABB 做射线求交，返回不穿墙的最大距离。
+## 细小障碍（柱子/门柱/电梯角柱：水平两向都 < 0.8m）不挡镜头，避免走过柱列时镜头反复抽近抽远。
 func _clamp_camera_distance(focus: Vector3, back: Vector3, desired: float) -> float:
 	if not _collision_built or _boxes.is_empty():
 		return desired
-	var t := 0.35
-	while t < desired:
-		var p := focus + back * t
-		if _point_blocked(p, 0.10):
-			return maxf(0.55, t - 0.12)
-		t += 0.12
-	return desired
+	var end := focus + back * desired
+	var best := desired
+	var idxs := _query_box_indices_rect(
+		minf(focus.x, end.x) - 0.12, maxf(focus.x, end.x) + 0.12,
+		minf(focus.z, end.z) - 0.12, maxf(focus.z, end.z) + 0.12
+	)
+	for idx in idxs:
+		var b: AABB = _boxes[idx]
+		# 薄水平板（楼梯底座、地砖）与细小柱状障碍不参与镜头遮挡。
+		if b.size.y <= 0.08:
+			continue
+		if b.size.x < 0.8 and b.size.z < 0.8:
+			continue
+		var t := _ray_aabb(focus, back, b.grow(0.10), 0.30, desired)
+		if t >= 0.0 and t < best:
+			best = t
+	return maxf(0.55, best - 0.06)
+
+func _ray_aabb(origin: Vector3, dir: Vector3, b: AABB, tmin: float, tmax: float) -> float:
+	var t0 := tmin
+	var t1 := tmax
+	for axis in 3:
+		var o: float = origin[axis]
+		var d: float = dir[axis]
+		var mn: float = b.position[axis]
+		var mx: float = b.end[axis]
+		if absf(d) < 1e-6:
+			if o < mn or o > mx:
+				return -1.0
+		else:
+			var inv := 1.0 / d
+			var ta := (mn - o) * inv
+			var tb := (mx - o) * inv
+			if ta > tb:
+				var tmp := ta
+				ta = tb
+				tb = tmp
+			t0 = maxf(t0, ta)
+			t1 = minf(t1, tb)
+			if t0 > t1:
+				return -1.0
+	return t0
 
 func _apply_model_pose() -> void:
 	if _model != null:

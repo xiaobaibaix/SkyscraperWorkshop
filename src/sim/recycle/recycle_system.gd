@@ -83,10 +83,19 @@ func step(tick: int) -> void:
 			var fac: Dictionary = _facilities[key]
 			if not _validate_facility(fac, grid):
 				_remove_facility(key)
-	_ticks_since_scan += 1
-	if _ticks_since_scan >= LAYOUT_SCAN_INTERVAL:
+	# 有脏楼层接口时只扫描发生布局变更的楼层（避免每 10 tick 全量扫 10×80×48 格造成周期性卡顿）；
+	# 没有该接口时退化为按间隔全量同步。
+	if grid != null and grid.has_method("is_floor_dirty") and grid.has_method("get_floor_count"):
+		var fc: int = int(grid.get_floor_count())
+		for f in fc:
+			if bool(grid.is_floor_dirty(f)):
+				_sync_floor_layout(f, grid)
 		_ticks_since_scan = 0
-		sync_layout()
+	else:
+		_ticks_since_scan += 1
+		if _ticks_since_scan >= LAYOUT_SCAN_INTERVAL:
+			_ticks_since_scan = 0
+			sync_layout()
 
 	# 2) 回收设施处理进度。
 	_step_facilities()
@@ -330,28 +339,36 @@ func sync_layout() -> void:
 	if not grid.has_method("get_floor_count") or not grid.has_method("get_floor_size") or not grid.has_method("get_kind"):
 		return
 	var floors: int = int(grid.get_floor_count())
-	var seen: Dictionary = {}
 	for f in floors:
-		var size: Vector2i = grid.get_floor_size(f)
-		for y in size.y:
-			for x in size.x:
-				var cell := Vector2i(x, y)
-				var k: int = int(grid.get_kind(f, cell))
-				if k != Protocol.TILE_RECYCLE_SCRAP and k != Protocol.TILE_RECYCLE_CASH:
-					continue
-				var key := Vector3i(f, x, y)
-				seen[key] = true
-				var d: int = _grid_dir(grid, f, cell)
-				if _facilities.has(key):
-					var fac: Dictionary = _facilities[key]
-					fac["kind"] = k
-					fac["dir"] = d
-				else:
-					_register(f, cell, k, d)
+		_sync_floor_layout(f, grid)
+
+## 同步单层回收设施：只扫描该层网格；新增回收格登记，已不存在的回收格移除。
+func _sync_floor_layout(f: int, grid) -> void:
+	if grid == null or not grid.has_method("get_floor_size") or not grid.has_method("get_kind"):
+		return
+	if f < 0 or f >= int(grid.get_floor_count()):
+		return
+	var size: Vector2i = grid.get_floor_size(f)
+	var seen: Dictionary = {}
+	for y in size.y:
+		for x in size.x:
+			var cell := Vector2i(x, y)
+			var k: int = int(grid.get_kind(f, cell))
+			if k != Protocol.TILE_RECYCLE_SCRAP and k != Protocol.TILE_RECYCLE_CASH:
+				continue
+			var key := Vector3i(f, x, y)
+			seen[key] = true
+			var d: int = _grid_dir(grid, f, cell)
+			if _facilities.has(key):
+				var fac: Dictionary = _facilities[key]
+				fac["kind"] = k
+				fac["dir"] = d
+			else:
+				_register(f, cell, k, d)
 	if not _facilities.is_empty():
 		var keys: Array = _facilities.keys()
 		for key in keys:
-			if not seen.has(key):
+			if int(key.x) == f and not seen.has(key):
 				_remove_facility(key)
 
 ## 供 S1/集成层直接通知布局变更（可选；不调用也能通过布局同步发现）。

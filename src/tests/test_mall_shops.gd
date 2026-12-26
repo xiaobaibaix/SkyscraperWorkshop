@@ -1898,6 +1898,25 @@ func test_debug_walker_prefab_and_controller() -> void:
 	wheel.pressed = true
 	inst._input(wheel)
 	ok(cam.transform.origin.distance_to(cam_pos0) > 0.1, "mouse wheel zooms camera")
+	# 镜头遮挡平滑：走过柱列时镜头不会单帧猛跳（收近/拉回限速）
+	ok(walker.teleport_to_cell(Vector2i(40, 35), 0), "teleport for camera smoothness check")
+	walker.set_camera_orbit(0.0, 0.24, 2.8)
+	var cam_prev: Vector3 = walker.get_camera().transform.origin
+	var cam_max_jump := 0.0
+	for _i in 240:
+		walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 1.0 / 60.0)
+		var cp: Vector3 = walker.get_camera().transform.origin
+		cam_max_jump = maxf(cam_max_jump, cp.distance_to(cam_prev))
+		cam_prev = cp
+	ok(cam_max_jump < 0.22, "camera occlusion does not snap (max per-frame jump %.3f)" % cam_max_jump)
+	# 小人模式楼层可见性：室内只显示当前层与上下相邻层，室外/露台显示整栋；退出恢复全部
+	ok(inst.get_belt_root().get_node("Floor_1").visible, "walk mode keeps current floor visible")
+	ok(inst.get_belt_root().get_node("Floor_2").visible, "walk mode keeps next floor visible")
+	ok(not inst.get_belt_root().get_node("Floor_3").visible, "walk mode hides floors 2+ levels above")
+	ok(not (inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "walk mode hides mall floor 10 when indoors on 1F")
+	ok(walker.teleport_to(Vector3(50.0, -0.08, 40.0)), "teleport outside building")
+	ok((inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "outdoor view shows the whole tower")
+	ok(inst.get_belt_root().get_node("Floor_10").visible, "outdoor view shows top BeltLayer floor")
 	# 墙体阻挡：1F 东侧外墙（避开东门开口 z∈[-4,4]）
 	ok(walker.teleport_to_cell(Vector2i(78, 30), 0), "teleport near east outer wall")
 	walker.simulate_walk(Vector3(1.0, 0.0, 0.0), 0.9)
@@ -1942,6 +1961,7 @@ func test_debug_walker_prefab_and_controller() -> void:
 	ok(not inst.is_walk_mode(), "G exits walk mode")
 	ok(not walker.is_active() and not walker.visible, "walker hidden after exit")
 	ok(not walker.get_camera().current, "walk camera not current after exit")
+	ok(inst.get_belt_root().get_node("Floor_10").visible and (inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "exiting walk mode restores all floors visible")
 	eq(mall.get_view_mode(), "floor", "exits back to floor view")
 	eq(mall.get_floor_index(), 2, "exiting jumps overview to walker floor (3F)")
 	# 工具栏按钮：进入 / 退出，以及选建造工具时自动退出小人模式
