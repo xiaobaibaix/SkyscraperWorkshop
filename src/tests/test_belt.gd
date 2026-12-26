@@ -982,33 +982,39 @@ func test_integration_real_production_source_belt_mill_shelf() -> void:
 	var prod = ctx["prod"]
 	var s7: StubReceiver = ctx["s7"]
 	eq(prod.module_id(), "S4_production")
-	# 进货口 → 3 段带 → 磨粉机 → 2 段带 → 货架
+	# 进货口(麦种) → 1 段带 → 2×2 农田(3,0) 朝东 → 1 段带 → 磨粉机 → 2 段带 → 货架
+	# 农田 footprint: (2,0)(3,0)(2,1)(3,1)；背面入口 (2,0)(2,1)；正面出口送到 (4,0)(4,1)
 	ok(_place(ctx, Protocol.TILE_SOURCE, Vector2i(0, 0), Protocol.DIR_EAST))
 	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(1, 0), Protocol.DIR_EAST))
-	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(2, 0), Protocol.DIR_EAST))
-	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(3, 0), Protocol.DIR_EAST))
-	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(4, 0), Protocol.DIR_EAST, 0, {"machine": "mill"}))
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(3, 0), Protocol.DIR_EAST, 0, {"machine": "farm"}), "2x2 farm placed")
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(4, 0), Protocol.DIR_EAST))
 	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(5, 0), Protocol.DIR_EAST))
 	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(6, 0), Protocol.DIR_EAST))
-	ok(_place(ctx, Protocol.TILE_SHELF, Vector2i(7, 0), Protocol.DIR_EAST))
+	ok(_place(ctx, Protocol.TILE_MACHINE, Vector2i(7, 0), Protocol.DIR_EAST, 0, {"machine": "mill"}))
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(8, 0), Protocol.DIR_EAST))
+	ok(_place(ctx, Protocol.TILE_BELT, Vector2i(9, 0), Protocol.DIR_EAST))
+	ok(_place(ctx, Protocol.TILE_SHELF, Vector2i(10, 0), Protocol.DIR_EAST))
 
 	_run(w, 300)
 	var src_st: Dictionary = prod.get_machine_state(0, Vector2i(0, 0))
-	var mill_st: Dictionary = prod.get_machine_state(0, Vector2i(4, 0))
-	ok(int(src_st.get("produced_total", 0)) > 0, "source produced wheat")
+	var farm_st: Dictionary = prod.get_machine_state(0, Vector2i(3, 0))
+	var mill_st: Dictionary = prod.get_machine_state(0, Vector2i(7, 0))
+	ok(int(src_st.get("produced_total", 0)) > 0, "source produced wheat_seed")
+	ok(int(farm_st.get("produced_total", 0)) > 0, "farm grew wheat from belt-delivered seeds")
 	ok(int(mill_st.get("produced_total", 0)) > 0, "mill consumed belt-delivered wheat and produced flour")
-	ok(int(src_st["produced_total"]) >= int(mill_st["produced_total"]), "mill output bounded by source output")
+	ok(int(src_st["produced_total"]) >= int(farm_st["produced_total"]), "farm output bounded by seed supply")
+	ok(int(farm_st["produced_total"]) >= int(mill_st["produced_total"]), "mill output bounded by farm output")
 	# 货架收到的全是面粉（S4 → S2.try_accept(target cell) → 带 → S7.try_accept(target cell)）
 	ok(s7.calls.size() >= 4, "shelf received multiple flour via real S4+S2+S1")
 	var flour_count := 0
 	for call in s7.calls:
 		eq(call["floor"], 0)
-		eq(call["cell"], Vector2i(7, 0))
+		eq(call["cell"], Vector2i(10, 0))
 		var iid: int = int(call["item_id"])
 		ok(s2.has_item(iid), "flour item alive in ItemPool")
 		var it: Dictionary = s2.get_item(iid)
 		eq(it["type"], "flour", "only flour reaches the shelf")
-		eq(it["cell"], Vector2i(7, 0))
+		eq(it["cell"], Vector2i(10, 0))
 		eq(it["pos_milli"], 0)
 	# 池里存活的面粉数 = 磨粉机累计产量（未被销毁）
 	var ids = s2.iter_ids()
@@ -1028,7 +1034,7 @@ func test_integration_real_production_source_belt_mill_shelf() -> void:
 	ok(ctx2["world"].from_dict(snap), "integration world restore ok")
 	_run(ctx2["world"], 40)
 	ok(ctx2["s2"].item_count() > 0)
-	ok(int(ctx2["prod"].get_machine_state(0, Vector2i(4, 0)).get("produced_total", 0)) >= int(mill_st["produced_total"]), "production continues after restore")
+	ok(int(ctx2["prod"].get_machine_state(0, Vector2i(7, 0)).get("produced_total", 0)) >= int(mill_st["produced_total"]), "production continues after restore")
 
 # ------------------------------------------------------------
 # 平层跨带（TILE_BRIDGE_BELT）：跨过 1 格（下面可走另一条平面带），在锚点 + 3 格处落地出口

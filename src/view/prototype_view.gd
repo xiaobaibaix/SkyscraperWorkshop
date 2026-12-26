@@ -24,6 +24,7 @@ const PREFAB_SPLITTER: PackedScene = preload("res://src/prefabs/logistics/splitt
 const PREFAB_MERGER: PackedScene = preload("res://src/prefabs/logistics/merger.tscn")
 const PREFAB_VERTICAL_BELT: PackedScene = preload("res://src/prefabs/logistics/vertical_belt.tscn")
 const PREFAB_MACHINE: PackedScene = preload("res://src/prefabs/logistics/machine.tscn")
+const PREFAB_FARM: PackedScene = preload("res://src/prefabs/logistics/farm.tscn")
 const PREFAB_SOURCE: PackedScene = preload("res://src/prefabs/logistics/source.tscn")
 const PREFAB_SHELF: PackedScene = preload("res://src/prefabs/logistics/shelf.tscn")
 const PREFAB_RECYCLE_SCRAP: PackedScene = preload("res://src/prefabs/logistics/recycle_scrap.tscn")
@@ -591,6 +592,9 @@ func _rebuild_static() -> void:
 					if vb != null and vb.has_method("configure"):
 						vb.call("configure", dir)
 				Protocol.TILE_MACHINE:
+					# 多格机器（如 2×2 农田）只在锚点格生成一个预制体
+					if grid.has_method("get_anchor") and grid.get_anchor(_floor, cell) != cell:
+						continue
 					_build_machine(grid, cell, pos)
 					_static_machines.append(cell)
 				Protocol.TILE_SOURCE:
@@ -808,9 +812,17 @@ func _is_shelf_anchor(grid, floor: int, cell: Vector2i, dir: int) -> bool:
 	return false
 
 func _build_machine(grid, cell: Vector2i, pos: Vector3) -> void:
+	var mid: String = _machine_id_at(grid, cell)
+	if mid == "farm":
+		# 微型农田：2×2 专用预制体（本地 +X = 正面），按 dir 绕 Y 旋转
+		var farm: Node3D = _spawn_at(PREFAB_FARM, pos)
+		if farm != null:
+			var dir: int = int(grid.get_dir(_floor, cell)) if grid.has_method("get_dir") else Protocol.DIR_EAST
+			farm.rotation.y = float(1 - dir) * PI * 0.5 if (dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST) else 0.0
+		return
 	var node: Node3D = _spawn_at(PREFAB_MACHINE, pos)
 	if node != null and node.has_method("configure"):
-		node.call("configure", _machine_id_at(grid, cell))
+		node.call("configure", mid)
 
 func _machine_id_from_meta(meta: Dictionary) -> String:
 	if meta.is_empty():

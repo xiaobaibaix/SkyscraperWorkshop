@@ -129,6 +129,7 @@ func _initialize() -> void:
 	_gen_bridge_ramp_down()
 	_gen_machine()
 	_gen_source()
+	_gen_farm()
 	_gen_shelf()
 	_gen_recycle("logistics/recycle_scrap.tscn", "RecycleScrap", COL_RECYCLE_SCRAP, Color(0.24, 0.26, 0.30))
 	_gen_recycle("logistics/recycle_cash.tscn", "RecycleCash", COL_RECYCLE_CASH, Color(0.96, 0.84, 0.35))
@@ -496,6 +497,58 @@ func _gen_source() -> void:
 	_box(r, "Top", Vector3(0.0, 0.62, 0.0), Vector3(0.46, 0.08, 0.46), COL_SOURCE.lightened(0.2))
 	_cone(r, "Arrow", Vector3(0.0, 0.84, 0.0), COL_SOURCE_ARROW, 0.25)
 	_save(r, "logistics/source.tscn")
+
+# 微型农田（logistics/farm.tscn）：2×2 室内水培植物工厂（本地 +X = 正面出料口，-X = 背面种子料斗）。
+# 4 格种植槽（每格一个木框种植槽 + 土 + 3 行麦苗）+ 顶部补光灯带 + 背面种子料斗 + 正面出料口；总高约 1.2。
+const COL_FARM_FLOOR := Color(0.22, 0.27, 0.23)
+const COL_FARM_BED := Color(0.36, 0.42, 0.36)
+const COL_FARM_SOIL := Color(0.30, 0.20, 0.12)
+const COL_FARM_SPROUT := Color(0.46, 0.74, 0.30)
+const COL_FARM_LIGHT := Color(1.0, 0.93, 0.80)
+const COL_FARM_FRAME := Color(0.25, 0.28, 0.32)
+const COL_FARM_HOPPER := Color(0.20, 0.45, 0.28)
+const COL_FARM_HOPPER_TOP := Color(0.55, 0.85, 0.50)
+const COL_FARM_CHUTE := Color(0.92, 0.66, 0.25)
+const COL_FARM_CHUTE_LIP := Color(1.0, 0.82, 0.46)
+
+func _gen_farm() -> void:
+	var r := _root("Farm")
+	r.set_meta("kind", "machine")
+	r.set_meta("machine_id", "farm")
+	var cells: Array = [Vector2(0.0, 0.0), Vector2(0.0, 1.0), Vector2(-1.0, 0.0), Vector2(-1.0, 1.0)]
+	var bi := 0
+	for c in cells:
+		var cx: float = c.x
+		var cz: float = c.y
+		var suf := "" if bi == 0 else "_%d" % bi
+		# 地板格
+		_box(r, "Base" + suf, Vector3(cx, 0.025, cz), Vector3(0.96, 0.05, 0.96), COL_FARM_FLOOR)
+		# 种植槽：外框 + 土
+		_box(r, "BedFrame" + suf, Vector3(cx, 0.09, cz), Vector3(0.86, 0.12, 0.86), COL_FARM_BED)
+		_box(r, "Soil" + suf, Vector3(cx, 0.16, cz), Vector3(0.76, 0.06, 0.76), COL_FARM_SOIL)
+		# 麦苗：3 行
+		for row in 3:
+			var ox := -0.22 + 0.22 * float(row)
+			_box(r, "Sprout_%d_%d" % [bi, row], Vector3(cx + ox, 0.30, cz), Vector3(0.09, 0.22, 0.66), COL_FARM_SPROUT.lightened(0.06 * float(row % 2)))
+		bi += 1
+	# 顶部补光灯架：4 根角柱 + 2 根横梁 + 2 条发光灯带
+	var post_h := 1.14
+	var corners: Array = [Vector2(-1.42, -0.42), Vector2(-1.42, 1.42), Vector2(0.42, -0.42), Vector2(0.42, 1.42)]
+	var pi_i := 0
+	for pc in corners:
+		_box(r, "FramePost_%d" % pi_i, Vector3(pc.x, post_h * 0.5, pc.y), Vector3(0.06, post_h, 0.06), COL_FARM_FRAME)
+		pi_i += 1
+	_box(r, "FrameBeam_0", Vector3(-1.42, post_h, 0.5), Vector3(0.06, 0.05, 1.90), COL_FARM_FRAME)
+	_box(r, "FrameBeam_1", Vector3(0.42, post_h, 0.5), Vector3(0.06, 0.05, 1.90), COL_FARM_FRAME)
+	_box(r, "GrowLight_0", Vector3(0.0, post_h - 0.07, 0.5), Vector3(0.10, 0.05, 0.90), COL_FARM_LIGHT, 0.9)
+	_box(r, "GrowLight_1", Vector3(-1.0, post_h - 0.07, 0.5), Vector3(0.10, 0.05, 0.90), COL_FARM_LIGHT, 0.9)
+	# 背面种子料斗（-X 边）
+	_box(r, "SeedHopper", Vector3(-1.44, 0.22, 0.5), Vector3(0.14, 0.36, 0.60), COL_FARM_HOPPER)
+	_box(r, "AccentHopper", Vector3(-1.44, 0.42, 0.5), Vector3(0.17, 0.06, 0.64), COL_FARM_HOPPER_TOP, 0.08)
+	# 正面出料口（+X 边）
+	_box(r, "AccentChute", Vector3(0.44, 0.20, 0.5), Vector3(0.14, 0.30, 0.56), COL_FARM_CHUTE)
+	_box(r, "ChuteLip", Vector3(0.50, 0.35, 0.5), Vector3(0.10, 0.05, 0.60), COL_FARM_CHUTE_LIP, 0.08)
+	_save(r, "logistics/farm.tscn")
 
 func _gen_shelf() -> void:
 	var r := _root("Shelf")

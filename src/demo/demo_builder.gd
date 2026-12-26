@@ -2,7 +2,9 @@ extends RefCounted
 ## 原型演示布局（不注册 class_name，调用方 preload 后调用 DemoBuilder.build(world)）。
 ##
 ## 通过命令通道（world.queue_command(Protocol.CMD_PLACE_TILE, ...)）在 1F（12×8）布置：
-##   一条面包生产线：进货口 → 磨粉机 → 和面机 → 面包炉 → 货架（锚点 (8,2)，占 (8,2)(9,2)）
+##   一条面包生产线：进货口(麦种) (0,7) → 传送带 (0,6) → 2×2 微型农田（锚点 (0,4) 朝北，占 (0,4)(1,4)(0,5)(1,5)）
+##   → 传送带 (0,3)(1,3)(1,2)(1,1) → 磨粉机 (2,1) → 传送带 (3,1) → 和面机 (4,1) → 传送带 (5,1)
+##   → 面包炉 (6,1) → 传送带 (7,1)(7,2) → 货架（锚点 (8,2)，占 (8,2)(9,2)）
 ##   一条顾客动线：入口 (4,3) → 通道 (5,3)..(9,3) → 收银台 (10,3) → 出口 (11,3)
 ## 另外设置 1 名收银员，并把昼夜时长调短以便原型快速观察到顾客。
 ##
@@ -98,14 +100,17 @@ static func build(world) -> Dictionary:
 	return {"placed": placed, "failed": failed, "rejected": rejected}
 
 ## 演示布局定义（顺序即命令顺序）：
-## (0,1) SOURCE EAST → (1,1) BELT EAST → (2,1) mill → (3,1) BELT EAST → (4,1) kneader
-## → (5,1) BELT EAST → (6,1) bread_oven → (7,1) BELT SOUTH → (7,2) BELT EAST
-## → (8,2) SHELF EAST（占 (8,2) 与 (9,2)）
-## 动线：(4,3) ENTRANCE → (5,3)..(9,3) WALKWAY → (10,3) CHECKOUT → (11,3) EXIT
+## 农田朝北锚点 (0,4)：footprint (0,4)(1,4)(0,5)(1,5)；背面入口 (0,5)(1,5) 由 (0,6) 传送带送入麦种；
+## 正面出口送到 (0,3)(1,3)，再沿 (1,3)(1,2)(1,1) 向北、向东送入磨粉机。
 static func _layout() -> Array:
 	return [
-		# ---- 生产线 ----
-		{"cell": Vector2i(0, 1), "kind": Protocol.TILE_SOURCE, "dir": Protocol.DIR_EAST, "meta": {}},
+		# ---- 生产线（种子 → 农田 → 磨粉 → 和面 → 面包炉 → 货架）----
+		{"cell": Vector2i(0, 7), "kind": Protocol.TILE_SOURCE, "dir": Protocol.DIR_NORTH, "meta": {}},
+		{"cell": Vector2i(0, 6), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_NORTH, "meta": {}},
+		{"cell": Vector2i(0, 4), "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_NORTH, "meta": {"machine": "farm"}},
+		{"cell": Vector2i(0, 3), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_EAST, "meta": {}},
+		{"cell": Vector2i(1, 3), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_NORTH, "meta": {}},
+		{"cell": Vector2i(1, 2), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_NORTH, "meta": {}},
 		{"cell": Vector2i(1, 1), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_EAST, "meta": {}},
 		{"cell": Vector2i(2, 1), "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "meta": {"machine": "mill"}},
 		{"cell": Vector2i(3, 1), "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_EAST, "meta": {}},

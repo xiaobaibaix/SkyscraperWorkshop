@@ -52,6 +52,7 @@ func _build_tools() -> void:
 	_add_tool("belt", "传送带", Protocol.TILE_BELT, Protocol.DIR_EAST, {})
 	_add_tool("vertical_belt", "垂直带", Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP, {})
 	_add_tool("source", "进货口", Protocol.TILE_SOURCE, Protocol.DIR_EAST, {})
+	_add_tool("farm", "微型农田", Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "farm"})
 	_add_tool("mill", "磨粉机", Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "mill"})
 	_add_tool("kneader", "和面机", Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "kneader"})
 	_add_tool("bread_oven", "面包炉", Protocol.TILE_MACHINE, Protocol.DIR_EAST, {"machine": "bread_oven"})

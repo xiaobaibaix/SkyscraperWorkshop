@@ -1,5 +1,6 @@
 {
   "items": [
+    { "id": "wheat_seed", "name": "麦种", "kind": "raw", "price": 0, "cost": 1, "shelf_life_h": 999 },
     { "id": "wheat", "name": "小麦", "kind": "raw", "price": 0, "cost": 1, "shelf_life_h": 72 },
     { "id": "flour", "name": "面粉", "kind": "intermediate", "price": 0, "cost": 0, "shelf_life_h": 48 },
     { "id": "dough", "name": "面团", "kind": "intermediate", "price": 0, "cost": 0, "shelf_life_h": 24 },

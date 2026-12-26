@@ -13,7 +13,7 @@ const Ids = preload("res://src/core/ids.gd")
 const MODULE_ID := "S4_production"
 const IN_CAP := 4
 const OUT_CAP := 2
-const SOURCE_ITEM := "wheat"
+const SOURCE_ITEM := "wheat_seed"
 const SOURCE_COST := 1
 const PROGRESS_SCALE := 1000
 const DELIVERY_ORDER := ["S2_belt", "S3_vertical_belt", "S7_retail"]
@@ -55,7 +55,10 @@ func try_accept_input(floor: int, cell: Vector2i, item_id: int) -> bool:
 		return false
 	if rec["category"] != "craft":
 		return false
-	if int(rec["input_count"]) >= IN_CAP:
+	# 多格机器（如 2×2 农田）只有背面入口格收料；正面出口格 / 侧面不收
+	if not (rec["input_cells"] as Array).has(cell):
+		return false
+	if int(rec["input_count"]) >= int(rec["in_cap"]):
 		return false
 	if _output_blocked(rec):
 		return false
@@ -109,12 +112,13 @@ func get_machine_state(floor: int, cell: Vector2i) -> Dictionary:
 		"progress_ratio": (float(prog) / float(req)) if req > 0 else 0.0,
 		"inputs": inputs_copy,
 		"input_count": int(rec["input_count"]),
-		"input_cap": IN_CAP,
+		"input_cap": int(rec["in_cap"]),
 		"outputs": out_counts,
 		"output_types": out_types,
 		"output_items": out_items,
 		"output_count": rec["outputs"].size(),
-		"output_cap": OUT_CAP,
+		"output_cap": int(rec["out_cap"]),
+		"cells": (rec["cells"] as Array).duplicate(),
 		"speed_factor": _machine_factor(rec),
 		"rate": float(rec["rate"]),
 		"enabled": bool(rec["enabled"]),
@@ -258,7 +262,7 @@ func _on_tile_placed(p: Dictionary) -> void:
 		if _by_cell.has(key):
 			var ex = _by_cell[key]
 			if ex["category"] == "source":
-				ex["dir"] = dir
+				_update_machine_placement(ex, dir)
 			else:
 				_remove_record(ex)
 				_add_machine("source", floor, cell, dir)
@@ -272,7 +276,7 @@ func _on_tile_placed(p: Dictionary) -> void:
 		if _by_cell.has(key):
 			var ex2 = _by_cell[key]
 			if ex2["type"] == mtype:
-				ex2["dir"] = dir
+				_update_machine_placement(ex2, dir)
 				return
 			_remove_record(ex2)
 		_add_machine(mtype, floor, cell, dir)
@@ -297,15 +301,33 @@ func _add_machine(mtype: String, floor: int, cell: Vector2i, dir: int) -> Dictio
 	rec["state"] = _compute_state(rec)
 	rec["rate"] = _machine_rate(rec)
 	_machines.append(rec)
-	_by_cell[_key(floor, cell)] = rec
+	for c in rec["cells"]:
+		_by_cell[_key(floor, c)] = rec
 	_emit_state(rec)
 	return rec
 
 func _remove_record(rec: Dictionary) -> void:
-	var key := _key(int(rec["floor"]), rec["cell"])
-	if _by_cell.get(key) == rec:
-		_by_cell.erase(key)
+	var floor := int(rec["floor"])
+	for c in rec["cells"]:
+		var key := _key(floor, c)
+		if _by_cell.get(key) == rec:
+			_by_cell.erase(key)
+	var own_key := _key(floor, rec["cell"])
+	if _by_cell.get(own_key) == rec:
+		_by_cell.erase(own_key)
 	_machines.erase(rec)
+
+## 旋转 / 改朝向后刷新记录的方向、占用格与进出料口，并同步 _by_cell 别名。
+func _update_machine_placement(rec: Dictionary, dir: int) -> void:
+	var floor := int(rec["floor"])
+	for c in rec["cells"]:
+		var key := _key(floor, c)
+		if _by_cell.get(key) == rec:
+			_by_cell.erase(key)
+	rec["dir"] = _norm_dir(dir)
+	_apply_cells_and_ports(rec)
+	for c2 in rec["cells"]:
+		_by_cell[_key(floor, c2)] = rec
 
 func _machine_type_from(p: Dictionary) -> String:
 	var meta = p.get("meta", {})
@@ -338,6 +360,8 @@ func _make_record(id: int, mtype: String, floor: int, cell: Vector2i, dir: int) 
 		"enabled": true, "stalled": false,
 		"produced_total": 0, "life_ticks": 0,
 		"state": "", "rate": 1.0,
+		"cells": [cell], "input_cells": [cell], "output_cells": [],
+		"in_cap": IN_CAP, "out_cap": OUT_CAP, "out_rr": 0,
 	}
 	if mtype == "source" or String(def.get("category", "")) == "source":
 		rec["category"] = "source"
@@ -345,6 +369,7 @@ func _make_record(id: int, mtype: String, floor: int, cell: Vector2i, dir: int) 
 		rec["out_total"] = 1
 		rec["required"] = _tick_rate() * PROGRESS_SCALE
 		rec["workers"] = 0
+		_apply_cells_and_ports(rec)
 		return rec
 	# 仅接受 craft 类加工设备；零售/回收/物流归其他模块
 	var cat := String(def.get("category", "craft"))
@@ -382,7 +407,67 @@ func _make_record(id: int, mtype: String, floor: int, cell: Vector2i, dir: int) 
 	rec["out_total"] = _sum_dict(rout)
 	rec["required"] = int(round(duration * float(_tick_rate()) * float(PROGRESS_SCALE)))
 	rec["workers"] = int(def.get("workers", 1))
+	rec["in_cap"] = maxi(1, int(def.get("in_cap", IN_CAP)))
+	rec["out_cap"] = maxi(1, int(def.get("out_cap", OUT_CAP)))
+	_apply_cells_and_ports(rec)
 	return rec
+
+## 按机器定义 footprint 与朝向计算占用格（单格机器 = [cell]）、入口格（背面一排）与出口目标格（正面一排前方）。
+func _apply_cells_and_ports(rec: Dictionary) -> void:
+	var cell: Vector2i = rec["cell"]
+	var dir := _norm_dir(int(rec["dir"]))
+	var cells := _machine_cells(String(rec["type"]), cell, dir)
+	rec["cells"] = cells
+	var fwd: Vector2i = Protocol.DIR_VECTORS[dir]
+	var in_cells: Array[Vector2i] = []
+	var out_cells: Array[Vector2i] = []
+	for c in cells:
+		if not cells.has(c - fwd):
+			in_cells.append(c)
+		if not cells.has(c + fwd):
+			out_cells.append(c + fwd)
+	if in_cells.is_empty():
+		in_cells.append(cell)
+	if out_cells.is_empty():
+		out_cells.append(cell + fwd)
+	rec["input_cells"] = in_cells
+	rec["output_cells"] = out_cells
+
+func _machine_footprint(mtype: String) -> Array:
+	var out: Array = []
+	if _world != null and _world.data != null:
+		var def: Dictionary = _world.data.get_machine(mtype)
+		var raw = def.get("footprint", null)
+		if raw is Array:
+			for e in raw:
+				if not (e is Array) or (e as Array).size() < 2:
+					continue
+				var ex := int(e[0])
+				var ey := int(e[1])
+				if ex < 0 or ey < 0:
+					continue
+				var p := Vector2i(ex, ey)
+				if not out.has(p):
+					out.append(p)
+	if out.is_empty():
+		out.append(Vector2i(0, 0))
+	return out
+
+## 机器占用格：局部 footprint [side, depth]（与 S1 店铺/多格机器同一套映射）→ 世界格。
+func _machine_cells(mtype: String, cell: Vector2i, dir: int) -> Array[Vector2i]:
+	var fp := _machine_footprint(mtype)
+	var out: Array[Vector2i] = []
+	if fp.size() <= 1:
+		out.append(cell)
+		return out
+	var d := _norm_dir(dir)
+	var fwd: Vector2i = Protocol.DIR_VECTORS[d]
+	var right: Vector2i = Protocol.DIR_VECTORS[(d + 1) % 4]
+	var back: Vector2i = -fwd
+	for p in fp:
+		var pv: Vector2i = p
+		out.append(cell + right * pv.x + back * pv.y)
+	return out
 
 # ============================================================
 # 每 tick 逻辑
@@ -405,7 +490,7 @@ func _tick_craft(rec: Dictionary) -> void:
 func _tick_source(rec: Dictionary) -> void:
 	if not rec["enabled"]:
 		return
-	if rec["outputs"].size() >= OUT_CAP:
+	if rec["outputs"].size() >= int(rec["out_cap"]):
 		return
 	var interval := int(rec["required"])
 	if int(rec["progress"]) < interval:
@@ -435,7 +520,7 @@ func _has_enough_inputs(rec: Dictionary) -> bool:
 	return true
 
 func _output_blocked(rec: Dictionary) -> bool:
-	return rec["outputs"].size() + int(rec["out_total"]) > OUT_CAP
+	return rec["outputs"].size() + int(rec["out_total"]) > int(rec["out_cap"])
 
 func _complete_craft(rec: Dictionary) -> void:
 	var reqs: Dictionary = rec["recipe_inputs"]
@@ -472,8 +557,11 @@ func _flush_output(rec: Dictionary) -> void:
 	var outs: Array = rec["outputs"]
 	if outs.is_empty():
 		return
-	var front: Vector2i = rec["cell"] + Protocol.DIR_VECTORS[int(rec["dir"])]
+	var targets: Array = rec["output_cells"]
+	if targets.is_empty():
+		return
 	var floor := int(rec["floor"])
+	var n := targets.size()
 	while not outs.is_empty():
 		var entry: Dictionary = outs[0]
 		var item_id := int(entry.get("item", -1))
@@ -482,7 +570,17 @@ func _flush_output(rec: Dictionary) -> void:
 			if item_id < 0:
 				break
 			entry["item"] = item_id
-		if not _deliver(floor, front, item_id):
+		# 多出口（如农田正面两格）轮转尝试，避免只走第一路
+		var delivered := false
+		var start := int(rec.get("out_rr", 0)) % n
+		for i in n:
+			var idx := (start + i) % n
+			var tc: Vector2i = targets[idx]
+			if _deliver(floor, tc, item_id):
+				rec["out_rr"] = (idx + 1) % n
+				delivered = true
+				break
+		if not delivered:
 			break
 		outs.pop_front()
 
@@ -542,7 +640,7 @@ func _compute_state(rec: Dictionary) -> String:
 			return STATE_IDLE
 		if rec["stalled"]:
 			return STATE_IDLE
-		if rec["outputs"].size() >= OUT_CAP:
+		if rec["outputs"].size() >= int(rec["out_cap"]):
 			return STATE_BLOCKED_OUTPUT
 		return STATE_RUNNING
 	if int(rec["workers"]) > 0 and _get_factor(int(rec["floor"])) <= 0.0:
@@ -667,6 +765,8 @@ func from_dict(d: Dictionary) -> bool:
 		var key := _key(int(rec["floor"]), rec["cell"])
 		if new_by_cell.has(key):
 			return false
+		for mc in rec["cells"]:
+			new_by_cell[_key(int(rec["floor"]), mc)] = rec
 		rec["id"] = int(me.get("id", rec["id"]))
 		var saved_inputs: Dictionary = {}
 		var in_src = me.get("inputs", {})
@@ -695,10 +795,9 @@ func from_dict(d: Dictionary) -> bool:
 		var st := String(me.get("state", STATE_IDLE))
 		rec["state"] = st if st != "" else STATE_IDLE
 		rec["rate"] = float(me.get("rate", _machine_rate(rec)))
-		if int(rec["input_count"]) > IN_CAP or saved_outputs.size() > OUT_CAP:
+		if int(rec["input_count"]) > int(rec["in_cap"]) or saved_outputs.size() > int(rec["out_cap"]):
 			return false
 		new_machines.append(rec)
-		new_by_cell[key] = rec
 	_machines = new_machines
 	_by_cell = new_by_cell
 	_floor_factors = new_factors

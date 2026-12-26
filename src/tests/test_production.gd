@@ -414,7 +414,7 @@ func test_cake_oven_consumes_two_dough() -> void:
 	eq(int(prod.get_machine_state(0, cell)["produced_total"]), 2)
 	eq(int(prod.get_machine_state(0, cell)["input_count"]), 0)
 
-func test_source_dispenses_wheat_and_spends_cash() -> void:
+func test_source_dispenses_seeds_and_spends_cash() -> void:
 	var ctx := _make_world()
 	var w = ctx["world"]
 	var prod = ctx["prod"]
@@ -429,13 +429,13 @@ func test_source_dispenses_wheat_and_spends_cash() -> void:
 	eq(st["category"], "source")
 	eq(prod.get_floor_demand(0), 0, "source needs no worker")
 
-	# 1 件/秒：10 tick 出 1 个小麦并扣 1 币
+	# 1 件/秒：10 tick 出 1 颗麦种并扣 1 币
 	_run(w, 10)
 	eq(int(prod.get_machine_state(0, cell)["produced_total"]), 1)
 	eq(pool.delivered.size(), 1)
 	eq(pool.delivered[0]["cell"], Vector2i(1, 0))
 	var wheat_id: int = int(pool.delivered[0]["item_id"])
-	eq(pool.get_item(wheat_id)["type"], "wheat")
+	eq(pool.get_item(wheat_id)["type"], "wheat_seed", "source dispenses seeds (wheat_seed)")
 	eq(eco.spend_calls, [1], "spend(1) called once")
 	eq(eco.cash, 149)
 
@@ -447,7 +447,7 @@ func test_source_dispenses_wheat_and_spends_cash() -> void:
 	# 余额不足 → 停止进货
 	eco.force_fail = true
 	_run(w, 30)
-	eq(int(prod.get_machine_state(0, cell)["produced_total"]), 2, "no wheat without cash")
+	eq(int(prod.get_machine_state(0, cell)["produced_total"]), 2, "no seeds without cash")
 	eq(prod.get_machine_state(0, cell)["state"], "idle")
 	ok(eco.spend_calls.size() > 2, "kept trying to spend")
 
@@ -571,7 +571,7 @@ func test_no_pool_null_safety() -> void:
 	_place(w, Protocol.TILE_SOURCE, 0, Vector2i(0, 0), Protocol.DIR_EAST, {})
 	_run(w, 10)
 	eq(int(prod.get_machine_state(0, Vector2i(0, 0))["produced_total"]), 1, "source produced without pool")
-	eq(prod.get_machine_state(0, Vector2i(0, 0))["outputs"], {"wheat": 1})
+	eq(prod.get_machine_state(0, Vector2i(0, 0))["outputs"], {"wheat_seed": 1})
 
 func test_to_dict_from_dict_roundtrip() -> void:
 	var ctx := _make_world()

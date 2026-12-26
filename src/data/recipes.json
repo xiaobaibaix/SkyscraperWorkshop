@@ -1,5 +1,6 @@
 {
   "recipes": [
+    { "id": "wheat_grow", "machine": "farm", "kind": "craft", "inputs": { "wheat_seed": 1 }, "outputs": { "wheat": 2 }, "duration": 4.0 },
     { "id": "flour", "machine": "mill", "kind": "craft", "inputs": { "wheat": 1 }, "outputs": { "flour": 1 }, "duration": 2.0 },
     { "id": "dough", "machine": "kneader", "kind": "craft", "inputs": { "flour": 1 }, "outputs": { "dough": 1 }, "duration": 3.0 },
     { "id": "bread", "machine": "bread_oven", "kind": "craft", "inputs": { "dough": 1 }, "outputs": { "bread": 1 }, "duration": 4.0 },

@@ -1,6 +1,7 @@
 {
   "machines": [
     { "id": "source", "name": "进货口", "category": "source", "size": [1, 1], "cost": 20, "workers": 0, "recipe": "" },
+    { "id": "farm", "name": "微型农田", "category": "farm", "size": [2, 2], "cost": 150, "workers": 1, "recipe": "wheat_grow", "in_cap": 4, "out_cap": 4, "footprint": [[0, 0], [1, 0], [0, 1], [1, 1]] },
     { "id": "mill", "name": "磨粉机", "category": "craft", "size": [1, 1], "cost": 60, "workers": 1, "recipe": "flour" },
     { "id": "kneader", "name": "和面机", "category": "craft", "size": [1, 1], "cost": 90, "workers": 1, "recipe": "dough" },
     { "id": "bread_oven", "name": "面包炉", "category": "craft", "size": [1, 1], "cost": 120, "workers": 1, "recipe": "bread" },

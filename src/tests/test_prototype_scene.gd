@@ -19,7 +19,16 @@ const Protocol = preload("res://src/core/protocol.gd")
 
 ## 演示布局的期望占格（独立于 demo_builder 的 _layout() 写死，防回归）。
 const EXPECTED_KINDS := {
-	Vector2i(0, 1): Protocol.TILE_SOURCE,
+	Vector2i(0, 7): Protocol.TILE_SOURCE,
+	Vector2i(0, 6): Protocol.TILE_BELT,
+	# 2×2 微型农田（锚点 (0,4) 朝北）：footprint (0,4)(1,4)(0,5)(1,5)
+	Vector2i(0, 4): Protocol.TILE_MACHINE,
+	Vector2i(1, 4): Protocol.TILE_MACHINE,
+	Vector2i(0, 5): Protocol.TILE_MACHINE,
+	Vector2i(1, 5): Protocol.TILE_MACHINE,
+	Vector2i(0, 3): Protocol.TILE_BELT,
+	Vector2i(1, 3): Protocol.TILE_BELT,
+	Vector2i(1, 2): Protocol.TILE_BELT,
 	Vector2i(1, 1): Protocol.TILE_BELT,
 	Vector2i(2, 1): Protocol.TILE_MACHINE,
 	Vector2i(3, 1): Protocol.TILE_BELT,
@@ -41,6 +50,7 @@ const EXPECTED_KINDS := {
 }
 
 const EXPECTED_MACHINES := {
+	Vector2i(0, 4): "farm",
 	Vector2i(2, 1): "mill",
 	Vector2i(4, 1): "kneader",
 	Vector2i(6, 1): "bread_oven",
@@ -171,9 +181,9 @@ func test_demo_builder_places_all_demo_tiles() -> void:
 	var rejected: Array = res.get("rejected", [])
 	eq(failed.size(), 0, "demo failed list should be empty: " + str(failed))
 	eq(rejected.size(), 0, "demo rejected list should be empty: " + str(rejected))
-	eq(placed.size(), 18, "demo should place 18 layout entries")
-	# 18 条布局项 + 货架第二格 = 19 个非空格
-	eq(EXPECTED_KINDS.size(), 19, "expected cells table size")
+	eq(placed.size(), 23, "demo should place 23 layout entries")
+	# 23 条布局项 + 货架第二格 1 + 农田 footprint 多出 3 格 = 27 个非空格
+	eq(EXPECTED_KINDS.size(), 27, "expected cells table size")
 
 	var grid = world.get_system("S1_grid")
 	ok(grid != null and grid.has_method("get_kind"), "S1_grid should exist")
@@ -184,7 +194,9 @@ func test_demo_builder_places_all_demo_tiles() -> void:
 		eq(int(grid.get_kind(0, cell)), want, "tile kind at %s" % str(cell))
 
 	# 方向核对：传送带 / 货架 / 进货口 / 机器
-	eq(int(grid.get_dir(0, Vector2i(0, 1))), Protocol.DIR_EAST, "source dir")
+	eq(int(grid.get_dir(0, Vector2i(0, 7))), Protocol.DIR_NORTH, "source dir")
+	eq(int(grid.get_dir(0, Vector2i(0, 6))), Protocol.DIR_NORTH, "belt(0,6) dir")
+	eq(int(grid.get_dir(0, Vector2i(0, 4))), Protocol.DIR_NORTH, "farm dir")
 	eq(int(grid.get_dir(0, Vector2i(1, 1))), Protocol.DIR_EAST, "belt(1,1) dir")
 	eq(int(grid.get_dir(0, Vector2i(3, 1))), Protocol.DIR_EAST, "belt(3,1) dir")
 	eq(int(grid.get_dir(0, Vector2i(5, 1))), Protocol.DIR_EAST, "belt(5,1) dir")
@@ -211,7 +223,9 @@ func test_demo_builder_places_all_demo_tiles() -> void:
 	# 系统注册核对：S4 机器、S7 货架/收银台、S6 收银员、S8 动线、S10 演示节奏
 	var prod = world.get_system("S4_production")
 	if prod != null and prod.has_method("has_machine"):
-		ok(bool(prod.has_machine(0, Vector2i(0, 1))), "S4 should register source")
+		ok(bool(prod.has_machine(0, Vector2i(0, 7))), "S4 should register source")
+		ok(bool(prod.has_machine(0, Vector2i(0, 4))), "S4 should register farm at anchor")
+		ok(bool(prod.has_machine(0, Vector2i(1, 5))), "S4 should register farm on every footprint cell")
 		ok(bool(prod.has_machine(0, Vector2i(2, 1))), "S4 should register mill")
 		ok(bool(prod.has_machine(0, Vector2i(4, 1))), "S4 should register kneader")
 		ok(bool(prod.has_machine(0, Vector2i(6, 1))), "S4 should register bread_oven")
@@ -476,7 +490,7 @@ func test_main_scene_wiring_runs_through_day_settlement() -> void:
 	ok(main.world != null, "main.world should be created")
 	ok(main.view != null, "main.view should be created")
 	ok(main.hud != null, "main.hud should be created (HUD script exists)")
-	eq(int(main.demo_result.get("placed", []).size()), 18, "main should report 18 placed demo tiles")
+	eq(int(main.demo_result.get("placed", []).size()), 23, "main should report 23 placed demo tiles")
 	eq(main.demo_result.get("failed", []).size(), 0, "main should report no failed demo tiles")
 	eq(main.demo_result.get("rejected", []).size(), 0, "main should report no rejected demo commands")
 	if main.world == null or main.view == null or main.hud == null:

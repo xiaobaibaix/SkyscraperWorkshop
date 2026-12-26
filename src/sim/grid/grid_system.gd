@@ -14,6 +14,10 @@ extends "res://src/sim/system_base.gd"
 ##   放其它建筑（或反向垂直带）返回 reason "vertical_belt_only"。
 ##
 ## 货架（TILE_SHELF，1×2）：锚点 = 放置时传入的 cell，第二格 = cell + DIR_VECTORS[dir]（前格）。
+## 多格机器（TILE_MACHINE，machines.json 带 footprint，如 2×2 微型农田 farm）：与店铺同一套 footprint/锚点约定
+##   （锚点 = 正面一排的一角，局部 [side, depth]：side 沿朝向右手方向、depth 沿朝向反方向；dir 为朝向），
+##   放置要求整块 footprint 可建且为空，旋转绕锚点顺时针 90° 并重新校验新 footprint，拆除任意一格整块拆除。
+##   无 footprint 的机器仍为 1×1 单格。
 ## 跨带（TILE_BRIDGE_BELT，平层跨带）：锚点 = 放置时传入的 cell（上坡段），meta {"span": N} 指定跨越 N 格（默认 1，
 ##   1..MAX_BRIDGE_SPAN）；跨越段 = cell + DIR_VECTORS[dir] * 1..N，落地格 = cell + DIR_VECTORS[dir] * (N+1)（下坡段），
 ##   锚点与落地格两格同一 occupant；被跨越的格保持可放平面带（传送带 / 分流器 / 合流器），只能放平面带家族（is_under_bridge）。
@@ -279,6 +283,16 @@ func get_shop_id(floor: int, cell: Vector2i) -> String:
 	var anchor := get_anchor(floor, cell)
 	return _shop_id_from_meta(_stored_meta(floor, anchor))
 
+## 机器类型 id（仅 TILE_MACHINE 格；cell 可传任意占用格；无 meta / 非机器返回 ""）。
+func get_machine_id(floor: int, cell: Vector2i) -> String:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return ""
+	if get_kind(floor, cell) != Protocol.TILE_MACHINE:
+		return ""
+	var anchor := get_anchor(floor, cell)
+	return _machine_id_from_meta(_stored_meta(floor, anchor))
+
 ## 该格是否位于某条跨带的跨越段下方（跨带锚点在 cell - DIR_VECTORS[d] * dist，方向 d，且 dist <= span）。
 ## 被跨越的格只能放平面带家族（传送带 / 分流器 / 合流器），不能放其它建筑。
 func is_under_bridge(floor: int, cell: Vector2i) -> bool:
@@ -418,6 +432,30 @@ func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 				if scells.has(cell):
 					return a2
 		return cell
+	if k == Protocol.TILE_MACHINE:
+		# 多格机器（如 2×2 农田）：锚点 = 同 occupant / 同 dir 的某格，其 footprint 包含 cell
+		var mocc0 := get_occupant(floor, cell)
+		if mocc0 <= 0:
+			return cell
+		var mdir0 := get_dir(floor, cell)
+		if mdir0 < 0 or mdir0 > 3:
+			return cell
+		for dx in range(-MAX_SHOP_EXTENT, MAX_SHOP_EXTENT + 1):
+			for dy in range(-MAX_SHOP_EXTENT, MAX_SHOP_EXTENT + 1):
+				var ma: Vector2i = cell + Vector2i(dx, dy)
+				if not in_bounds(floor, ma):
+					continue
+				if get_kind(floor, ma) != Protocol.TILE_MACHINE:
+					continue
+				if get_dir(floor, ma) != mdir0 or get_occupant(floor, ma) != mocc0:
+					continue
+				var mid0 := _machine_id_from_meta(_stored_meta(floor, ma))
+				if mid0 == "":
+					continue
+				var mcs := _machine_cells_at(ma, mdir0, mid0)
+				if mcs.size() > 1 and mcs.has(cell):
+					return ma
+		return cell
 	if k == Protocol.TILE_STAIRS_DOUBLE:
 		var docc := get_occupant(floor, cell)
 		if docc <= 0:
@@ -497,6 +535,20 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 		if out.is_empty():
 			out.append(cell)
 		return out
+	if k == Protocol.TILE_MACHINE:
+		# 多格机器（footprint 多于一格）：返回整块占用格；单格机器走下方通用路径
+		var m_anchor := get_anchor(floor, cell)
+		var m_occ := get_occupant(floor, cell)
+		var m_dir := get_dir(floor, m_anchor)
+		var m_mid := _machine_id_from_meta(_stored_meta(floor, m_anchor))
+		var m_cells := _machine_cells_at(m_anchor, m_dir, m_mid)
+		if m_cells.size() > 1:
+			for c in m_cells:
+				if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_MACHINE and get_occupant(floor, c) == m_occ:
+					out.append(c)
+			if out.is_empty():
+				out.append(cell)
+			return out
 	if k == Protocol.TILE_STAIRS_DOUBLE:
 		var d_anchor := get_anchor(floor, cell)
 		var d_occ := get_occupant(floor, cell)
@@ -751,6 +803,12 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "unknown_machine"}
 		if _data() != null and _data().get_machine(mid).is_empty():
 			return {"ok": false, "reason": "unknown_machine"}
+		# 多格机器（machines.json 带 footprint，如 2×2 微型农田）：整块 footprint 都需可放
+		var mcells := _machine_cells_at(cell, dir, mid)
+		if mcells.size() > 1:
+			var mwhy := _check_footprint_cells(floor, mcells, kind)
+			if mwhy != "":
+				return {"ok": false, "reason": mwhy}
 	return {"ok": true, "reason": ""}
 
 # ---------------------------------------------------------------------------
@@ -1095,6 +1153,10 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 		cells.append(cell + Protocol.DIR_VECTORS[stored_dir] * (sp + 1))
 	elif kind == Protocol.TILE_SHOP:
 		cells = _shop_cells_at(cell, stored_dir, _shop_id_from_meta(meta))
+	elif kind == Protocol.TILE_MACHINE:
+		var mid_ap := _machine_id_from_meta(meta)
+		if mid_ap != "":
+			cells = _machine_cells_at(cell, stored_dir, mid_ap)
 	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE:
 		cells = _stairs_cells_for_kind(kind, cell, stored_dir)
 	elif _is_wall_or_door(kind):
@@ -1457,6 +1519,47 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			"meta": _stored_meta(floor, w_anchor).duplicate(true),
 		})
 		return ""
+	if k == Protocol.TILE_MACHINE:
+		# 多格机器旋转：绕锚点顺时针转 90°，重新校验新 footprint（旧 footprint 内自己的格可复用）；单格机器走下方通用旋转
+		var m_anchor := get_anchor(floor, cell)
+		var m_cur := get_dir(floor, m_anchor)
+		if m_cur < 0 or m_cur > 3:
+			m_cur = Protocol.DIR_NORTH
+		var m_mid := _machine_id_from_meta(_stored_meta(floor, m_anchor))
+		if _machine_footprint(m_mid).size() > 1:
+			var m_nd := (m_cur + 1) % 4
+			var m_occ := get_occupant(floor, m_anchor)
+			var m_old := _machine_cells_at(m_anchor, m_cur, m_mid)
+			var m_new := _machine_cells_at(m_anchor, m_nd, m_mid)
+			var m_why := _check_footprint_cells(floor, m_new, k, m_occ)
+			if m_why != "":
+				return m_why
+			var mk_p: PackedByteArray = f["kind"]
+			var mo_p: PackedInt32Array = f["occupant"]
+			for oc in m_old:
+				if in_bounds(floor, oc):
+					var oi: int = oc.y * w + oc.x
+					if mk_p[oi] == k and mo_p[oi] == m_occ:
+						mk_p[oi] = Protocol.TILE_EMPTY
+						dir_p[oi] = 0
+						mo_p[oi] = 0
+			for nc in m_new:
+				var ni: int = nc.y * w + nc.x
+				mk_p[ni] = k
+				dir_p[ni] = m_nd
+				mo_p[ni] = m_occ
+			f["kind"] = mk_p
+			f["dir"] = dir_p
+			f["occupant"] = mo_p
+			_mark_dirty(floor)
+			_emit(Protocol.EVT_TILE_PLACED, {
+				"floor": floor,
+				"cell": m_anchor,
+				"kind": k,
+				"dir": m_nd,
+				"meta": _stored_meta(floor, m_anchor).duplicate(true),
+			})
+			return ""
 	var cur2d := get_dir(floor, cell)
 	if cur2d < 0:
 		cur2d = Protocol.DIR_NORTH
@@ -1925,6 +2028,42 @@ func _footprint_world(anchor: Vector2i, dir: int, local_cells: Array) -> Array[V
 
 func _shop_cells_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vector2i]:
 	return _footprint_world(anchor, dir, _shop_footprint(shop_id))
+
+## 机器 footprint（局部坐标 [side, depth]，与店铺同一套映射；缺失/非法时返回单格 [Vector2i(0,0)]）。
+func _machine_footprint(machine_id: String) -> Array:
+	var out: Array = []
+	var data = _data()
+	if data != null:
+		var m = data.get_machine(machine_id)
+		if m is Dictionary and not (m as Dictionary).is_empty():
+			var raw = (m as Dictionary).get("footprint", null)
+			if raw is Array:
+				var seen: Dictionary = {}
+				for e in raw:
+					if not (e is Array) or (e as Array).size() < 2:
+						continue
+					var ex := int(e[0])
+					var ey := int(e[1])
+					if ex < 0 or ey < 0:
+						continue
+					var p := Vector2i(ex, ey)
+					if seen.has(p):
+						continue
+					seen[p] = true
+					out.append(p)
+	if out.is_empty():
+		return DEFAULT_SHOP_FOOTPRINT.duplicate()
+	if not out.has(Vector2i(0, 0)):
+		out.push_front(Vector2i(0, 0))
+	out.sort_custom(_cell_xy_less)
+	return out
+
+func _machine_cells_at(anchor: Vector2i, dir: int, machine_id: String) -> Array[Vector2i]:
+	var fp := _machine_footprint(machine_id)
+	if fp.size() <= 1:
+		var single: Array[Vector2i] = [anchor]
+		return single
+	return _footprint_world(anchor, dir, fp)
 
 ## 店铺所有临街格（footprint 中前方没有相邻 footprint 格的格，其正前方一格）。
 func _shop_frontage_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vector2i]:

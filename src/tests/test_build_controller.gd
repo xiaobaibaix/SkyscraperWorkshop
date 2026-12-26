@@ -749,7 +749,7 @@ func test_view_build_api_and_main_wiring() -> void:
 			main._ready()
 			ok(main.controller != null, "main.controller should be created")
 			ok(main.build_toolbar != null, "main.build_toolbar should be created")
-			eq(int(main.demo_result.get("placed", []).size()), 18, "demo placed count")
+			eq(int(main.demo_result.get("placed", []).size()), 23, "demo placed count")
 			eq(main.demo_result.get("failed", []).size(), 0, "demo failed count")
 			eq(main.demo_result.get("rejected", []).size(), 0, "demo rejected count")
 			if main.controller != null:
