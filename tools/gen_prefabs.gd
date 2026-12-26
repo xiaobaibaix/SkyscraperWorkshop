@@ -671,7 +671,6 @@ func _gen_stairs() -> void:
 	_box(r, "Landing", Vector3(0.5, 0.965, 2.36), Vector3(1.78, 0.05, 0.22), COL_STAIRS_STEP.lightened(0.12))
 	_box(r, "Rail_L", Vector3(-0.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
 	_box(r, "Rail_R", Vector3(1.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "AccentPost", Vector3(0.5, 1.10, 2.36), Vector3(0.42, 0.14, 0.10), COL_STAIRS_ACCENT, 0.12)
 	_save(r, "retail/stairs.tscn")
 
 # 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：只保留 2×3 洞口四周的细边框 + 北侧警示条 / 栏杆，
