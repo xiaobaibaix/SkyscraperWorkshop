@@ -655,22 +655,36 @@ func _gen_shop_prefab(root_name: String, file_name: String, shop_id: String, fp_
 	_save(r, file_name)
 
 # 楼梯间（retail/stairs.tscn）：2×3 楼梯建筑（锚点为左上角格，footprint 向 +X 宽 2 格、向 +Z 深 3 格），
-# 八级台阶从 -Z 向 +Z 升高（顶面约 0.93）+ 两侧扶手墙 + 顶部平台 + 顶部方向色块。
+# 11 级台阶从 -Z 向 +Z 升高 + 顶部平台（顶面与上一层楼面齐平 = 层高 1.68）+ 两侧扶手墙。
+# 上层楼板在楼梯 footprint 处被挖空（见 stairs_opening.tscn），平台正好补在洞口里与 2F 楼面无缝衔接。
+const STAIRS_STEPS := 11
+const STAIRS_STORY_HEIGHT := 1.68
 func _gen_stairs() -> void:
 	var r := _root("Stairs")
 	r.set_meta("kind", "stairs")
 	r.set_meta("footprint", "2x3")
 	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
-	# 9 级台阶每级深 0.30（z=-0.45..2.25）紧接顶部平台（z=2.25..2.47），高处不再缺一段。
-	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_STAIRS_FRAME)
-	for i in 9:
-		var z := -0.30 + float(i) * 0.30
-		var y := float(i) * 0.11 + 0.055
+	# 台阶：11 级，每级深 0.24、升高 0.14（11×0.14 = 1.54），z 从 -0.45 到 2.19；
+	# 顶部平台：z 2.19..2.47，顶面 y = 1.68（= 上一层楼面，楼板厚 0.12 的顶面），厚度 0.14。
+	# 11 级台阶 + 顶部平台共 12 次升高：每级 1.68 / 12 = 0.14，第 11 级顶面 1.54，平台顶面 1.68。
+	var rise := STAIRS_STORY_HEIGHT / float(STAIRS_STEPS + 1)  # 0.14
+	var step_depth := 0.24
+	var z0 := -0.45
+	for i in STAIRS_STEPS:
+		var z := z0 + step_depth * (float(i) + 0.5)
+		var top := rise * float(i + 1)
+		var y := top - rise * 0.5
 		var col: Color = COL_STAIRS_STEP if i % 2 == 0 else COL_STAIRS_STEP_ALT
-		_box(r, "Step_%d" % i, Vector3(0.5, y, z), Vector3(1.78, 0.11, 0.30), col)
-	_box(r, "Landing", Vector3(0.5, 0.965, 2.36), Vector3(1.78, 0.05, 0.22), COL_STAIRS_STEP.lightened(0.12))
-	_box(r, "Rail_L", Vector3(-0.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "Rail_R", Vector3(1.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+		_box(r, "Step_%d" % i, Vector3(0.5, y, z), Vector3(1.78, rise, step_depth), col)
+	var landing_z0 := z0 + step_depth * float(STAIRS_STEPS)  # 2.19
+	var landing_z1 := 2.47
+	var landing_h := 0.14
+	var landing_top := STAIRS_STORY_HEIGHT
+	_box(r, "Landing", Vector3(0.5, landing_top - landing_h * 0.5, (landing_z0 + landing_z1) * 0.5), Vector3(1.78, landing_h, landing_z1 - landing_z0), COL_STAIRS_STEP.lightened(0.12))
+	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_STAIRS_FRAME)
+	# 扶手墙：顶面高出 2F 楼面 0.30（1.98），底边贴地。
+	_box(r, "Rail_L", Vector3(-0.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "Rail_R", Vector3(1.47, 1.015, 1.0), Vector3(0.06, 1.93, 2.88), COL_STAIRS_FRAME.lightened(0.12))
 	_save(r, "retail/stairs.tscn")
 
 # 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：只保留 2×3 洞口四周的细边框 + 北侧警示条 / 栏杆，

@@ -84,6 +84,13 @@ func _new_preview():
 	inst._ready()
 	return inst
 
+## 与 _new_preview 相同，但补调 MallMap._ready()（离树测试不会自动触发子节点 _ready，相机/视角需要它初始化）。
+func _new_preview_ready():
+	var inst = _new_preview()
+	if inst != null and inst._mall != null:
+		inst._mall._ready()
+	return inst
+
 func _key_event(code: int, echo: bool = false) -> InputEventKey:
 	var ev := InputEventKey.new()
 	ev.keycode = code
@@ -208,34 +215,47 @@ func test_shop_data_and_prefabs() -> void:
 		ok(floor_inst != null and floor_inst.get_node_or_null("Body") is MeshInstance3D, "npc walkway has Body")
 		if floor_inst != null:
 			floor_inst.free()
-	# 楼梯间 2×3：底板 1.94×2.94，九级台阶 + 顶部平台（台阶之间、最高台阶与平台之间都不能缺一段）
+	# 楼梯间 2×3：底板 1.94×2.94，11 级台阶 + 顶部平台；最高一级与平台无缝衔接，平台顶面 = 层高 1.68（与 2F 楼面齐平）
 	var st = load(STAIRS_PREFAB)
 	if st is PackedScene:
 		var stairs = (st as PackedScene).instantiate() as Node3D
 		ok(stairs != null, "stairs instantiate")
 		if stairs != null:
-			for i in 9:
+			var step_count := 11
+			for i in step_count:
 				ok(stairs.get_node_or_null("Step_%d" % i) is MeshInstance3D, "stairs has Step_%d" % i)
+			ok(stairs.get_node_or_null("Step_%d" % step_count) == null, "stairs has no extra step beyond %d" % step_count)
 			var base := stairs.get_node_or_null("Base") as MeshInstance3D
 			ok(base != null and base.mesh is BoxMesh, "stairs has Base BoxMesh")
 			if base != null and base.mesh is BoxMesh:
 				var bm: BoxMesh = base.mesh
 				ok(absf(bm.size.x - 1.94) < 0.02 and absf(bm.size.z - 2.94) < 0.02, "stairs base covers 2x3 cells, got %s" % str(bm.size))
-			# 台阶连续：Step_i 的 z 后沿 == Step_{i+1} 的 z 前沿；最高台阶后沿 == 平台前沿
-			for i in 8:
-				var sa := stairs.get_node_or_null("Step_%d" % i) as MeshInstance3D
-				var sb := stairs.get_node_or_null("Step_%d" % (i + 1)) as MeshInstance3D
-				if sa != null and sb != null and sa.mesh is BoxMesh and sb.mesh is BoxMesh:
-					var za: float = sa.position.z + (sa.mesh as BoxMesh).size.z * 0.5
-					var zb: float = sb.position.z - (sb.mesh as BoxMesh).size.z * 0.5
-					ok(absf(za - zb) < 0.01, "Step_%d meets Step_%d (%.3f vs %.3f)" % [i, i + 1, za, zb])
-			var top_step := stairs.get_node_or_null("Step_8") as MeshInstance3D
+			# 台阶连续：Step_i 的 z 后沿 == Step_{i+1} 的 z 前沿；每级顶面逐级升高
+			var prev_top := 0.0
+			for i in step_count:
+				var si := stairs.get_node_or_null("Step_%d" % i) as MeshInstance3D
+				if si == null or not (si.mesh is BoxMesh):
+					continue
+				var sm: BoxMesh = si.mesh
+				var top_i: float = si.position.y + sm.size.y * 0.5
+				ok(top_i > prev_top + 0.05, "Step_%d rises above previous step (%.3f > %.3f)" % [i, top_i, prev_top])
+				prev_top = top_i
+				if i + 1 < step_count:
+					var sb := stairs.get_node_or_null("Step_%d" % (i + 1)) as MeshInstance3D
+					if sb != null and sb.mesh is BoxMesh:
+						var za: float = si.position.z + sm.size.z * 0.5
+						var zb: float = sb.position.z - (sb.mesh as BoxMesh).size.z * 0.5
+						ok(absf(za - zb) < 0.01, "Step_%d meets Step_%d (%.3f vs %.3f)" % [i, i + 1, za, zb])
+			var top_step := stairs.get_node_or_null("Step_%d" % (step_count - 1)) as MeshInstance3D
 			var landing := stairs.get_node_or_null("Landing") as MeshInstance3D
 			if top_step != null and landing != null and top_step.mesh is BoxMesh and landing.mesh is BoxMesh:
 				var zt: float = top_step.position.z + (top_step.mesh as BoxMesh).size.z * 0.5
 				var zl: float = landing.position.z - (landing.mesh as BoxMesh).size.z * 0.5
 				ok(absf(zt - zl) < 0.01, "top step meets landing with no gap (%.3f vs %.3f)" % [zt, zl])
-				ok(landing.position.y + (landing.mesh as BoxMesh).size.y * 0.5 < 1.5, "stairs top stays below floor-view clip plane")
+				var landing_top: float = landing.position.y + (landing.mesh as BoxMesh).size.y * 0.5
+				ok(absf(landing_top - 1.68) < 0.01, "stairs landing top is flush with 2F floor (1.68), got %.3f" % landing_top)
+				var top_step_top: float = top_step.position.y + (top_step.mesh as BoxMesh).size.y * 0.5
+				ok(absf(landing_top - top_step_top - 0.14) < 0.02, "last rise to landing is one step (%.3f vs %.3f)" % [top_step_top, landing_top])
 			stairs.free()
 	# 楼梯间楼板开口：只保留四周细边框（不再用整块黑色 Hole 盖住洞口，洞口靠楼板挖洞材质透视到下一层）
 	var so = load(STAIRS_OPENING_PREFAB)
@@ -1074,4 +1094,230 @@ func test_belt_preview_stairs_four_directions() -> void:
 			ok(facing.dot(want) > 0.99, "dir %d low end faces %s, got %s" % [dir, str(want), str(facing)])
 		inst.rotate_tool()
 	inst.select_tool("")
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# 楼梯与 2F 衔接：平台顶面 = 2F 楼面、上层楼板挖洞、2F 步行街接在平台所在行
+# ---------------------------------------------------------------------------
+
+func test_stairs_landing_flush_with_second_floor() -> void:
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f1 := root3.get_node("Floor_1") as Node3D
+	var f2 := root3.get_node("Floor_2") as Node3D
+	# 2F 楼面高度 = 层高 1.68
+	ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 root sits at story height 1.68, got %.4f" % f2.position.y)
+
+	# 1F 低端北侧步行街 (60,29)；2F 平台所在行（锚点 y+2 = 32）西侧步行街 (59,32)
+	inst._mall._floor_index = 0
+	inst.select_tool("npc_floor")
+	ok(inst.place_at(Vector2i(60, 29), 0), "1F walkway north of stairs")
+	ok(inst.place_at(Vector2i(59, 32), 1), "2F walkway beside top landing row")
+	inst.select_tool("stairs")
+	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "stairs default low end faces north")
+	ok(inst.place_at(Vector2i(60, 30), 0), "2x3 stairs place on 1F")
+	ok(grid.is_stairwell_opening(1, Vector2i(60, 32)), "2F floor cell under landing row is opened")
+	ok(grid.is_stairwell_opening(1, Vector2i(61, 32)), "2F floor cell under landing east half is opened")
+	eq(grid.get_kind(1, Vector2i(59, 32)), Protocol.TILE_NPC_FLOOR, "2F walkway stays walkable next to landing")
+
+	var st_node := f1.get_node_or_null("Stairs_1_60_30") as Node3D
+	ok(st_node != null, "Stairs_1_60_30 spawned on Floor_1")
+	# 开口节点命名沿用既有约定：名字里的楼层号 = 下层楼梯所在层号 + 1（1F 楼梯 → StairsOpening_1_*），节点挂在 Floor_2。
+	var op_node := f2.get_node_or_null("StairsOpening_1_60_30") as Node3D
+	ok(op_node != null, "StairsOpening_1_60_30 spawned on Floor_2")
+	if st_node != null and op_node != null:
+		var landing := st_node.get_node_or_null("Landing") as MeshInstance3D
+		ok(landing != null and landing.mesh is BoxMesh, "stairs has Landing mesh")
+		if landing != null and landing.mesh is BoxMesh:
+			var lm: BoxMesh = landing.mesh
+			var landing_local_top: Vector3 = landing.position + Vector3(0.0, lm.size.y * 0.5, 0.0)
+			var landing_world_top: Vector3 = st_node.transform * landing_local_top
+			var floor2_top_y: float = f2.position.y
+			ok(absf(landing_world_top.y - floor2_top_y) < 0.01, "stairs landing top world y %.3f meets 2F floor %.3f" % [landing_world_top.y, floor2_top_y])
+			# 平台位于锚点第 3 行（y+2 = 32），横跨 x=60..61 两格，紧邻 2F 步行街 (59,32)
+			var lx0: float = landing_world_top.x - lm.size.x * 0.5
+			var lx1: float = landing_world_top.x + lm.size.x * 0.5
+			var lz0: float = landing_world_top.z - lm.size.z * 0.5
+			var lz1: float = landing_world_top.z + lm.size.z * 0.5
+			# 格子范围：cell (x,y) 占世界 [x-40, x-39] × [y-24, y-23]；平台应横跨 x=60..61 两格、位于第 32 行内
+			ok(lx0 >= 20.0 - 0.01 and lx1 <= 22.0 + 0.01 and lx0 < 21.0 and lx1 > 21.0 and lz0 >= 8.0 - 0.01 and lz1 <= 9.0 + 0.01, "landing spans cells (60,32) and (61,32), x %.2f..%.2f z %.2f..%.2f" % [lx0, lx1, lz0, lz1])
+			var walk_edge_x: float = (59.0 - 40.0 + 0.5) + 0.5
+			ok(absf(walk_edge_x - lx0) < 0.2, "2F walkway (59,32) sits directly beside landing (walk edge %.2f vs landing %.2f)" % [walk_edge_x, lx0])
+			ok(absf((f2.position.y + op_node.position.y) - floor2_top_y) < 0.01, "opening frame sits on 2F floor plane")
+		# 楼板挖洞材质：2F 楼板换成 floor_with_holes，洞口矩形覆盖楼梯 footprint
+		var mat = inst._floor_hole_mats.get(1, null)
+		ok(mat is ShaderMaterial, "2F floor gets floor_with_holes material")
+		if mat is ShaderMaterial:
+			ok(int((mat as ShaderMaterial).get_shader_parameter("hole_count")) >= 1, "2F hole_count >= 1")
+			var holes = (mat as ShaderMaterial).get_shader_parameter("holes")
+			ok(holes is PackedVector4Array and (holes as PackedVector4Array).size() >= 1, "2F holes packed array set")
+			if holes is PackedVector4Array and (holes as PackedVector4Array).size() >= 1:
+				var rect: Vector4 = (holes as PackedVector4Array)[0]
+				ok(rect.x <= 20.01 and rect.z >= 21.99 and rect.y <= 6.01 and rect.w >= 8.99, "hole rect covers stairs footprint, got %s" % str(rect))
+
+	# 拆掉楼梯后 2F 楼板材质恢复，不再有洞
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(60, 30), 0), "demolish stairs")
+	ok(not inst._floor_hole_mats.has(1) or int((inst._floor_hole_mats[1] as ShaderMaterial).get_shader_parameter("hole_count")) == 0 or not inst._floor_hole_orig.has(1), "2F floor hole material restored after demolish")
+	ok(not grid.is_stairwell_opening(1, Vector2i(60, 32)), "2F opening cleared after demolish")
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# 调试自由视角
+# ---------------------------------------------------------------------------
+
+func test_preview_free_camera() -> void:
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var mall = inst._mall
+	inst.select_tool("npc_floor")
+	eq(mall.get_view_mode(), "floor", "select_tool enters floor view")
+	mall.set_view_mode("free")
+	eq(mall.get_view_mode(), "free", "set_view_mode('free') switches to free camera")
+	ok(mall.get_free_camera() is Camera3D, "free camera exists")
+	ok(mall.get_free_camera().current, "free camera becomes current")
+	ok(inst._pick_cell(Vector2(200, 200)) == Vector2i(-1, -1), "free camera does not pick floor cells")
+
+	# 机位与注视点
+	mall.set_free_camera_pose(Vector3(10.0, 5.0, 10.0), Vector3(0.0, 1.0, 0.0))
+	var pose: Dictionary = mall.get_free_camera_pose()
+	ok((pose["position"] as Vector3).distance_to(Vector3(10.0, 5.0, 10.0)) < 1e-4, "free camera position set")
+	var fwd: Vector3 = -mall.get_free_camera().transform.basis.z
+	var want: Vector3 = (Vector3(0.0, 1.0, 0.0) - Vector3(10.0, 5.0, 10.0)).normalized()
+	ok(fwd.dot(want) > 0.999, "free camera looks at target, dot=%.4f" % fwd.dot(want))
+
+	# 右键拖拽转向
+	mall._free_looking = true
+	var yaw0: float = float(pose["yaw"])
+	var pitch0: float = float(pose["pitch"])
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(100.0, -50.0)
+	mall._free_unhandled_input(mm)
+	var pose2: Dictionary = mall.get_free_camera_pose()
+	ok(float(pose2["yaw"]) < yaw0 - 0.1, "dragging right turns yaw right")
+	ok(float(pose2["pitch"]) > pitch0 + 0.05, "dragging up raises pitch")
+	mall._free_looking = false
+	# 俯仰限制
+	mall._free_pitch = 0.0
+	mall._free_looking = true
+	var mm2 := InputEventMouseMotion.new()
+	mm2.relative = Vector2(0.0, -100000.0)
+	mall._free_unhandled_input(mm2)
+	ok(absf(float(mall.get_free_camera_pose()["pitch"]) - 1.45) < 1e-3, "free camera pitch clamped")
+	mall._free_looking = false
+
+	# 滚轮调速
+	var spd0: float = mall.get_free_speed_mul()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	mall._free_unhandled_input(wheel)
+	ok(mall.get_free_speed_mul() > spd0, "wheel up raises free camera speed")
+
+	# V 键切换；退出后回到进入前的视角
+	mall._unhandled_input(_key_event(KEY_V))
+	eq(mall.get_view_mode(), "floor", "V exits free camera back to floor view")
+	mall._unhandled_input(_key_event(KEY_V))
+	eq(mall.get_view_mode(), "free", "V enters free camera")
+	# 自由视角下按工具快捷键会自动回到楼层俯视
+	inst.select_tool("stairs")
+	eq(mall.get_view_mode(), "floor", "selecting a tool leaves free camera for floor view")
+	inst.select_tool("")
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# 工具栏 UI：全部建筑按钮 + 动作按钮 + 与键盘选择同步
+# ---------------------------------------------------------------------------
+
+func test_preview_toolbar_ui() -> void:
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var tb = inst.get_node_or_null("Toolbar")
+	ok(tb != null, "belt_preview has Toolbar child (prefab)")
+	if tb == null:
+		inst.free()
+		return
+	ok(tb.scene_file_path == "res://src/prefabs/ui/preview_toolbar.tscn", "Toolbar uses prefab scene")
+	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "demolish"]
+	eq(tb.get_tool_button_ids().size(), expected_tools.size(), "toolbar has a button for every tool")
+	for id in expected_tools:
+		var btn: Button = tb.get_tool_button(id)
+		ok(btn != null, "toolbar has button for %s" % id)
+		if btn != null:
+			var nm: String = String((inst.TOOLS[id] as Dictionary).get("name", ""))
+			ok(btn.text.contains(nm), "button %s shows name %s, got '%s'" % [id, nm, btn.text])
+			ok(btn.text.contains(String(inst.TOOL_HOTKEYS[id])), "button %s shows hotkey %s, got '%s'" % [id, String(inst.TOOL_HOTKEYS[id]), btn.text])
+	for aid in ["rotate", "shop_cycle", "free_cam", "view_toggle", "floor_down", "floor_up", "pause"]:
+		ok(tb.get_action_button(aid) != null, "toolbar has action button %s" % aid)
+
+	# 点击工具按钮 = 选择工具，状态文本与高亮同步
+	ok(tb.press_tool("stairs"), "press stairs tool button")
+	eq(inst.get_tool_id(), "stairs", "toolbar button selects stairs")
+	ok(tb.get_tool_button("stairs").button_pressed, "stairs button highlighted")
+	ok(tb.get_status_text().contains("楼梯间"), "status shows stairs name, got '%s'" % tb.get_status_text())
+	ok(tb.get_status_text().contains("2×3"), "status shows stairs direction/shape")
+	ok(tb.press_action("rotate"), "press rotate action")
+	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "rotate action rotates stairs to east")
+	ok(tb.get_status_text().contains("3×2"), "status updates after rotate")
+	ok(tb.get_action_button("rotate").text.contains("→"), "rotate button shows new direction")
+
+	# 店铺按钮 + 切换店铺动作
+	ok(tb.press_tool("shop_cake"), "press cake shop button")
+	eq(inst.get_tool_id(), "shop_cake", "toolbar selects cake shop directly")
+	ok(tb.press_action("shop_cycle"), "press shop cycle action")
+	eq(inst.get_tool_id(), "shop_dessert", "shop cycle moves cake -> dessert")
+
+	# 键盘快捷键选择后 UI 高亮同步
+	inst._input(_key_event(KEY_7))
+	eq(inst.get_tool_id(), "npc_floor", "key 7 selects walkway")
+	tb.refresh()
+	ok(tb.get_tool_button("npc_floor").button_pressed, "walkway button highlighted after keyboard shortcut")
+	ok(not tb.get_tool_button("shop_cake").button_pressed, "previous button unhighlighted")
+
+	# 动作按钮：自由视角、切层、鸟瞰/俯视、暂停
+	inst._mall.set_view_mode("floor")
+	inst._mall.set_floor_index(0)
+	eq(inst._mall.get_view_mode(), "floor", "starts in floor view")
+	ok(tb.press_action("free_cam"), "press free camera action")
+	eq(inst._mall.get_view_mode(), "free", "free camera action enters free view")
+	ok(tb.get_view_text().contains("自由视角"), "view label shows free camera, got '%s'" % tb.get_view_text())
+	ok(tb.get_action_button("free_cam").text.contains("退出"), "free button offers exit")
+	ok(tb.get_help_text().contains("WASD"), "help text explains free camera controls")
+	ok(tb.press_action("free_cam"), "press free camera action again")
+	eq(inst._mall.get_view_mode(), "floor", "free camera action returns to floor view")
+	var fi0: int = inst._mall.get_floor_index()
+	ok(tb.press_action("floor_up"), "press next floor action")
+	eq(inst._mall.get_floor_index(), fi0 + 1, "floor_up increments floor")
+	ok(tb.press_action("floor_down"), "press previous floor action")
+	eq(inst._mall.get_floor_index(), fi0, "floor_down decrements floor")
+	ok(tb.press_action("view_toggle"), "press view toggle action")
+	eq(inst._mall.get_view_mode(), "overview", "view toggle goes to overview")
+	ok(tb.press_action("view_toggle"), "press view toggle again")
+	eq(inst._mall.get_view_mode(), "floor", "view toggle returns to floor")
+	ok(tb.press_action("pause"), "press pause action")
+	ok(inst.is_paused(), "pause action pauses simulation")
+	ok(tb.press_action("pause"), "press pause action again")
+	ok(not inst.is_paused(), "pause action resumes simulation")
+
+	# 工具栏面板存在并拦截鼠标（面板矩形内的点算 UI）
+	tb._status_panel.size = Vector2(240.0, 80.0)
+	ok(tb.contains_screen_point(Vector2(20.0, 20.0)), "status panel area counts as UI")
+	ok(not tb.contains_screen_point(Vector2(1000.0, 400.0)), "3D viewport area is not UI")
 	inst.free()

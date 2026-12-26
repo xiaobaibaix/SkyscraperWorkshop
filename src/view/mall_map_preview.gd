@@ -7,9 +7,11 @@ extends Node3D
 ##   - floor：透视正俯视楼层视图。相机放在目标层楼面上方 _floor_cam_above 处（透视投影，滚轮缩放 = 升降高度），
 ##     用动态近裁剪面（near）切在目标层柱/墙顶略下一点（= 上一层楼板底面之下），把上面楼层裁掉；
 ##     far 放得很远（near + FAR_EXTEND），高层俯视时能透过透视看到下面楼层的外墙，有建筑高度感。
-## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；
+##   - free（调试自由视角）：独立透视相机，可任意飞/看（用于检查楼梯与上一层楼面、洞口等跨层衔接）。
+## 操作：F 切换 鸟瞰/楼层俯视；Q/PageUp、E/PageDown 切换楼层（楼层俯视下生效）；V 切换 调试自由视角；
 ##       鸟瞰：右键/中键拖拽环绕（绕商场建筑中心）、左键拖拽 / WASD / 方向键平移、滚轮缩放（沿视线推拉，可拉得很近）；
-##       楼层俯视：左/右/中键拖拽 / WASD / 方向键平移、滚轮缩放（= 升降相机高度，可拉得很近）。
+##       楼层俯视：左/右/中键拖拽 / WASD / 方向键平移、滚轮缩放（= 升降相机高度，可拉得很近）；
+##       自由视角：WASD 沿视线前后/左右移动、Q/E 降/升、Shift 加速、右键拖拽转向、滚轮调速、V 返回。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
 ##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图；
 ##         楼层俯视可加 `--above=<高度>` 指定相机在楼面上方的高度（拉近看细节）。
@@ -39,6 +41,15 @@ const FLOOR_ABOVE_MAX := 160.0
 const OVERVIEW_RADIUS_MIN := 6.0
 const OVERVIEW_RADIUS_MAX := 500.0
 const ROOF_THICKNESS := 0.12
+## 调试自由视角：飞行速度、转向灵敏度、俯仰限制。
+const FREE_SPEED_BASE := 14.0
+const FREE_SPEED_MIN := 0.25
+const FREE_SPEED_MAX := 6.0
+const FREE_SPEED_STEP := 1.18
+const FREE_LOOK_SENS := 0.0045
+const FREE_PITCH_LIMIT := 1.45
+const FREE_NEAR := 0.05
+const FREE_FAR := 800.0
 
 var _overview_cam: Camera3D = null
 var _overview_pivot: Vector3 = Vector3.ZERO
@@ -69,6 +80,17 @@ var _init_yaw_deg := NAN
 var _init_pitch_deg := NAN
 var _init_radius := NAN
 var _init_above := NAN
+## 调试自由视角状态。
+var _free_cam: Camera3D = null
+var _free_pos: Vector3 = Vector3.ZERO
+var _free_yaw: float = 0.0
+var _free_pitch: float = 0.0
+var _free_speed_mul: float = 1.0
+var _free_looking: bool = false
+var _free_ready_pose: bool = false
+var _free_return_mode: String = "floor"
+var _init_free_cam: Vector3 = Vector3.INF
+var _init_free_look: Vector3 = Vector3.INF
 
 func _ready() -> void:
 	_overview_cam = get_node_or_null("OverviewCamera") as Camera3D
@@ -76,6 +98,14 @@ func _ready() -> void:
 		_overview_cam = get_node_or_null("OrthoCamera") as Camera3D
 	_floor_cam = get_node_or_null("FloorCamera") as Camera3D
 	_floors_root = get_node_or_null("Map/Floors")
+	# 调试自由视角相机：独立于场景里摆好的两台机位，进入自由视角时才 current。
+	_free_cam = Camera3D.new()
+	_free_cam.name = "FreeCamera"
+	_free_cam.fov = 60.0
+	_free_cam.near = FREE_NEAR
+	_free_cam.far = FREE_FAR
+	_free_cam.current = false
+	add_child(_free_cam)
 	if _overview_cam != null:
 		_overview_pivot = get_meta("overview_pivot", Vector3.ZERO)
 		_overview_dir = _overview_cam.transform.basis.z.normalized()
@@ -87,7 +117,12 @@ func _ready() -> void:
 	_parse_args()
 	var max_index := _max_floor_index()
 	set_floor_index(clampi(_init_floor, 0, max_index))
-	set_view_mode("floor" if _init_view == "floor" else "overview")
+	var init_mode := "overview"
+	if _init_view == "floor":
+		init_mode = "floor"
+	elif _init_view == "free":
+		init_mode = "free"
+	set_view_mode(init_mode)
 	if not is_nan(_init_yaw_deg):
 		_overview_yaw = deg_to_rad(_init_yaw_deg)
 	if not is_nan(_init_pitch_deg):
@@ -102,7 +137,12 @@ func _ready() -> void:
 			_apply_overview_orbit()
 	if _init_pan != Vector2.ZERO:
 		_translate_ground(Vector3(_init_pan.x, 0.0, _init_pan.y))
-	print("[mall_map_preview] F=鸟瞰/楼层俯视  Q/E=切层  鸟瞰:RMB/MMB=环绕 LMB/WASD=平移  俯视:LMB/RMB/MMB/WASD=平移  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
+	if _init_free_cam != Vector3.INF:
+		var look_target: Vector3 = _init_free_look
+		if look_target == Vector3.INF:
+			look_target = Vector3(0.0, _floor_base_y(_floor_index), 0.0)
+		set_free_camera_pose(_init_free_cam, look_target)
+	print("[mall_map_preview] F=鸟瞰/楼层俯视  V=调试自由视角  Q/E=切层  鸟瞰:RMB/MMB=环绕 LMB/WASD=平移  俯视:LMB/RMB/MMB/WASD=平移  自由:WASD/QE/Shift/RMB/滚轮  滚轮=缩放  (floor=%d/%d view=%s)" % [_floor_index + 1, max_index + 1, _view_mode])
 
 func _max_floor_index() -> int:
 	if _floors_root == null:
@@ -126,22 +166,84 @@ func get_floor_index() -> int:
 func set_view_mode(mode: String) -> void:
 	if _overview_cam == null or _floor_cam == null:
 		return
-	var want := "floor" if mode == "floor" else "overview"
+	var want := "overview"
+	if mode == "floor":
+		want = "floor"
+	elif mode == "free":
+		want = "free"
+	if want == "free" and _view_mode != "free":
+		_free_return_mode = _view_mode
 	_view_mode = want
 	_panning = false
 	_orbiting = false
+	_free_looking = false
 	_pan_offset = Vector3.ZERO
 	if want == "floor":
 		_camera = _floor_cam
 		_cam_origin = Vector3(0.0, _floor_base_y(_floor_index) + _floor_cam_above, 0.0)
 		_apply_floor_view()
 		_overview_cam.current = false
+		_free_cam.current = false
 		_floor_cam.current = true
+	elif want == "free":
+		_camera = _free_cam
+		_enter_free_camera()
+		_overview_cam.current = false
+		_floor_cam.current = false
+		_free_cam.current = true
 	else:
 		_camera = _overview_cam
 		_apply_overview_orbit()
 		_floor_cam.current = false
+		_free_cam.current = false
 		_overview_cam.current = true
+
+## 调试自由视角：独立透视相机，可飞/转向检查跨层衔接（楼梯、洞口、楼层立面）。
+func toggle_free_camera() -> void:
+	if _view_mode == "free":
+		set_view_mode(_free_return_mode if _free_return_mode != "free" else "floor")
+	else:
+		set_view_mode("free")
+
+func is_free_camera() -> bool:
+	return _view_mode == "free"
+
+func get_free_camera() -> Camera3D:
+	return _free_cam
+
+func get_free_speed_mul() -> float:
+	return _free_speed_mul
+
+## 自由视角初始机位：看向当前楼层中心，从南偏东上方斜俯视。
+func _enter_free_camera() -> void:
+	if _free_cam == null:
+		return
+	if not _free_ready_pose:
+		var base_y := _floor_base_y(_floor_index)
+		var center := Vector3(0.0, base_y, 0.0)
+		set_free_camera_pose(center + Vector3(20.0, 13.0, 24.0), center)
+	_apply_free_cam()
+
+## 设置自由视角相机位置与注视点（yaw/pitch 由方向反推）。
+func set_free_camera_pose(pos: Vector3, look_at: Vector3) -> void:
+	_free_pos = pos
+	var dir := look_at - pos
+	if dir.length_squared() < 1e-8:
+		dir = Vector3(0.0, 0.0, -1.0)
+	dir = dir.normalized()
+	_free_yaw = atan2(-dir.x, -dir.z)
+	_free_pitch = asin(clampf(dir.y, -1.0, 1.0))
+	_free_ready_pose = true
+	_apply_free_cam()
+
+func get_free_camera_pose() -> Dictionary:
+	return {"position": _free_pos, "yaw": _free_yaw, "pitch": _free_pitch, "speed_mul": _free_speed_mul}
+
+func _apply_free_cam() -> void:
+	if _free_cam == null:
+		return
+	_free_cam.position = _free_pos
+	_free_cam.rotation = Vector3(_free_pitch, _free_yaw, 0.0)
 
 ## 切换要观察的楼层（0 开始）。楼层俯视下：相机随目标层升高/降低，并同步更新近裁剪面，
 ## 使近裁剪面始终停在目标层屋顶（本层柱/墙顶略下 = 上一层楼板底面之下）。
@@ -177,6 +279,9 @@ func _process(delta: float) -> void:
 func _keyboard_move(delta: float) -> void:
 	if _camera == null:
 		return
+	if _view_mode == "free":
+		_free_keyboard_move(delta)
+		return
 	var ix := 0.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		ix += 1.0
@@ -203,8 +308,43 @@ func _keyboard_move(delta: float) -> void:
 	var speed: float = wpp * 480.0 * delta
 	_translate_ground((right * ix + up_ground * (iy / maxf(up_len, 0.2))) * speed)
 
+## 自由视角键盘移动：WASD 沿视线前后/左右，Q/E（或 Ctrl/Space）降/升，Shift 加速。
+func _free_keyboard_move(delta: float) -> void:
+	var ix := 0.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		ix += 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		ix -= 1.0
+	var iz := 0.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		iz += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		iz -= 1.0
+	var iy := 0.0
+	if Input.is_key_pressed(KEY_E):
+		iy += 1.0
+	if Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_CTRL):
+		iy -= 1.0
+	if ix == 0.0 and iz == 0.0 and iy == 0.0:
+		return
+	var basis := _camera.transform.basis
+	var move := (-basis.z) * iz + basis.x * ix + Vector3.UP * iy
+	if move.length_squared() < 1e-8:
+		return
+	var speed := FREE_SPEED_BASE * _free_speed_mul
+	if Input.is_key_pressed(KEY_SHIFT):
+		speed *= 3.0
+	_free_pos += move.normalized() * speed * delta
+	_free_pos.x = clampf(_free_pos.x, -PAN_LIMIT_X - 30.0, PAN_LIMIT_X + 30.0)
+	_free_pos.z = clampf(_free_pos.z, -PAN_LIMIT_Z - 30.0, PAN_LIMIT_Z + 30.0)
+	_free_pos.y = clampf(_free_pos.y, 0.2, 160.0)
+	_apply_free_cam()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera == null:
+		return
+	if _view_mode == "free":
+		_free_unhandled_input(event)
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -240,11 +380,42 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.keycode == KEY_F:
 			set_view_mode("overview" if _view_mode == "floor" else "floor")
 			_mark_handled()
+		elif ke.keycode == KEY_V:
+			toggle_free_camera()
+			_mark_handled()
 		elif ke.keycode == KEY_Q or ke.keycode == KEY_PAGEUP:
 			set_floor_index(_floor_index - 1)
 			_mark_handled()
 		elif ke.keycode == KEY_E or ke.keycode == KEY_PAGEDOWN:
 			set_floor_index(_floor_index + 1)
+			_mark_handled()
+
+## 自由视角输入：右键拖拽转向、滚轮调速、V 返回、F 切到楼层俯视。
+func _free_unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_free_speed_mul = clampf(_free_speed_mul * FREE_SPEED_STEP, FREE_SPEED_MIN, FREE_SPEED_MAX)
+			_mark_handled()
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_free_speed_mul = clampf(_free_speed_mul / FREE_SPEED_STEP, FREE_SPEED_MIN, FREE_SPEED_MAX)
+			_mark_handled()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_free_looking = mb.pressed
+			_mark_handled()
+	elif event is InputEventMouseMotion and _free_looking:
+		var mm: InputEventMouseMotion = event
+		_free_yaw -= mm.relative.x * FREE_LOOK_SENS
+		_free_pitch = clampf(_free_pitch - mm.relative.y * FREE_LOOK_SENS, -FREE_PITCH_LIMIT, FREE_PITCH_LIMIT)
+		_apply_free_cam()
+		_mark_handled()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var ke: InputEventKey = event
+		if ke.keycode == KEY_V:
+			toggle_free_camera()
+			_mark_handled()
+		elif ke.keycode == KEY_F:
+			set_view_mode("floor")
 			_mark_handled()
 
 func _mark_handled() -> void:
@@ -256,6 +427,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_panning = false
 		_orbiting = false
+		_free_looking = false
 
 func _zoom_by(factor: float) -> void:
 	if _camera == null:
@@ -395,6 +567,23 @@ func _parse_args() -> void:
 			var av: String = a.substr(8).strip_edges()
 			if av.is_valid_float():
 				_init_above = av.to_float()
+		elif a.begins_with("--cam="):
+			var cv := _parse_vec3_arg(a.substr(6))
+			if cv != Vector3.INF:
+				_init_free_cam = cv
+		elif a.begins_with("--look="):
+			var lv := _parse_vec3_arg(a.substr(7))
+			if lv != Vector3.INF:
+				_init_free_look = lv
+
+func _parse_vec3_arg(raw: String) -> Vector3:
+	var parts: PackedStringArray = raw.strip_edges().split(",", false)
+	if parts.size() != 3:
+		return Vector3.INF
+	for p in parts:
+		if not p.strip_edges().is_valid_float():
+			return Vector3.INF
+	return Vector3(parts[0].to_float(), parts[1].to_float(), parts[2].to_float())
 
 func _take_shot() -> void:
 	_shot_done = true

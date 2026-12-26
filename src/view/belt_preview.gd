@@ -22,6 +22,9 @@ extends Node3D
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
 ##   选中拆除（5/X）时同样支持按住左键拖拽连续拆除（沿路径补间，遇到建筑即拆，不会平移相机）；
+##   界面：底部工具栏（src/prefabs/ui/preview_toolbar.tscn）提供全部工具按钮（标注快捷键），点击与键盘等价；
+##   左上状态面板显示当前工具/方向/楼层/视角，动作行有旋转、切换店铺、调试自由视角（V）、鸟瞰/俯视（F）、切层（Q/E）、暂停；
+##   调试自由视角（V）：独立透视相机，WASD 沿视线移动、Q/E 升降、Shift 加速、右键拖拽转向、滚轮调速，用于检查楼梯与上层楼面衔接；
 ##   楼梯间（9）可用 R 旋转低处朝向（北/东/南/西）：北/南朝向为 2×3 footprint，东/西朝向为 3×2 footprint；
 ##   店铺为多格建筑（不同店铺面积/形状不同：面包店 2×2、吐司小铺 1×2、蛋糕店 L 形、甜品屋 3×2），
 ##   所有临街格正前方必须是步行街地板才能放置，旋转也要求新朝向仍临步行街；
@@ -82,6 +85,23 @@ const TOOLS := {
 }
 ## 店铺工具循环顺序（按 T 切换）。
 const SHOP_TOOL_ORDER := ["shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]
+## 工具栏 UI 里的工具顺序与每个按钮上标注的快捷键。
+const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "demolish"]
+const TOOL_HOTKEYS := {
+	"belt": "1",
+	"splitter": "2",
+	"merger": "3",
+	"vertical_belt": "4",
+	"bridge_belt": "6",
+	"npc_floor": "7",
+	"shop_bakery": "8",
+	"shop_cake": "T",
+	"shop_dessert": "T",
+	"shop_toast": "T",
+	"stairs": "9",
+	"elevator": "L",
+	"demolish": "5 / X",
+}
 ## select_tool 的别名（方便快捷键/脚本使用直观名称）。
 const TOOL_ALIASES := {
 	"walkway": "npc_floor",
@@ -211,6 +231,9 @@ var _last_view_mode: String = ""
 func _ready() -> void:
 	_mall = get_node_or_null("MallMap")
 	_build()
+	var tb := get_node_or_null("Toolbar")
+	if tb != null and tb.has_method("setup"):
+		tb.call("setup", self)
 
 ## 供测试/外部使用：构建是否成功。
 func is_built() -> bool:
@@ -304,6 +327,29 @@ func cycle_shop_type() -> void:
 
 func get_tool_id() -> String:
 	return _current_tool
+
+## 工具栏 UI 用：按 TOOL_UI_ORDER 返回全部工具（含显示名与快捷键）。
+func get_tools_for_ui() -> Array:
+	var out: Array = []
+	for id in TOOL_UI_ORDER:
+		if not TOOLS.has(id):
+			continue
+		var t: Dictionary = TOOLS[id]
+		out.append({
+			"id": id,
+			"name": String(t.get("name", id)),
+			"hotkey": String(TOOL_HOTKEYS.get(id, "")),
+			"kind": int(t.get("kind", -1)),
+			"shop": String(t.get("shop", "")),
+		})
+	return out
+
+## 屏幕坐标是否落在工具栏 UI 上（_input 先于 GUI 执行，鼠标事件需要先避开 UI 面板）。
+func _is_mouse_over_ui(pos: Vector2) -> bool:
+	var tb := get_node_or_null("Toolbar")
+	if tb != null and tb.has_method("contains_screen_point"):
+		return bool(tb.call("contains_screen_point", pos))
+	return false
 
 func get_tool_name() -> String:
 	if _current_tool == "" or not TOOLS.has(_current_tool):
@@ -953,7 +999,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 L 电梯 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 L 电梯 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1436,6 +1482,14 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		_mouse_seen = true
 		_mouse_pos = (event as InputEventMouseMotion).position
+		if _is_mouse_over_ui(_mouse_pos):
+			if _painting:
+				_end_paint()
+			if _demolishing:
+				_end_demolish()
+			_press_active = false
+			_clear_hover()
+			return
 		if _painting:
 			_paint_to_screen(_mouse_pos)
 			_mark_handled()
@@ -1448,6 +1502,14 @@ func _input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event
 		_mouse_seen = true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if _is_mouse_over_ui(mb.position):
+			_press_active = false
+			if mb.pressed:
+				if _painting:
+					_end_paint()
+				if _demolishing:
+					_end_demolish()
 			return
 		if mb.pressed:
 			if _begin_paint_from_screen(mb.position):
@@ -1733,7 +1795,11 @@ func _street_demo_tiles() -> void:
 	# 楼梯间 2×3（锚点 (47,20) → 覆盖 x=47..48, y=20..22）与电梯 (50,21)
 	_queue_street_tile(0, Vector2i(47, 20), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(0, Vector2i(50, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
-	# 2F：1F 楼梯间自动去掉 (47..48, 20..22) 楼板；在开口两侧铺步行街地板接住，并在同坐标放电梯
+	# 2F：1F 楼梯间自动去掉 (47..48, 20..22) 楼板；楼梯顶部平台落在第 22 行（z=2.19..2.47），
+	# 所以在平台两侧 (46,22)/(49,22) 铺步行街地板接住，并向下连到电梯旁的 (46,21)/(49,21)；
+	# 电梯 (50,21) 同坐标放 2F，与 (49,21) 相邻。
+	_queue_street_tile(1, Vector2i(46, 22), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(1, Vector2i(49, 22), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(46, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(49, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(50, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
