@@ -35,6 +35,15 @@ const TILE_SHOP := 18
 const TILE_STAIRS := 19
 ## 电梯（NPC 竖向交通；同坐标有电梯的楼层之间可快速往返，相邻楼层可走格也可上下）。
 const TILE_ELEVATOR := 20
+## 商场墙体（mall_wall_1/2/4 预制体，按长度占 1/2/4 格；dir 表示墙贴在哪一侧的格边上：
+## 北/南 = 沿 X 的横墙贴 footprint 北/南边，东/西 = 沿 Z 的竖墙贴 footprint 东/西边）。
+const TILE_WALL := 21
+const TILE_WALL_2 := 22
+const TILE_WALL_4 := 23
+## 门（mall_door 预制体，1 格宽，位置/朝向规则同 1 格墙体）。
+const TILE_DOOR := 24
+## 承重柱（mall_column 预制体，1×1，无方向）。
+const TILE_COLUMN := 25
 
 const TILE_KIND_NAMES := {
 	TILE_EMPTY: "empty",
@@ -58,6 +67,11 @@ const TILE_KIND_NAMES := {
 	TILE_SHOP: "shop",
 	TILE_STAIRS: "stairs",
 	TILE_ELEVATOR: "elevator",
+	TILE_WALL: "wall",
+	TILE_WALL_2: "wall_2",
+	TILE_WALL_4: "wall_4",
+	TILE_DOOR: "door",
+	TILE_COLUMN: "column",
 }
 
 # ---- 方向（2D 网格）----

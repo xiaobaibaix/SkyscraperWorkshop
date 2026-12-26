@@ -31,6 +31,11 @@ extends "res://src/sim/system_base.gd"
 ##     旋转（_rotate_checked）会切换 2×3 ↔ 3×2 并重新校验本层与上层，同时更新上一层 openings；拆除楼梯间时清除上一层对应 openings；
 ##   - TILE_ELEVATOR：1×1 电梯，无方向；要求至少有一个相邻楼层存在且同格可建（否则 "no_adjacent_floor"），
 ##     供 S8 顾客流场做竖向连接。
+## 墙体 / 门 / 承重柱（mall_wall_1/2/4、mall_door、mall_column 预制体）：
+##   - TILE_WALL / TILE_WALL_2 / TILE_WALL_4 / TILE_DOOR：锚点为左上角格；dir 表示墙贴哪条格边：
+##     N/S = 沿 X 的横墙（footprint 长 L×1，贴 footprint 北/南边），E/W = 沿 Z 的竖墙（footprint 1×L，贴东/西边）；
+##     占用 footprint 全部 L 格（同 occupant），旋转绕锚点切换 N→E→S→W 并重新校验；
+##   - TILE_COLUMN：1×1 承重柱，无方向。
 ## 事件约定：
 ##   EVT_TILE_PLACED   每次放置/旋转发一次，cell 为锚点格
 ##   EVT_TILE_REMOVED  每个被释放的格各发一次（货架两格都发）
@@ -394,9 +399,26 @@ func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 				continue
 			return ta
 		return cell
+	if _is_wall_or_door(k):
+		var wocc := get_occupant(floor, cell)
+		if wocc <= 0:
+			return cell
+		var wdir := get_dir(floor, cell)
+		if wdir < 0 or wdir > 3:
+			wdir = Protocol.DIR_NORTH
+		var wstep := Vector2i(1, 0) if (wdir == Protocol.DIR_NORTH or wdir == Protocol.DIR_SOUTH) else Vector2i(0, 1)
+		var wa := cell
+		while true:
+			var wp: Vector2i = wa - wstep
+			if not in_bounds(floor, wp):
+				break
+			if get_kind(floor, wp) != k or get_occupant(floor, wp) != wocc or get_dir(floor, wp) != wdir:
+				break
+			wa = wp
+		return wa
 	return cell
 
-## 该格所属放置对象占用的全部格（货架两格、跨带两段、多格店铺、2×3 楼梯间；其它一格）。
+## 该格所属放置对象占用的全部格（货架两格、跨带两段、多格店铺、2×3 楼梯间、多格墙体；其它一格）。
 func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if not in_bounds(floor, cell):
@@ -423,6 +445,18 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 			t_dir = 0
 		for c in _stairs_cells_at(t_anchor, t_dir):
 			if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_STAIRS and get_occupant(floor, c) == t_occ:
+				out.append(c)
+		if out.is_empty():
+			out.append(cell)
+		return out
+	if _is_wall_or_door(k):
+		var w_anchor := get_anchor(floor, cell)
+		var w_occ := get_occupant(floor, cell)
+		var w_dir := get_dir(floor, w_anchor)
+		if w_dir < 0 or w_dir > 3:
+			w_dir = Protocol.DIR_NORTH
+		for c in _wall_cells_at(w_anchor, w_dir, _wall_length(k)):
+			if in_bounds(floor, c) and get_kind(floor, c) == k and get_occupant(floor, c) == w_occ:
 				out.append(c)
 		if out.is_empty():
 			out.append(cell)
@@ -632,6 +666,12 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 				break
 		if not has_adj:
 			return {"ok": false, "reason": "no_adjacent_floor"}
+	elif _is_wall_or_door(kind):
+		# 墙体 / 门：沿墙方向占 L 格，整条 footprint 都需可放
+		var wcells := _wall_cells_at(cell, dir, _wall_length(kind))
+		var wwhy := _check_footprint_cells(floor, wcells, kind)
+		if wwhy != "":
+			return {"ok": false, "reason": wwhy}
 	elif kind == Protocol.TILE_MACHINE:
 		var mid := _machine_id_from_meta(meta)
 		if mid == "" or mid == "shelf":
@@ -984,6 +1024,8 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 		cells = _shop_cells_at(cell, stored_dir, _shop_id_from_meta(meta))
 	elif kind == Protocol.TILE_STAIRS:
 		cells = _stairs_cells_at(cell, stored_dir)
+	elif _is_wall_or_door(kind):
+		cells = _wall_cells_at(cell, stored_dir, _wall_length(kind))
 	for c in cells:
 		var i := c.y * w + c.x
 		kind_p[i] = kind
@@ -1178,6 +1220,46 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			"kind": k,
 			"dir": t_nd,
 			"meta": _stored_meta(floor, t_anchor).duplicate(true),
+		})
+		return ""
+	if _is_wall_or_door(k):
+		# 墙体 / 门旋转：绕锚点切换 N→E→S→W（横墙 ↔ 竖墙），重新校验新 footprint
+		var w_anchor := get_anchor(floor, cell)
+		var w_cur := get_dir(floor, w_anchor)
+		if w_cur < 0 or w_cur > 3:
+			w_cur = Protocol.DIR_NORTH
+		var w_nd := (w_cur + 1) % 4
+		var w_occ := get_occupant(floor, w_anchor)
+		var w_len := _wall_length(k)
+		var w_old := _wall_cells_at(w_anchor, w_cur, w_len)
+		var w_new := _wall_cells_at(w_anchor, w_nd, w_len)
+		var w_why := _check_footprint_cells(floor, w_new, k, w_occ)
+		if w_why != "":
+			return w_why
+		var w_kind_p: PackedByteArray = f["kind"]
+		var w_occ_p: PackedInt32Array = f["occupant"]
+		for oc in w_old:
+			if in_bounds(floor, oc):
+				var oi2: int = oc.y * w + oc.x
+				if w_kind_p[oi2] == k and w_occ_p[oi2] == w_occ:
+					w_kind_p[oi2] = Protocol.TILE_EMPTY
+					dir_p[oi2] = 0
+					w_occ_p[oi2] = 0
+		for nc in w_new:
+			var ni2: int = nc.y * w + nc.x
+			w_kind_p[ni2] = k
+			dir_p[ni2] = w_nd
+			w_occ_p[ni2] = w_occ
+		f["kind"] = w_kind_p
+		f["dir"] = dir_p
+		f["occupant"] = w_occ_p
+		_mark_dirty(floor)
+		_emit(Protocol.EVT_TILE_PLACED, {
+			"floor": floor,
+			"cell": w_anchor,
+			"kind": k,
+			"dir": w_nd,
+			"meta": _stored_meta(floor, w_anchor).duplicate(true),
 		})
 		return ""
 	var cur2d := get_dir(floor, cell)
@@ -1527,7 +1609,9 @@ func _tile_cost(kind: int, meta: Dictionary) -> int:
 			return int(data.get_machine("cash_recycler").get("cost", 0))
 		Protocol.TILE_WALKWAY, Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT, \
 				Protocol.TILE_ESCALATOR, Protocol.TILE_CHECKOUT, Protocol.TILE_AUTO_CHECKOUT, \
-				Protocol.TILE_NPC_FLOOR, Protocol.TILE_STAIRS, Protocol.TILE_ELEVATOR:
+				Protocol.TILE_NPC_FLOOR, Protocol.TILE_STAIRS, Protocol.TILE_ELEVATOR, \
+				Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, \
+				Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
 			var rt_name := String(Protocol.TILE_KIND_NAMES.get(kind, ""))
 			if rt_name == "":
 				return 0
@@ -1664,6 +1748,31 @@ func _shop_frontage_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vec
 		front_local.append(q)
 	return _footprint_world(anchor, dir, front_local)
 
+## 墙体类格子（墙 1/2/4 格 + 门）——占用 footprint 的线性多格对象；承重柱不在此列（1×1 无方向）。
+func _is_wall_or_door(kind: int) -> bool:
+	return kind == Protocol.TILE_WALL or kind == Protocol.TILE_WALL_2 or kind == Protocol.TILE_WALL_4 or kind == Protocol.TILE_DOOR
+
+## 墙体 / 门的格数长度（1 / 2 / 4 / 门 1）。
+func _wall_length(kind: int) -> int:
+	match kind:
+		Protocol.TILE_WALL_2:
+			return 2
+		Protocol.TILE_WALL_4:
+			return 4
+	return 1
+
+## 墙体 / 门占用格：dir N/S 为沿 +X 的横墙（长 L×1），dir E/W 为沿 +Z 的竖墙（1×L）；锚点为左上角格。
+func _wall_cells_at(anchor: Vector2i, dir: int, length: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var n: int = maxi(1, length)
+	if dir == Protocol.DIR_EAST or dir == Protocol.DIR_WEST:
+		for i in n:
+			out.append(anchor + Vector2i(0, i))
+	else:
+		for i in n:
+			out.append(anchor + Vector2i(i, 0))
+	return out
+
 func _stairs_cells_at(anchor: Vector2i, dir: int = 0) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	var offs: Array[Vector2i] = STAIRS_FOOTPRINT_3X2 if (dir >= 0 and dir % 2 == 1) else STAIRS_FOOTPRINT
@@ -1707,13 +1816,14 @@ func _cells_all_buildable(floor: int, cells: Array[Vector2i]) -> bool:
 	return true
 
 func _is_valid_tile_kind(kind: int) -> bool:
-	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_ELEVATOR
+	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_COLUMN
 
 func _needs_2d_dir(kind: int) -> bool:
 	match kind:
 		Protocol.TILE_BELT, Protocol.TILE_MACHINE, Protocol.TILE_SHELF, Protocol.TILE_SOURCE, \
 				Protocol.TILE_SPLITTER, Protocol.TILE_MERGER, Protocol.TILE_RECYCLE_SCRAP, \
-				Protocol.TILE_RECYCLE_CASH, Protocol.TILE_BRIDGE_BELT, Protocol.TILE_SHOP:
+				Protocol.TILE_RECYCLE_CASH, Protocol.TILE_BRIDGE_BELT, Protocol.TILE_SHOP, \
+				Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, Protocol.TILE_DOOR:
 			return true
 	return false
 

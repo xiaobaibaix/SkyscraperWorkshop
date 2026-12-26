@@ -1255,7 +1255,7 @@ func test_preview_toolbar_ui() -> void:
 		inst.free()
 		return
 	ok(tb.scene_file_path == "res://src/prefabs/ui/preview_toolbar.tscn", "Toolbar uses prefab scene")
-	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "demolish"]
+	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 	eq(tb.get_tool_button_ids().size(), expected_tools.size(), "toolbar has a button for every tool")
 	for id in expected_tools:
 		var btn: Button = tb.get_tool_button(id)
@@ -1320,4 +1320,110 @@ func test_preview_toolbar_ui() -> void:
 	tb._status_panel.size = Vector2(240.0, 80.0)
 	ok(tb.contains_screen_point(Vector2(20.0, 20.0)), "status panel area counts as UI")
 	ok(not tb.contains_screen_point(Vector2(1000.0, 400.0)), "3D viewport area is not UI")
+	inst.free()
+
+
+# ---------------------------------------------------------------------------
+# 墙体 / 门 / 承重柱建造工具：S1 多格占用与旋转 + belt_preview 预制体/悬停/拆除 + 工具栏
+# ---------------------------------------------------------------------------
+
+func test_wall_build_tools_and_prefabs() -> void:
+	for path in [
+		"res://src/prefabs/mall/mall_wall_1.tscn",
+		"res://src/prefabs/mall/mall_wall_2.tscn",
+		"res://src/prefabs/mall/mall_wall_4.tscn",
+		"res://src/prefabs/mall/mall_door.tscn",
+		"res://src/prefabs/mall/mall_column.tscn",
+	]:
+		ok(load(path) is PackedScene, "wall prefab loads: %s" % path)
+
+	# S1：墙体 4 格占 4 格、锚点归一、重叠拒绝、旋转横墙↔竖墙
+	var w = _make_world()
+	var g = _grid(w)
+	ok(g.reset_layout([Vector2i(20, 14)]), "reset 20x14")
+	ok(g.place(0, Vector2i(3, 5), Protocol.TILE_WALL_4, Protocol.DIR_NORTH), "4-cell wall places horizontal")
+	for i in 4:
+		eq(int(g.get_kind(0, Vector2i(3 + i, 5))), Protocol.TILE_WALL_4, "wall cell %d occupied" % i)
+	eq(g.get_cells(0, Vector2i(6, 5)).size(), 4, "wall get_cells returns 4 cells from non-anchor")
+	eq(g.get_anchor(0, Vector2i(5, 5)), Vector2i(3, 5), "wall anchor normalized from middle cell")
+	not_ok(g.place(0, Vector2i(5, 5), Protocol.TILE_WALL, Protocol.DIR_NORTH), "overlapping wall rejected")
+	ok(g.rotate(0, Vector2i(6, 5)), "4-cell wall rotates around anchor")
+	eq(g.get_dir(0, Vector2i(3, 5)), Protocol.DIR_EAST, "rotated wall dir east")
+	for i in 4:
+		eq(int(g.get_kind(0, Vector2i(3, 5 + i))), Protocol.TILE_WALL_4, "vertical wall cell %d occupied" % i)
+	for i in range(1, 4):
+		eq(int(g.get_kind(0, Vector2i(3 + i, 5))), Protocol.TILE_EMPTY, "old horizontal wall cell %d cleared" % i)
+	ok(g.place(0, Vector2i(10, 2), Protocol.TILE_WALL_2, Protocol.DIR_SOUTH), "2-cell wall places horizontal")
+	eq(int(g.get_kind(0, Vector2i(11, 2))), Protocol.TILE_WALL_2, "2-cell wall second cell occupied")
+	ok(g.place(0, Vector2i(10, 8), Protocol.TILE_DOOR, Protocol.DIR_EAST), "door places")
+	eq(int(g.get_kind(0, Vector2i(10, 8))), Protocol.TILE_DOOR, "door occupies 1 cell")
+	ok(g.place(0, Vector2i(14, 8), Protocol.TILE_COLUMN, Protocol.DIR_NONE), "column places")
+	eq(int(g.get_kind(0, Vector2i(14, 8))), Protocol.TILE_COLUMN, "column occupies 1 cell")
+	eq(g.get_dir(0, Vector2i(14, 8)), Protocol.DIR_NONE, "column has no direction")
+	not_ok(g.rotate(0, Vector2i(14, 8)), "column is not rotatable")
+	# 存档往返保留墙/门/柱
+	var saved: Dictionary = g.to_dict()
+	var g2 = _make_world()
+	ok(g2.get_system("S1_grid").from_dict(saved), "wall save roundtrip")
+	eq(int(g2.get_system("S1_grid").get_kind(0, Vector2i(3, 8))), Protocol.TILE_WALL_4, "wall restored from save")
+
+	# belt_preview：工具选择 / 悬停预览 / 放置预制体 / 多格拆除 / 门与柱
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f1 := root3.get_node("Floor_1") as Node3D
+	var tb = inst.get_node("Toolbar")
+	for tid in ["wall", "wall_2", "wall_4", "door", "column"]:
+		ok(tb.get_tool_button(tid) != null, "toolbar has %s button" % tid)
+	inst._mall._floor_index = 0
+	ok(tb.press_tool("wall_4"), "click wall_4 button")
+	eq(inst.get_tool_id(), "wall_4", "toolbar selects wall_4")
+	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "wall defaults to north edge (horizontal)")
+	ok(inst.get_tool_dir_name().contains("北边"), "wall dir label describes north edge, got '%s'" % inst.get_tool_dir_name())
+	inst._set_hover(Vector2i(60, 30))
+	ok(inst.is_hover_valid(), "wall_4 hover valid")
+	var hr := inst.get_node_or_null("HoverPreview") as Node3D
+	ok(hr != null and hr.get_node_or_null("Hover_wall_4") != null, "wall hover preview node exists")
+	ok(inst.place_at(Vector2i(60, 30), 0), "wall_4 places via preview")
+	for i in 4:
+		eq(int(grid.get_kind(0, Vector2i(60 + i, 30))), Protocol.TILE_WALL_4, "preview wall cell %d occupied" % i)
+	var wn := f1.get_node_or_null("Wall4_1_60_30") as Node3D
+	ok(wn != null, "Wall4_1_60_30 spawned on Floor_1")
+	if wn != null:
+		eq(wn.scene_file_path, "res://src/prefabs/mall/mall_wall_4.tscn", "wall_4 uses mall_wall_4 prefab")
+		# 锚点 (60,30) 格中心 (20.5, 6.5)；北边横墙长 4：中心 x=20.5+1.5=22.0, z=6.5-0.5=6.0, yaw 0
+		ok(absf(wn.position.x - 22.0) < 1e-3 and absf(wn.position.z - 6.0) < 1e-3, "wall_4 sits on north edge of 4-cell footprint, got %s" % str(wn.position))
+		ok(absf(wn.rotation.y) < 1e-4, "horizontal wall yaw 0")
+	# 拆除非锚点格 → 整条墙与视觉节点一起移除
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(62, 30), 0), "demolish wall via non-anchor cell")
+	ok(f1.get_node_or_null("Wall4_1_60_30") == null, "wall visual node removed")
+	for i in 4:
+		eq(int(grid.get_kind(0, Vector2i(60 + i, 30))), Protocol.TILE_EMPTY, "wall cell %d cleared" % i)
+	# 门（竖墙，东边）与承重柱
+	inst.select_tool("door")
+	inst.rotate_tool()
+	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "door rotated to east edge")
+	ok(inst.place_at(Vector2i(64, 30), 0), "door places")
+	var dn := f1.get_node_or_null("Door_1_64_30") as Node3D
+	ok(dn != null and dn.scene_file_path == "res://src/prefabs/mall/mall_door.tscn", "Door_1_64_30 uses mall_door prefab")
+	if dn != null:
+		ok(absf(dn.position.x - 25.0) < 1e-3 and absf(dn.position.z - 6.5) < 1e-3, "door sits on east edge, got %s" % str(dn.position))
+		ok(absf(dn.rotation.y - PI * 0.5) < 1e-4, "vertical door yaw +90°")
+	inst.select_tool("column")
+	ok(inst.place_at(Vector2i(66, 30), 0), "column places")
+	var cn := f1.get_node_or_null("Column_1_66_30") as Node3D
+	ok(cn != null and cn.scene_file_path == "res://src/prefabs/mall/mall_column.tscn", "Column_1_66_30 uses mall_column prefab")
+	if cn != null:
+		ok(absf(cn.position.x - 26.5) < 1e-3 and absf(cn.position.z - 6.5) < 1e-3, "column centered in cell, got %s" % str(cn.position))
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(64, 30), 0), "demolish door")
+	ok(inst.demolish_at(Vector2i(66, 30), 0), "demolish column")
+	ok(f1.get_node_or_null("Door_1_64_30") == null and f1.get_node_or_null("Column_1_66_30") == null, "door and column visuals removed")
 	inst.free()

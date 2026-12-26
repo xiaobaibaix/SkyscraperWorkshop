@@ -22,6 +22,8 @@ extends Node3D
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
 ##   选中拆除（5/X）时同样支持按住左键拖拽连续拆除（沿路径补间，遇到建筑即拆，不会平移相机）；
+##   墙体/门/柱（Z 墙体1格 / C 墙体2格 / B 墙体4格 / H 门 / K 承重柱）：用商场既有预制体（mall_wall_1/2/4、mall_door、mall_column），
+##   锚点为左上角格，R 旋转墙贴在哪条格边（北/南 = 横墙，东/西 = 竖墙），墙体/门按长度占 1/2/4 格；
 ##   界面：底部工具栏（src/prefabs/ui/preview_toolbar.tscn）提供全部工具按钮（标注快捷键），点击与键盘等价；
 ##   左上状态面板显示当前工具/方向/楼层/视角，动作行有旋转、切换店铺、调试自由视角（V）、鸟瞰/俯视（F）、切层（Q/E）、暂停；
 ##   调试自由视角（V）：独立透视相机，WASD 沿视线移动、Q/E 升降、Shift 加速、右键拖拽转向、滚轮调速，用于检查楼梯与上层楼面衔接；
@@ -64,6 +66,11 @@ const PREFAB_STAIRS: PackedScene = preload("res://src/prefabs/retail/stairs.tscn
 const PREFAB_STAIRS_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_opening.tscn")
 const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_with_holes.tres")
 const PREFAB_ELEVATOR: PackedScene = preload("res://src/prefabs/retail/elevator.tscn")
+const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
+const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wall_2.tscn")
+const PREFAB_MALL_WALL_4: PackedScene = preload("res://src/prefabs/mall/mall_wall_4.tscn")
+const PREFAB_MALL_DOOR: PackedScene = preload("res://src/prefabs/mall/mall_door.tscn")
+const PREFAB_MALL_COLUMN: PackedScene = preload("res://src/prefabs/mall/mall_column.tscn")
 
 ## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
 const CLICK_DRAG_TOLERANCE := 6.0
@@ -81,12 +88,17 @@ const TOOLS := {
 	"shop_toast": {"name": "吐司小铺", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "toast_shop"},
 	"stairs": {"name": "楼梯间", "kind": Protocol.TILE_STAIRS, "dir": Protocol.DIR_NORTH},
 	"elevator": {"name": "电梯", "kind": Protocol.TILE_ELEVATOR, "dir": Protocol.DIR_NONE},
+	"wall": {"name": "墙体 1格", "kind": Protocol.TILE_WALL, "dir": Protocol.DIR_NORTH},
+	"wall_2": {"name": "墙体 2格", "kind": Protocol.TILE_WALL_2, "dir": Protocol.DIR_NORTH},
+	"wall_4": {"name": "墙体 4格", "kind": Protocol.TILE_WALL_4, "dir": Protocol.DIR_NORTH},
+	"door": {"name": "门", "kind": Protocol.TILE_DOOR, "dir": Protocol.DIR_NORTH},
+	"column": {"name": "承重柱", "kind": Protocol.TILE_COLUMN, "dir": Protocol.DIR_NONE},
 	"demolish": {"name": "拆除", "kind": -1, "dir": Protocol.DIR_NONE},
 }
 ## 店铺工具循环顺序（按 T 切换）。
 const SHOP_TOOL_ORDER := ["shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]
 ## 工具栏 UI 里的工具顺序与每个按钮上标注的快捷键。
-const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "demolish"]
+const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 const TOOL_HOTKEYS := {
 	"belt": "1",
 	"splitter": "2",
@@ -100,6 +112,11 @@ const TOOL_HOTKEYS := {
 	"shop_toast": "T",
 	"stairs": "9",
 	"elevator": "L",
+	"wall": "Z",
+	"wall_2": "C",
+	"wall_4": "B",
+	"door": "H",
+	"column": "K",
 	"demolish": "5 / X",
 }
 ## select_tool 的别名（方便快捷键/脚本使用直观名称）。
@@ -122,6 +139,13 @@ const TOOL_ALIASES := {
 	"stairwell": "stairs",
 	"lift": "elevator",
 	"elevators": "elevator",
+	"wall_1": "wall",
+	"wall1": "wall",
+	"wall2": "wall_2",
+	"wall4": "wall_4",
+	"doorway": "door",
+	"pillar": "column",
+	"pillars": "column",
 }
 
 const TICKS_PER_SECOND := 10.0
@@ -365,6 +389,17 @@ func get_tool_dir_name() -> String:
 	var tk: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
 	if tk == Protocol.TILE_VERTICAL_BELT:
 		return "下" if _tool_dir == Protocol.VERT_DOWN else "上"
+	if tk == Protocol.TILE_WALL or tk == Protocol.TILE_WALL_2 or tk == Protocol.TILE_WALL_4 or tk == Protocol.TILE_DOOR:
+		match _tool_dir:
+			Protocol.DIR_NORTH:
+				return "北边（横墙）"
+			Protocol.DIR_EAST:
+				return "东边（竖墙）"
+			Protocol.DIR_SOUTH:
+				return "南边（横墙）"
+			Protocol.DIR_WEST:
+				return "西边（竖墙）"
+		return "—"
 	if tk == Protocol.TILE_STAIRS:
 		var arrow := "—"
 		match _tool_dir:
@@ -516,7 +551,7 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
 	if floor_i >= 0 and floor_i < _floor_roots.size():
 		var fr: Node3D = _floor_roots[floor_i]
-		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "Elevator_"]:
+		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "Elevator_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_"]:
 			var n := fr.get_node_or_null(prefix + suffix)
 			if n != null:
 				fr.remove_child(n)
@@ -796,6 +831,8 @@ func _set_hover(cell: Vector2i) -> void:
 	node.position = Vector3(local.x, float(f) * _story, local.z)
 	if kind == Protocol.TILE_STAIRS:
 		_stairs_visual_transform(node, node.position, dir)
+	elif _is_wall_like_kind(kind):
+		_wall_visual_transform(node, node.position, kind, dir)
 	_ensure_hover_root()
 	_hover_root.add_child(node)
 	_hover_node = node
@@ -853,6 +890,16 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 		node = PREFAB_STAIRS.instantiate() as Node3D
 	elif kind == Protocol.TILE_ELEVATOR:
 		node = PREFAB_ELEVATOR.instantiate() as Node3D
+	elif kind == Protocol.TILE_WALL:
+		node = PREFAB_MALL_WALL_1.instantiate() as Node3D
+	elif kind == Protocol.TILE_WALL_2:
+		node = PREFAB_MALL_WALL_2.instantiate() as Node3D
+	elif kind == Protocol.TILE_WALL_4:
+		node = PREFAB_MALL_WALL_4.instantiate() as Node3D
+	elif kind == Protocol.TILE_DOOR:
+		node = PREFAB_MALL_DOOR.instantiate() as Node3D
+	elif kind == Protocol.TILE_COLUMN:
+		node = PREFAB_MALL_COLUMN.instantiate() as Node3D
 	if node == null:
 		return null
 	if kind == Protocol.TILE_VERTICAL_BELT and node.has_method("configure"):
@@ -999,7 +1046,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 L 电梯 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 L 电梯 Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1061,6 +1108,8 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			_spawn_stairs(floor_i, cell, local_pos, sdir)
 		Protocol.TILE_ELEVATOR:
 			_spawn_plain(PREFAB_ELEVATOR, floor_i, local_pos, "Elevator_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
+			_spawn_wall(floor_i, cell, local_pos, kind, dir)
 		Protocol.TILE_VERTICAL_BELT:
 			if dir == Protocol.VERT_DOWN:
 				# 下行段：竖井下格（传送带方格 + 方形立柱）画在下一层同坐标（F-1 层），本层（上格）画正方形开口。
@@ -1202,6 +1251,79 @@ func _spawn_stairs(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -
 		return
 	node.name = "Stairs_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
 	_stairs_visual_transform(node, local_pos, dir)
+	_floor_roots[floor_i].add_child(node)
+
+## 墙体 / 门 / 承重柱工具格子判定。
+func _is_wall_like_kind(kind: int) -> bool:
+	return kind == Protocol.TILE_WALL or kind == Protocol.TILE_WALL_2 or kind == Protocol.TILE_WALL_4 or kind == Protocol.TILE_DOOR or kind == Protocol.TILE_COLUMN
+
+## 墙体 / 门长度（格）：1 / 2 / 4；门 1；承重柱 1。
+func _wall_length(kind: int) -> int:
+	match kind:
+		Protocol.TILE_WALL_2:
+			return 2
+		Protocol.TILE_WALL_4:
+			return 4
+	return 1
+
+func _wall_prefab(kind: int) -> PackedScene:
+	match kind:
+		Protocol.TILE_WALL_2:
+			return PREFAB_MALL_WALL_2
+		Protocol.TILE_WALL_4:
+			return PREFAB_MALL_WALL_4
+		Protocol.TILE_DOOR:
+			return PREFAB_MALL_DOOR
+		Protocol.TILE_COLUMN:
+			return PREFAB_MALL_COLUMN
+	return PREFAB_MALL_WALL_1
+
+func _wall_node_prefix(kind: int) -> String:
+	match kind:
+		Protocol.TILE_WALL_2:
+			return "Wall2"
+		Protocol.TILE_WALL_4:
+			return "Wall4"
+		Protocol.TILE_DOOR:
+			return "Door"
+		Protocol.TILE_COLUMN:
+			return "Column"
+	return "Wall"
+
+## 墙体 / 门 / 柱视觉变换（anchor_pos 为锚点格中心的世界/楼层局部坐标，含楼层 y）：
+## 预制体本地沿 +X 延伸、厚度沿 Z（原点在墙中心）。dir 表示贴哪条格边：
+##   - N/S：横墙（长 L 沿 X），中心 = 锚点 + ((L-1)/2, 0, ∓0.5)，yaw 0；
+##   - E/W：竖墙（长 L 沿 Z），中心 = 锚点 + (±0.5, 0, (L-1)/2)，yaw +90°；
+##   - 承重柱：1×1 居中，无旋转。
+func _wall_visual_transform(node: Node3D, anchor_pos: Vector3, kind: int, dir: int) -> void:
+	if kind == Protocol.TILE_COLUMN:
+		node.position = anchor_pos
+		node.rotation.y = 0.0
+		return
+	var length := _wall_length(kind)
+	var half_span := float(length - 1) * 0.5
+	match dir:
+		Protocol.DIR_EAST:
+			node.position = anchor_pos + Vector3(0.5, 0.0, half_span)
+			node.rotation.y = PI * 0.5
+		Protocol.DIR_WEST:
+			node.position = anchor_pos + Vector3(-0.5, 0.0, half_span)
+			node.rotation.y = PI * 0.5
+		Protocol.DIR_SOUTH:
+			node.position = anchor_pos + Vector3(half_span, 0.0, 0.5)
+			node.rotation.y = 0.0
+		_:
+			node.position = anchor_pos + Vector3(half_span, 0.0, -0.5)
+			node.rotation.y = 0.0
+
+func _spawn_wall(floor_i: int, cell: Vector2i, local_pos: Vector3, kind: int, dir: int) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := _wall_prefab(kind).instantiate() as Node3D
+	if node == null:
+		return
+	node.name = "%s_%d_%d_%d" % [_wall_node_prefix(kind), floor_i + 1, cell.x, cell.y]
+	_wall_visual_transform(node, local_pos, kind, dir)
 	_floor_roots[floor_i].add_child(node)
 
 ## 店铺预制体：按店铺类型 configure（配色 / 陈列商品），根节点绕 Y 旋转到 dir 朝向（本地 +X = 店门方向）。
@@ -1453,6 +1575,21 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_L:
 				select_tool("elevator")
+				_mark_handled()
+			KEY_Z:
+				select_tool("wall")
+				_mark_handled()
+			KEY_C:
+				select_tool("wall_2")
+				_mark_handled()
+			KEY_B:
+				select_tool("wall_4")
+				_mark_handled()
+			KEY_H:
+				select_tool("door")
+				_mark_handled()
+			KEY_K:
+				select_tool("column")
 				_mark_handled()
 			KEY_T:
 				cycle_shop_type()

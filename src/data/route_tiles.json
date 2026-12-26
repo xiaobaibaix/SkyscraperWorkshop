@@ -8,6 +8,11 @@
     { "id": "auto_checkout", "name": "自动收银机", "cost": 120, "capacity": 0, "per_minute": 15 },
     { "id": "npc_floor", "name": "步行街地板", "cost": 3, "capacity": 0 },
     { "id": "stairs", "name": "楼梯间", "cost": 80, "capacity": 0 },
-    { "id": "elevator", "name": "电梯", "cost": 150, "capacity": 0 }
+    { "id": "elevator", "name": "电梯", "cost": 150, "capacity": 0 },
+    { "id": "wall", "name": "墙体 1格", "cost": 12, "capacity": 0 },
+    { "id": "wall_2", "name": "墙体 2格", "cost": 24, "capacity": 0 },
+    { "id": "wall_4", "name": "墙体 4格", "cost": 48, "capacity": 0 },
+    { "id": "door", "name": "门", "cost": 40, "capacity": 0 },
+    { "id": "column", "name": "承重柱", "cost": 30, "capacity": 0 }
   ]
 }
