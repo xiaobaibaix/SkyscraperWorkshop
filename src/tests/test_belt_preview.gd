@@ -1088,6 +1088,30 @@ func test_belt_preview_bridge_tool() -> void:
 	ok(f2.get_node_or_null("BridgeSpan_2_38_22") == null, "BridgeSpan_2_38_22 node removed")
 	ok(f2.get_node_or_null("BridgeDown_2_39_22") == null, "BridgeDown_2_39_22 node removed")
 	ok(f2.get_node_or_null("Belt_2_37_22") != null and f2.get_node_or_null("Belt_2_38_22") != null, "belts under the removed span-2 bridge stay")
+	# 回归：跨 2 格时「跨 1 格的落点」被带占着、实际落点空闲 —— 放置预检必须带上 span，否则会被误判为 occupied
+	inst.select_tool("belt")
+	ok(inst.place_at(Vector2i(36, 13), 1), "belt at 2F (36,13) sits where the span-1 landing would be")
+	ok(inst.place_at(Vector2i(36, 14), 1), "belt at 2F (36,14)")
+	inst.select_tool("bridge_belt")
+	inst.rotate_tool()  # east -> south
+	inst.rotate_tool()  # south -> west
+	inst.rotate_tool()  # west -> north
+	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "bridge tool facing north")
+	inst.set_bridge_span(2)
+	ok(inst.place_at(Vector2i(36, 15)), "span-2 bridge places north from (36,15) even though the span-1 landing (36,13) is a belt")
+	eq(int(grid.get_kind(1, Vector2i(36, 15))), Protocol.TILE_BRIDGE_BELT, "north bridge anchor at (36,15)")
+	eq(int(grid.get_kind(1, Vector2i(36, 12))), Protocol.TILE_BRIDGE_BELT, "north bridge landing at (36,12)")
+	eq(int(grid.get_kind(1, Vector2i(36, 13))), Protocol.TILE_BELT, "belt (36,13) passes under the span")
+	eq(int(grid.get_kind(1, Vector2i(36, 14))), Protocol.TILE_BELT, "belt (36,14) passes under the span")
+	ok(f2.get_node_or_null("BridgeUp_2_36_15") != null, "BridgeUp_2_36_15 spawned")
+	ok(f2.get_node_or_null("BridgeSpan_2_36_14") != null, "BridgeSpan_2_36_14 spawned over (36,14)")
+	ok(f2.get_node_or_null("BridgeSpan_2_36_13") != null, "BridgeSpan_2_36_13 spawned over (36,13)")
+	ok(f2.get_node_or_null("BridgeDown_2_36_12") != null, "BridgeDown_2_36_12 spawned at the landing (36,12)")
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(36, 12), 1), "demolish the north span-2 bridge")
+	ok(f2.get_node_or_null("BridgeUp_2_36_15") == null and f2.get_node_or_null("BridgeDown_2_36_12") == null, "north bridge pieces removed")
+	ok(inst.demolish_at(Vector2i(36, 13), 1), "demolish belt (36,13)")
+	ok(inst.demolish_at(Vector2i(36, 14), 1), "demolish belt (36,14)")
 	# 清理其它测试对象
 	ok(inst.demolish_at(Vector2i(45, 16), 1), "demolish belt under first bridge")
 	ok(inst.demolish_at(Vector2i(45, 19), 1), "demolish belt under second bridge")

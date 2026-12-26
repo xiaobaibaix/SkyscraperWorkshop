@@ -281,10 +281,10 @@ func place_at(cell: Vector2i, floor: int = -1) -> bool:
 	var f: int = floor if floor >= 0 else _current_floor()
 	if f < 0 or f >= _floors:
 		return false
-	var chk = _grid.can_place(f, cell, kind, _tool_dir, {})
+	var meta := _tool_meta(kind)
+	var chk = _grid.can_place(f, cell, kind, _tool_dir, meta)
 	if not (chk is Dictionary) or not bool((chk as Dictionary).get("ok", false)):
 		return false
-	var meta := _tool_meta(kind)
 	_world.queue_command(Protocol.CMD_PLACE_TILE, {
 		"floor": f,
 		"cell": cell,
