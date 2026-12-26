@@ -292,7 +292,7 @@ func test_preview_default_shops_entrances_and_buy_npc_ui() -> void:
 				n_entrance += 1
 			elif k == Protocol.TILE_EXIT:
 				n_exit += 1
-	eq(n_shop, 32, "8 default shops occupy 32 cells ((4+2+4+6) cells x 2)")
+	eq(n_shop, 54, "8 default shops occupy 54 cells ((6+6+7+8) cells x 2)")
 	for sid in ["bakery", "toast_shop", "cake_shop", "dessert_shop"]:
 		ok(shop_types.has(sid), "default layout includes shop type %s" % sid)
 	eq(n_entrance, 3, "three default entrances at main/east/west gates")

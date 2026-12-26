@@ -1263,11 +1263,21 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 		var s_why := _check_footprint_cells(floor, s_new, k, s_occ)
 		if s_why != "":
 			return s_why
-		for fc in _shop_frontage_at(s_anchor, s_nd, s_sid):
-			if not in_bounds(floor, fc) or get_kind(floor, fc) != Protocol.TILE_NPC_FLOOR:
-				return "needs_walkway"
 		var s_kind_p: PackedByteArray = f["kind"]
 		var s_occ_p: PackedInt32Array = f["occupant"]
+		# 新朝向的临街格必须是步行街地板；如果该格正好属于旧 footprint（旋转后会被腾空），
+		# 旋转完成后把它自动补成步行街地板，这样大店铺原地旋转 90° 也能保持临街可达。
+		var frontage_to_walkway: Array[Vector2i] = []
+		for fc in _shop_frontage_at(s_anchor, s_nd, s_sid):
+			if not in_bounds(floor, fc):
+				return "needs_walkway"
+			var fk := get_kind(floor, fc)
+			if fk == Protocol.TILE_NPC_FLOOR:
+				continue
+			if fk == Protocol.TILE_SHOP and get_occupant(floor, fc) == s_occ:
+				frontage_to_walkway.append(fc)
+				continue
+			return "needs_walkway"
 		for oc in s_old:
 			if in_bounds(floor, oc):
 				var oi: int = oc.y * w + oc.x
@@ -1280,6 +1290,13 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			s_kind_p[ni] = Protocol.TILE_SHOP
 			dir_p[ni] = s_nd
 			s_occ_p[ni] = s_occ
+		for fc2 in frontage_to_walkway:
+			if in_bounds(floor, fc2):
+				var fi2: int = fc2.y * w + fc2.x
+				if s_kind_p[fi2] == Protocol.TILE_EMPTY:
+					s_kind_p[fi2] = Protocol.TILE_NPC_FLOOR
+					dir_p[fi2] = Protocol.DIR_NONE
+					s_occ_p[fi2] = 0
 		f["kind"] = s_kind_p
 		f["dir"] = dir_p
 		f["occupant"] = s_occ_p

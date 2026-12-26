@@ -47,14 +47,14 @@ func _setup_street(w, with_cake_shop: bool = false) -> void:
 	var g = _grid(w)
 	ok(g.reset_layout([Vector2i(12, 8)]), "reset layout")
 	ok(g.place(0, Vector2i(1, 4), Protocol.TILE_ENTRANCE, Protocol.DIR_NONE), "place entrance")
-	for x in range(2, 8):
+	for x in range(2, 9):
 		ok(g.place(0, Vector2i(x, 4), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE), "place walkway %d" % x)
-	ok(g.place(0, Vector2i(8, 4), Protocol.TILE_EXIT, Protocol.DIR_NONE), "place exit")
-	# 面包店（朝南，临街格 (2,4)(3,4)）
-	ok(g.place(0, Vector2i(3, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}), "place bakery")
+	ok(g.place(0, Vector2i(9, 4), Protocol.TILE_EXIT, Protocol.DIR_NONE), "place exit")
+	# 面包店 3×2（朝南，锚点 (4,3)，临街格 (2,4)(3,4)(4,4)）
+	ok(g.place(0, Vector2i(4, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}), "place bakery")
 	if with_cake_shop:
-		# 蛋糕店 L 形（朝南，临街格 (5,4)(6,4)）
-		ok(g.place(0, Vector2i(6, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "cake_shop"}), "place cake shop")
+		# 蛋糕店 L 形 3×3（朝南，锚点 (8,3)，临街格 (6,4)(7,4)(8,4)）
+		ok(g.place(0, Vector2i(8, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "cake_shop"}), "place cake shop")
 
 func _stock(w, shop_cell: Vector2i, item_type: String, count: int) -> void:
 	var s7 = _s7(w)
@@ -165,7 +165,7 @@ func test_ai_npc_lifecycle_picks_stocked_shop_and_leaves() -> void:
 	if sales.size() == 1:
 		var sp: Dictionary = (sales[0] as Dictionary)["payload"]
 		eq(String(sp.get("shop", "")), "bakery", "sale came from the stocked bakery")
-		eq(sp.get("cell", Vector2i.ZERO), Vector2i(3, 3), "sale anchor cell")
+		eq(sp.get("cell", Vector2i.ZERO), Vector2i(4, 3), "sale anchor cell")
 	eq(lefts.size(), 1, "AI NPC left after shopping")
 	if lefts.size() == 1:
 		var lp: Dictionary = (lefts[0] as Dictionary)["payload"]
@@ -200,7 +200,7 @@ func test_ai_npc_ignores_out_of_stock_shop_and_price_too_high() -> void:
 	econ._price_mults["bread"] = 1.3
 	var st = s12._act_pick_shop({"npc": rec})
 	eq(st, BT.SUCCESS, "pick shop succeeds with an affordable in-stock shop")
-	eq(rec.get("target_shop_cell", Vector2i.ZERO), Vector2i(6, 3), "chooses cake shop because bread price exceeds tolerance")
+	eq(rec.get("target_shop_cell", Vector2i.ZERO), Vector2i(8, 3), "chooses cake shop because bread price exceeds tolerance")
 	eq(String(rec.get("target_item", "")), "cake", "targets cake")
 	# 2) 把蛋糕价格也调高到 1.3 倍（28.6 > 22）→ 无店可买，shopping_left 清零
 	econ._price_mults["cake"] = 1.3

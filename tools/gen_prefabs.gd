@@ -573,13 +573,13 @@ func _gen_npc_walkway() -> void:
 func _gen_shop() -> void:
 	var defs: Array = [
 		{"file": "retail/shop.tscn", "root": "Shop", "shop_id": "bakery",
-			"fp": [[0, 0], [1, 0], [0, 1], [1, 1]]},
-		{"file": "retail/shop_toast.tscn", "root": "ShopToast", "shop_id": "toast_shop",
-			"fp": [[0, 0], [0, 1]]},
-		{"file": "retail/shop_cake.tscn", "root": "ShopCake", "shop_id": "cake_shop",
-			"fp": [[0, 0], [1, 0], [0, 1], [0, 2]]},
-		{"file": "retail/shop_dessert.tscn", "root": "ShopDessert", "shop_id": "dessert_shop",
 			"fp": [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]},
+		{"file": "retail/shop_toast.tscn", "root": "ShopToast", "shop_id": "toast_shop",
+			"fp": [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]]},
+		{"file": "retail/shop_cake.tscn", "root": "ShopCake", "shop_id": "cake_shop",
+			"fp": [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2]]},
+		{"file": "retail/shop_dessert.tscn", "root": "ShopDessert", "shop_id": "dessert_shop",
+			"fp": [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1]]},
 	]
 	for d in defs:
 		_gen_shop_prefab(String(d["root"]), String(d["file"]), String(d["shop_id"]), d["fp"])

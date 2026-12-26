@@ -17,13 +17,13 @@
     },
     {
       "floor": 0,
-      "cell": [19, 3],
+      "cell": [18, 2],
       "items": ["bread"],
       "interval_ticks": 14
     },
     {
       "floor": 0,
-      "cell": [19, 8],
+      "cell": [19, 6],
       "items": ["bread"],
       "interval_ticks": 14
     },
@@ -35,13 +35,13 @@
     },
     {
       "floor": 0,
-      "cell": [19, 34],
+      "cell": [19, 33],
       "items": ["bread", "cake"],
       "interval_ticks": 12
     },
     {
       "floor": 0,
-      "cell": [60, 3],
+      "cell": [61, 3],
       "items": ["bread"],
       "interval_ticks": 14
     },
@@ -59,7 +59,7 @@
     },
     {
       "floor": 0,
-      "cell": [60, 31],
+      "cell": [60, 33],
       "items": ["bread", "cake"],
       "interval_ticks": 12
     }
@@ -142,21 +142,21 @@
     {"floor": 0, "cell": [0, 24], "kind": "entrance", "dir": "east"},
     {"floor": 0, "cell": [24, 0], "kind": "exit", "dir": "north"},
     {"floor": 0, "cell": [56, 0], "kind": "exit", "dir": "north"},
-    {"floor": 0, "cell": [21, 3], "kind": "shop", "dir": "east", "shop": "toast_shop"},
-    {"floor": 0, "cell": [19, 3], "kind": "belt", "dir": "east"},
-    {"floor": 0, "cell": [21, 8], "kind": "shop", "dir": "east", "shop": "bakery"},
-    {"floor": 0, "cell": [19, 8], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 2], "kind": "shop", "dir": "east", "shop": "toast_shop"},
+    {"floor": 0, "cell": [18, 2], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 6], "kind": "shop", "dir": "east", "shop": "bakery"},
+    {"floor": 0, "cell": [19, 6], "kind": "belt", "dir": "east"},
     {"floor": 0, "cell": [21, 29], "kind": "shop", "dir": "east", "shop": "cake_shop"},
     {"floor": 0, "cell": [18, 29], "kind": "belt", "dir": "east"},
-    {"floor": 0, "cell": [21, 34], "kind": "shop", "dir": "east", "shop": "dessert_shop"},
-    {"floor": 0, "cell": [19, 34], "kind": "belt", "dir": "east"},
+    {"floor": 0, "cell": [21, 33], "kind": "shop", "dir": "east", "shop": "dessert_shop"},
+    {"floor": 0, "cell": [19, 33], "kind": "belt", "dir": "east"},
     {"floor": 0, "cell": [58, 3], "kind": "shop", "dir": "west", "shop": "toast_shop"},
-    {"floor": 0, "cell": [60, 3], "kind": "belt", "dir": "west"},
+    {"floor": 0, "cell": [61, 3], "kind": "belt", "dir": "west"},
     {"floor": 0, "cell": [58, 7], "kind": "shop", "dir": "west", "shop": "bakery"},
     {"floor": 0, "cell": [60, 7], "kind": "belt", "dir": "west"},
     {"floor": 0, "cell": [58, 11], "kind": "shop", "dir": "west", "shop": "cake_shop"},
     {"floor": 0, "cell": [61, 11], "kind": "belt", "dir": "west"},
-    {"floor": 0, "cell": [58, 31], "kind": "shop", "dir": "west", "shop": "dessert_shop"},
-    {"floor": 0, "cell": [60, 31], "kind": "belt", "dir": "west"}
+    {"floor": 0, "cell": [58, 33], "kind": "shop", "dir": "west", "shop": "dessert_shop"},
+    {"floor": 0, "cell": [60, 33], "kind": "belt", "dir": "west"}
   ]
 }

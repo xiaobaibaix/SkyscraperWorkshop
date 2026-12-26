@@ -1,7 +1,7 @@
 extends "res://src/tests/test_base.gd"
 ## 商场店铺 / NPC 步行街地板 / 楼梯间 / 电梯测试：
 ##   - 数据：machines.json 店铺定义（sells / capacity / footprint 不同面积与形状）、route_tiles.json；
-##   - 预制体：shop（面包店 2×2）/ shop_toast（1×2）/ shop_cake（L 形）/ shop_dessert（3×2）/ npc_walkway /
+##   - 预制体：shop（面包店 3×2）/ shop_toast（2×3）/ shop_cake（3×3 L 形）/ shop_dessert（4×2）/ npc_walkway /
 ##     stairs（2×3）/ stairs_opening（2×3 楼板开口）/ elevator；
 ##   - S1 放置规则：多格店铺 footprint 与全部临街格、旋转重校验、2×3 楼梯间与上一层 openings（去掉楼板）、
 ##     上层占用拒绝、电梯相邻楼层、存档；
@@ -153,13 +153,16 @@ func test_shop_data_and_prefabs() -> void:
 	eq(reg.get_machine("toast_shop")["sells"], ["bread"], "toast shop also sells bread (same product, different shop)")
 	eq(reg.get_machine("cake_shop")["sells"], ["cake"], "cake shop sells cake")
 	eq(reg.get_machine("dessert_shop")["sells"], ["bread", "cake"], "dessert shop sells both")
-	eq(int(sizes["bakery"]), 4, "bakery 2x2 = 4 cells")
-	eq(int(sizes["toast_shop"]), 2, "toast shop 1x2 = 2 cells")
-	eq(int(sizes["cake_shop"]), 4, "cake shop L-shape = 4 cells")
-	eq(int(sizes["dessert_shop"]), 6, "dessert shop 3x2 = 6 cells")
-	# 形状不同：蛋糕店 footprint 不是完整矩形（2 宽 3 深缺两角）
+	eq(int(sizes["bakery"]), 6, "bakery 3x2 = 6 cells")
+	eq(int(sizes["toast_shop"]), 6, "toast shop 2x3 = 6 cells")
+	eq(int(sizes["cake_shop"]), 7, "cake shop L-shape = 7 cells")
+	eq(int(sizes["dessert_shop"]), 8, "dessert shop 4x2 = 8 cells")
+	# 比例：每种店铺都不小于 2×3 电梯竖井（6 格）
+	for sid in shops:
+		ok(int(sizes[sid]) >= 6, "%s is at least as large as the 2x3 elevator shaft" % sid)
+	# 形状不同：蛋糕店 footprint 不是完整矩形（3 宽 3 深缺两角）
 	var cake_fp: Array = reg.get_machine("cake_shop")["footprint"]
-	ok(cake_fp.size() == 4 and not cake_fp.has([1, 1]) and not cake_fp.has([1, 2]), "cake shop is L-shaped, not a rectangle")
+	ok(cake_fp.size() == 7 and not cake_fp.has([1, 2]) and not cake_fp.has([2, 2]), "cake shop is L-shaped, not a rectangle")
 	ok(int(reg.get_route_tile("npc_floor")["cost"]) > 0, "npc_floor cost")
 	ok(int(reg.get_route_tile("stairs")["cost"]) > 0, "stairs cost")
 	ok(int(reg.get_route_tile("elevator")["cost"]) > 0, "elevator cost")
@@ -174,13 +177,13 @@ func test_shop_data_and_prefabs() -> void:
 			if inst is Node3D:
 				inst.free()
 
-	# 面包店预制体（retail/shop.tscn）：2×2 四块地板，本地 +X 是店门，-X 是后侧进货口；configure 切换商品陈列
+	# 面包店预制体（retail/shop.tscn）：3×2 六块地板，本地 +X 是店门，-X 是后侧进货口；configure 切换商品陈列
 	var sp = load(SHOP_PREFAB)
 	if sp is PackedScene:
 		var shop = (sp as PackedScene).instantiate() as Node3D
 		ok(shop != null and shop.has_method("configure"), "shop prefab has configure")
 		if shop != null:
-			eq(_prefix_nodes_visible(shop, "Base").size(), 4, "bakery prefab has 4 floor cells (2x2)")
+			eq(_prefix_nodes_visible(shop, "Base").size(), 6, "bakery prefab has 6 floor cells (3x2)")
 			ok(shop.get_node_or_null("InputPort") is MeshInstance3D, "shop has InputPort")
 			ok(shop.get_node_or_null("AccentCounter") is MeshInstance3D, "shop has AccentCounter")
 			ok(shop.get_node_or_null("AccentAwning") is MeshInstance3D, "shop has AccentAwning")
@@ -203,8 +206,8 @@ func test_shop_data_and_prefabs() -> void:
 					wall_top = maxf(wall_top, (c as Node3D).position.y + bm_c.size.y * 0.5)
 			ok(header_found, "shop has FrontHeader above the counter")
 			ok(absf(wall_top - 1.56) < 0.02, "shop walls/header reach ceiling height 1.56, got %.3f" % wall_top)
-			ok(_prefix_nodes_visible(shop, "Product_Bread").size() == 2, "bakery has bread displays on both front cells")
-			ok(_prefix_nodes_visible(shop, "Product_Cake").size() == 2, "bakery prefab also carries cake display nodes (hidden by configure)")
+			ok(_prefix_nodes_visible(shop, "Product_Bread").size() == 3, "bakery has bread displays on all three front cells")
+			ok(_prefix_nodes_visible(shop, "Product_Cake").size() == 3, "bakery prefab also carries cake display nodes (hidden by configure)")
 			shop.call("configure", "bakery")
 			ok(_all_visible(shop, "Product_Bread"), "bakery shows bread")
 			ok(_all_hidden(shop, "Product_Cake"), "bakery hides cake")
@@ -216,7 +219,7 @@ func test_shop_data_and_prefabs() -> void:
 			shop.free()
 
 	# 其它店铺预制体：各自面积 / 形状不同
-	var shapes := [[SHOP_TOAST_PREFAB, 2], [SHOP_CAKE_PREFAB, 4], [SHOP_DESSERT_PREFAB, 6]]
+	var shapes := [[SHOP_TOAST_PREFAB, 6], [SHOP_CAKE_PREFAB, 7], [SHOP_DESSERT_PREFAB, 8]]
 	for s in shapes:
 		var pk = load(String(s[0]))
 		if pk is PackedScene:
@@ -430,54 +433,54 @@ func test_grid_npc_floor_shop_stairs_elevator_rules() -> void:
 	not_ok(g.rotate(0, Vector2i(1, 4)), "npc floor not rotatable")
 	eq(g.get_tile_cost(Protocol.TILE_NPC_FLOOR), 3, "npc floor cost from route_tiles")
 
-	# 面包店 2×2：没有临街步行街 → needs_walkway；未知店铺 → unknown_shop
+	# 面包店 3×2：没有临街步行街 → needs_walkway；未知店铺 → unknown_shop
 	eq(String(g.can_place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}).get("reason", "")), "needs_walkway", "shop without walkway rejected")
 	eq(String(g.can_place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "nope"}).get("reason", "")), "unknown_shop", "unknown shop rejected")
 	eq(String(g.can_place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_EAST, {"shop": "bakery"}).get("reason", "")), "needs_walkway", "walkway must be in front, not beside/behind")
-	# 朝南的 2×2 面包店锚点 (3,1)：占用 (3,1)(2,1)(3,0)(2,0)，临街格 (3,2)(2,2)
+	# 朝南的 3×2 面包店锚点 (3,1)：占用 x=1..3, y=0..1，临街格 (3,2)(2,2)(1,2)
 	ok(g.place(0, Vector2i(3, 2), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE), "walkway (3,2)")
 	ok(g.place(0, Vector2i(2, 2), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE), "walkway (2,2)")
+	eq(String(g.can_place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}).get("reason", "")), "needs_walkway", "only two of three frontage cells covered is not enough")
+	ok(g.place(0, Vector2i(1, 2), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE), "walkway (1,2)")
 	ok(bool(g.can_place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}).get("ok", false)), "shop facing walkway can place")
 	ok(g.place(0, Vector2i(3, 1), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}), "shop places")
 	eq(g.get_kind(0, Vector2i(3, 1)), Protocol.TILE_SHOP)
-	eq(g.get_kind(0, Vector2i(2, 0)), Protocol.TILE_SHOP, "footprint extends 2x2 behind the anchor")
-	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_EMPTY, "cell outside footprint stays empty")
+	eq(g.get_kind(0, Vector2i(1, 0)), Protocol.TILE_SHOP, "footprint extends 3x2 behind the anchor")
+	eq(g.get_kind(0, Vector2i(0, 1)), Protocol.TILE_EMPTY, "cell outside footprint stays empty")
 	eq(g.get_dir(0, Vector2i(2, 0)), Protocol.DIR_SOUTH, "dir stored on every footprint cell")
 	eq(g.get_anchor(0, Vector2i(2, 0)), Vector2i(3, 1), "non-anchor cell resolves to anchor")
 	var bcells: Array[Vector2i] = g.get_cells(0, Vector2i(2, 0))
-	eq(bcells.size(), 4, "bakery occupies 4 cells")
-	ok(_cells_contain(bcells, Vector2i(3, 1)) and _cells_contain(bcells, Vector2i(2, 0)), "get_cells returns full 2x2 footprint")
+	eq(bcells.size(), 6, "bakery occupies 6 cells")
+	ok(_cells_contain(bcells, Vector2i(3, 1)) and _cells_contain(bcells, Vector2i(1, 0)), "get_cells returns full 3x2 footprint")
 	eq(g.get_shop_id(0, Vector2i(2, 0)), "bakery", "shop id from meta via non-anchor cell")
 	eq(g.get_meta(0, Vector2i(2, 0)).get("shop", ""), "bakery", "meta readable from non-anchor cell")
 	eq(g.get_tile_cost(Protocol.TILE_SHOP, {"shop": "bakery"}), 120, "shop cost from machines.json")
-	# 旋转：2×2 绕锚点转到西侧，新临街格落在旧店铺格上（不是步行街）→ 拒绝
-	not_ok(g.rotate(0, Vector2i(3, 1)), "rotating 2x2 shop whose new frontage is not walkway is rejected")
+	# 旋转：3×2 绕锚点转到西侧需要 y=-1（越界）→ 拒绝
+	not_ok(g.rotate(0, Vector2i(3, 1)), "rotating 3x2 shop out of bounds is rejected")
 	eq(g.get_dir(0, Vector2i(3, 1)), Protocol.DIR_SOUTH, "direction unchanged after rejected rotate")
 
-	# 蛋糕店 L 形（4 格）：锚点 (8,3) 朝南 → (8,3)(7,3)(8,2)(8,1)，(7,2) 是缺角
-	ok(g.place(0, Vector2i(8, 4), Protocol.TILE_NPC_FLOOR), "walkway (8,4)")
-	ok(g.place(0, Vector2i(7, 4), Protocol.TILE_NPC_FLOOR), "walkway (7,4)")
+	# 蛋糕店 L 形（7 格，3×3 缺东南两角）：锚点 (8,3) 朝南 → x=6..8, y=2..3 + 尾格 (8,1)，(6,1)(7,1) 是缺角
+	for x in [8, 7, 6]:
+		ok(g.place(0, Vector2i(x, 4), Protocol.TILE_NPC_FLOOR), "walkway (%d,4)" % x)
 	ok(g.place(0, Vector2i(8, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "cake_shop"}), "L-shaped cake shop places")
 	eq(g.get_kind(0, Vector2i(8, 1)), Protocol.TILE_SHOP, "L tail cell (8,1) occupied")
-	eq(g.get_kind(0, Vector2i(7, 2)), Protocol.TILE_EMPTY, "L notch (7,2) stays empty")
-	eq(g.get_cells(0, Vector2i(8, 3)).size(), 4, "cake shop occupies 4 cells")
+	eq(g.get_kind(0, Vector2i(7, 1)), Protocol.TILE_EMPTY, "L notch (7,1) stays empty")
+	eq(g.get_kind(0, Vector2i(6, 1)), Protocol.TILE_EMPTY, "L notch (6,1) stays empty")
+	eq(g.get_cells(0, Vector2i(8, 3)).size(), 7, "cake shop occupies 7 cells")
 
-	# 甜品屋 3×2（6 格）：锚点 (12,3) 朝南 → x=10..12, y=2..3
-	for x in [12, 11, 10]:
+	# 甜品屋 4×2（8 格）：锚点 (12,3) 朝南 → x=9..12, y=2..3
+	for x in [12, 11, 10, 9]:
 		ok(g.place(0, Vector2i(x, 4), Protocol.TILE_NPC_FLOOR), "walkway (%d,4)" % x)
-	ok(g.place(0, Vector2i(12, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "dessert_shop"}), "3x2 dessert shop places")
-	eq(g.get_cells(0, Vector2i(10, 2)).size(), 6, "dessert shop occupies 6 cells")
-	eq(g.get_anchor(0, Vector2i(10, 2)), Vector2i(12, 3), "dessert shop anchor resolves from far corner")
+	ok(g.place(0, Vector2i(12, 3), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "dessert_shop"}), "4x2 dessert shop places")
+	eq(g.get_cells(0, Vector2i(9, 2)).size(), 8, "dessert shop occupies 8 cells")
+	eq(g.get_anchor(0, Vector2i(9, 2)), Vector2i(12, 3), "dessert shop anchor resolves from far corner")
 
-	# 吐司小铺 1×2：锚点 (14,6) 朝南 → (14,6)(14,5)，临街 (14,7)；旋转到朝西需要 (13,6) 为步行街
+	# 吐司小铺 2×3：锚点 (14,6) 朝南 → x=13..14, y=4..6，临街 (14,7)(13,7)
 	ok(g.place(0, Vector2i(14, 7), Protocol.TILE_NPC_FLOOR), "walkway (14,7)")
+	ok(g.place(0, Vector2i(13, 7), Protocol.TILE_NPC_FLOOR), "walkway (13,7)")
 	ok(g.place(0, Vector2i(14, 6), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "toast_shop"}), "toast shop places")
-	ok(g.place(0, Vector2i(13, 6), Protocol.TILE_NPC_FLOOR), "walkway (13,6) for rotation")
-	ok(g.rotate(0, Vector2i(14, 5)), "toast shop rotates to face west when west side is walkway")
-	eq(g.get_dir(0, Vector2i(14, 6)), Protocol.DIR_WEST, "toast shop rotated to west")
-	eq(g.get_kind(0, Vector2i(14, 5)), Protocol.TILE_EMPTY, "old second cell cleared after rotation")
-	eq(g.get_kind(0, Vector2i(15, 6)), Protocol.TILE_SHOP, "new second cell (15,6) occupied after rotation")
-	eq(g.get_meta(0, Vector2i(15, 6)).get("shop", ""), "toast_shop", "rotation preserves shop meta at anchor")
+	eq(g.get_cells(0, Vector2i(13, 4)).size(), 6, "toast shop occupies 2x3 = 6 cells")
+	eq(g.get_anchor(0, Vector2i(13, 4)), Vector2i(14, 6), "toast shop anchor resolves from far corner")
 
 	# 2×3 楼梯间：锚点 (4,6) → 占 x=4..5, y=6..8；上一层 (4..5, 6..8) 楼板去掉（openings）
 	ok(g.place(0, Vector2i(4, 6), Protocol.TILE_STAIRS, Protocol.DIR_NONE), "2x3 stairs place on floor 0")
@@ -565,12 +568,36 @@ func test_grid_npc_floor_shop_stairs_elevator_rules() -> void:
 	eq(g2.get_kind(0, Vector2i(2, 0)), Protocol.TILE_SHOP)
 	eq(g2.get_anchor(0, Vector2i(2, 0)), Vector2i(3, 1))
 	eq(g2.get_shop_id(0, Vector2i(2, 0)), "bakery")
-	eq(g2.get_kind(0, Vector2i(14, 6)), Protocol.TILE_SHOP)
-	eq(g2.get_dir(0, Vector2i(14, 6)), Protocol.DIR_WEST)
-	eq(g2.get_cells(0, Vector2i(10, 2)).size(), 6)
+	eq(g2.get_kind(0, Vector2i(13, 4)), Protocol.TILE_SHOP)
+	eq(g2.get_dir(0, Vector2i(14, 6)), Protocol.DIR_SOUTH)
+	eq(g2.get_cells(0, Vector2i(9, 2)).size(), 8)
 	ok(g2.is_stairwell_opening(1, Vector2i(10, 9)), "stairwell opening restored from save")
 	ok(not g2.is_stairwell_opening(1, Vector2i(4, 6)), "removed opening stays cleared after save")
 	eq(JSON.stringify(g2.to_dict()), JSON.stringify(snap), "save roundtrip equal")
+
+	# 大店铺原地旋转 90°：新临街格落在旧 footprint 里的部分自动补成步行街，其余新临街格必须已是步行街
+	var w_rot := _make_world()
+	var g_rot = _grid(w_rot)
+	ok(g_rot.reset_layout([Vector2i(12, 12)]), "reset 12x12 for shop rotation")
+	for x in range(0, 12):
+		ok(g_rot.place(0, Vector2i(x, 5), Protocol.TILE_NPC_FLOOR), "rotation walkway (%d,5)" % x)
+	# 3×2 面包店锚点 (5,4) 朝南 → x=3..5, y=3..4，临街 (3,5)(4,5)(5,5)
+	ok(g_rot.place(0, Vector2i(5, 4), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"}), "3x2 bakery places for rotation")
+	# 朝西后新 footprint x=5..6, y=2..4；新临街格 (4,4)(4,3)(4,2)：前两格是旧 footprint，第三格 (4,2) 不是步行街 → 拒绝
+	eq(String(g_rot._rotate_checked(0, Vector2i(5, 4))), "needs_walkway", "rotation rejected while a new frontage cell is not walkway")
+	eq(g_rot.get_dir(0, Vector2i(5, 4)), Protocol.DIR_SOUTH, "dir unchanged after rejected shop rotation")
+	ok(g_rot.place(0, Vector2i(4, 2), Protocol.TILE_NPC_FLOOR), "walkway (4,2) for rotation")
+	ok(g_rot.rotate(0, Vector2i(5, 4)), "3x2 bakery rotates in place to face west")
+	eq(g_rot.get_dir(0, Vector2i(5, 4)), Protocol.DIR_WEST, "rotated shop dir is west")
+	for c in [Vector2i(5, 4), Vector2i(5, 3), Vector2i(5, 2), Vector2i(6, 4), Vector2i(6, 3), Vector2i(6, 2)]:
+		eq(int(g_rot.get_kind(0, c)), Protocol.TILE_SHOP, "rotated footprint cell %s occupied" % str(c))
+	for c in [Vector2i(3, 3), Vector2i(3, 4)]:
+		eq(int(g_rot.get_kind(0, c)), Protocol.TILE_EMPTY, "old footprint cell %s cleared" % str(c))
+	for c in [Vector2i(4, 4), Vector2i(4, 3), Vector2i(4, 2)]:
+		eq(int(g_rot.get_kind(0, c)), Protocol.TILE_NPC_FLOOR, "new frontage cell %s is walkway" % str(c))
+	eq(g_rot.get_shop_id(0, Vector2i(6, 2)), "bakery", "rotated shop keeps shop id on new cells")
+	eq(g_rot.get_anchor(0, Vector2i(6, 2)), Vector2i(5, 4), "rotated shop anchor unchanged")
+	eq(g_rot.get_cells(0, Vector2i(6, 2)).size(), 6, "rotated shop still occupies 6 cells")
 
 # ---------------------------------------------------------------------------
 # S7 店铺
@@ -584,7 +611,7 @@ func test_retail_shop_accept_capacity_sell_rotate_remove() -> void:
 	ok(g.reset_layout([Vector2i(16, 12)]), "reset 16x12")
 	for x in range(0, 16):
 		_place(w, 0, Vector2i(x, 5), Protocol.TILE_NPC_FLOOR)
-	# 面包店 (3,4) 朝南 2×2；甜品屋 (10,4) 朝南 3×2；吐司小铺 (13,4) 朝南 1×2
+	# 面包店 (3,4) 朝南 3×2；甜品屋 (10,4) 朝南 4×2；吐司小铺 (13,4) 朝南 2×3
 	_place(w, 0, Vector2i(3, 4), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "bakery"})
 	_place(w, 0, Vector2i(10, 4), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "dessert_shop"})
 	_place(w, 0, Vector2i(13, 4), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": "toast_shop"})
@@ -647,8 +674,7 @@ func test_retail_shop_accept_capacity_sell_rotate_remove() -> void:
 	var no_cake: Dictionary = s7.try_sell_shop(0, Vector2i(3, 4), "cake")
 	not_ok(bool(no_cake.get("ok", true)), "shop cannot sell goods it does not stock")
 
-	# 吐司小铺 1×2 旋转保留库存：朝南 → 朝西需要 (12,4) 是步行街
-	_place(w, 0, Vector2i(12, 4), Protocol.TILE_NPC_FLOOR)
+	# 吐司小铺 2×3 旋转保留库存：朝南 → 朝西时新临街格 (12,4)(12,3) 正好是旧 footprint，自动补成步行街
 	var tbread: int = int(belt.create_item("bread", 0))
 	ok(s7.try_accept_shop(0, Vector2i(13, 4), tbread), "toast shop accepts bread")
 	var toast_stock: Dictionary = s7.get_shop_stock(0, Vector2i(13, 4))
@@ -881,14 +907,15 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	eq(inst._shop_prefab("cake_shop").resource_path, SHOP_CAKE_PREFAB, "cake uses shop_cake.tscn")
 	eq(inst._shop_prefab("dessert_shop").resource_path, SHOP_DESSERT_PREFAB, "dessert uses shop_dessert.tscn")
 
-	# 2F 步行街 (37,26)(38,26)；面包店 2×2 朝南锚点 (38,25) → 占用 (38,25)(37,25)(38,24)(37,24)
+	# 2F 步行街 (36,26)(37,26)(38,26)；面包店 3×2 朝南锚点 (38,25) → 占用 x=36..38, y=24..25
 	inst.select_tool("npc_floor")
 	ok(inst.place_at(Vector2i(37, 26)), "npc floor (37,26) places on 2F")
 	ok(inst.place_at(Vector2i(38, 26)), "npc floor (38,26) places on 2F")
+	ok(inst.place_at(Vector2i(36, 26)), "npc floor (36,26) places on 2F")
 	var nf_node := f2.get_node_or_null("NpcFloor_2_38_26") as Node3D
 	ok(nf_node != null and nf_node.scene_file_path == NPC_FLOOR_PREFAB, "NpcFloor_2_38_26 uses npc_walkway prefab")
 
-	# 店铺：默认朝东时 footprint 会压到步行街 → 不能放；转到朝南（临街 (37,26)(38,26)）→ 可以放
+	# 店铺：默认朝东时 footprint 会压到步行街 → 不能放；转到朝南（临街 (36,26)(37,26)(38,26)）→ 可以放
 	inst.select_tool("shop_bakery")
 	inst._set_hover(Vector2i(38, 25))
 	not_ok(inst.is_hover_valid(), "hover shows invalid for shop whose footprint/frontage doesn't fit")
@@ -896,12 +923,12 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	eq(inst.get_tool_dir(), Protocol.DIR_SOUTH, "shop rotated to south")
 	inst._set_hover(Vector2i(38, 25))
 	ok(inst.is_hover_valid(), "hover shows valid when all frontage cells face walkway")
-	ok(inst.place_at(Vector2i(38, 25)), "2x2 bakery places facing the walkway")
-	for c in [Vector2i(38, 25), Vector2i(37, 25), Vector2i(38, 24), Vector2i(37, 24)]:
+	ok(inst.place_at(Vector2i(38, 25)), "3x2 bakery places facing the walkway")
+	for c in [Vector2i(38, 25), Vector2i(37, 25), Vector2i(36, 25), Vector2i(38, 24), Vector2i(37, 24), Vector2i(36, 24)]:
 		eq(int(grid.get_kind(1, c)), Protocol.TILE_SHOP, "bakery footprint cell %s recorded" % str(c))
-	eq(grid.get_anchor(1, Vector2i(37, 24)), Vector2i(38, 25), "bakery non-anchor cell resolves to anchor")
-	eq(grid.get_shop_id(1, Vector2i(37, 24)), "bakery", "bakery shop id via non-anchor cell")
-	eq(grid.get_cells(1, Vector2i(38, 25)).size(), 4, "bakery occupies 4 cells")
+	eq(grid.get_anchor(1, Vector2i(36, 24)), Vector2i(38, 25), "bakery non-anchor cell resolves to anchor")
+	eq(grid.get_shop_id(1, Vector2i(36, 24)), "bakery", "bakery shop id via non-anchor cell")
+	eq(grid.get_cells(1, Vector2i(38, 25)).size(), 6, "bakery occupies 6 cells")
 	var shop_node := f2.get_node_or_null("Shop_2_38_25") as Node3D
 	ok(shop_node != null, "Shop_2_38_25 spawned")
 	if shop_node != null:
@@ -912,10 +939,11 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 		ok(_all_visible(shop_node, "Product_Bread"), "bakery shows bread")
 		ok(_all_hidden(shop_node, "Product_Cake"), "bakery hides cake")
 
-	# 蛋糕店 L 形朝北放在步行街南侧：锚点 (42,27) 朝北 → 占用 (42,27)(43,27)(42,28)(42,29)，临街 (42,26)(43,26)
+	# 蛋糕店 L 形朝北放在步行街南侧：锚点 (42,27) 朝北 → 占用 x=42..44, y=27..28 + 尾格 (42,29)，临街 (42,26)(43,26)(44,26)
 	inst.select_tool("npc_floor")
 	ok(inst.place_at(Vector2i(42, 26)), "npc floor (42,26)")
 	ok(inst.place_at(Vector2i(43, 26)), "npc floor (43,26)")
+	ok(inst.place_at(Vector2i(44, 26)), "npc floor (44,26)")
 	inst.select_tool("shop_cake")
 	inst.rotate_tool()  # east -> south
 	inst.rotate_tool()  # south -> west
@@ -924,7 +952,8 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	ok(inst.place_at(Vector2i(42, 27)), "L-shaped cake shop places north of walkway")
 	eq(int(grid.get_kind(1, Vector2i(43, 27))), Protocol.TILE_SHOP, "cake front-right cell occupied")
 	eq(int(grid.get_kind(1, Vector2i(42, 29))), Protocol.TILE_SHOP, "cake L tail cell occupied")
-	eq(int(grid.get_kind(1, Vector2i(43, 28))), Protocol.TILE_EMPTY, "cake L notch stays empty")
+	eq(int(grid.get_kind(1, Vector2i(43, 29))), Protocol.TILE_EMPTY, "cake L notch stays empty")
+	eq(int(grid.get_kind(1, Vector2i(44, 29))), Protocol.TILE_EMPTY, "cake L notch (44,29) stays empty")
 	eq(grid.get_shop_id(1, Vector2i(42, 29)), "cake_shop", "cake shop id via tail cell")
 	var cake_node := f2.get_node_or_null("Shop_2_42_27") as Node3D
 	ok(cake_node != null, "Shop_2_42_27 spawned")
@@ -986,13 +1015,13 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 		ok(not grid.is_stairwell_opening(0, ec), "1F slab kept as shaft pit floor at %s" % str(ec))
 		for fi_o in range(1, 10):
 			ok(grid.is_stairwell_opening(fi_o, ec), "elevator shaft opens floor %d slab at %s" % [fi_o + 1, str(ec)])
-	# 店铺 2 + 步行街 4 + 楼梯间 1 + 电梯 1 = +8（电梯竖井按 1 个逻辑对象计）
-	eq(inst.get_tile_count(), count0 + 8, "tile count +8 (4 walkways, 2 shops, stairs, elevator)")
+	# 店铺 2 + 步行街 6 + 楼梯间 1 + 电梯 1 = +10（电梯竖井按 1 个逻辑对象计）
+	eq(inst.get_tile_count(), count0 + 10, "tile count +10 (6 walkways, 2 shops, stairs, elevator)")
 
 	# 拆除：店铺（点非锚点格）、步行街、楼梯间（连上一层开口一起移除）、电梯
 	inst.select_tool("demolish")
 	ok(inst.demolish_at(Vector2i(37, 24), 1), "demolish bakery via non-anchor cell")
-	for c in [Vector2i(38, 25), Vector2i(37, 25), Vector2i(38, 24), Vector2i(37, 24)]:
+	for c in [Vector2i(38, 25), Vector2i(37, 25), Vector2i(36, 25), Vector2i(38, 24), Vector2i(37, 24), Vector2i(36, 24)]:
 		eq(int(grid.get_kind(1, c)), Protocol.TILE_EMPTY, "bakery cell %s cleared" % str(c))
 	ok(f2.get_node_or_null("Shop_2_38_25") == null, "bakery node removed")
 	ok(inst.demolish_at(Vector2i(42, 29), 1), "demolish cake shop via tail cell")
@@ -1013,7 +1042,7 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	eq(int(grid.get_kind(9, Vector2i(61, 28))), Protocol.TILE_EMPTY, "elevator shaft cleared on floor 9")
 	for fi_o in range(1, 10):
 		ok(not grid.is_stairwell_opening(fi_o, Vector2i(60, 26)), "elevator shaft opening cleared on floor %d after demolish" % (fi_o + 1))
-	for wc in [Vector2i(37, 26), Vector2i(38, 26), Vector2i(42, 26), Vector2i(43, 26)]:
+	for wc in [Vector2i(37, 26), Vector2i(38, 26), Vector2i(36, 26), Vector2i(42, 26), Vector2i(43, 26), Vector2i(44, 26)]:
 		ok(inst.demolish_at(wc, 1), "demolish walkway %s" % str(wc))
 	ok(f2.get_node_or_null("NpcFloor_2_38_26") == null, "npc floor node removed")
 	eq(inst.get_tile_count(), count0, "tile count restored after cleanup")
@@ -1237,23 +1266,25 @@ func test_belt_preview_demolish_drag() -> void:
 	ok(inst.demolish_at(Vector2i(68, 30), 1), "cleanup floor (68,30)")
 	eq(inst.get_tile_count(), count0, "tile count back after cleanup")
 
-	# 拖拽拆除多格店铺：2F 步行街 (60,36)(61,36)，面包店 2×2 锚点 (61,35) 朝南 → 占 (61,35)(60,35)(61,34)(60,34)
+	# 拖拽拆除多格店铺：2F 步行街 (59,36)(60,36)(61,36)，面包店 3×2 锚点 (61,35) 朝南 → 占 x=59..61, y=34..35
 	inst.select_tool("npc_floor")
+	ok(inst.place_at(Vector2i(59, 36)), "walkway (59,36)")
 	ok(inst.place_at(Vector2i(60, 36)), "walkway (60,36)")
 	ok(inst.place_at(Vector2i(61, 36)), "walkway (61,36)")
 	inst.select_tool("shop_bakery")
 	inst.rotate_tool()  # east -> south
 	ok(inst.place_at(Vector2i(61, 35)), "bakery places for demolish drag test")
 	ok(f2.get_node_or_null("Shop_2_61_35") != null, "bakery node spawned")
-	eq(inst.get_tile_count(), count0 + 3, "2 walkway + 1 shop")
+	eq(inst.get_tile_count(), count0 + 4, "3 walkway + 1 shop")
 	inst.select_tool("demolish")
 	ok(inst._begin_demolish_cell(Vector2i(59, 35)), "demolish drag starts left of shop")
 	inst._demolish_to_cell(Vector2i(62, 35))
 	ok(f2.get_node_or_null("Shop_2_61_35") == null, "multi-cell shop removed by drag")
-	for c in [Vector2i(61, 35), Vector2i(60, 35), Vector2i(61, 34), Vector2i(60, 34)]:
+	for c in [Vector2i(61, 35), Vector2i(60, 35), Vector2i(59, 35), Vector2i(61, 34), Vector2i(60, 34), Vector2i(59, 34)]:
 		eq(int(grid.get_kind(1, c)), Protocol.TILE_EMPTY, "shop footprint cell %s cleared" % str(c))
 	inst._end_demolish()
 	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(59, 36), 1), "cleanup walkway (59,36)")
 	ok(inst.demolish_at(Vector2i(60, 36), 1), "cleanup walkway (60,36)")
 	ok(inst.demolish_at(Vector2i(61, 36), 1), "cleanup walkway (61,36)")
 	eq(inst.get_tile_count(), count0, "tile count restored after multi-cell demolish drag")
