@@ -11,7 +11,8 @@ extends Node3D
 ##       鸟瞰：右键/中键拖拽环绕（绕商场建筑中心）、左键拖拽 / WASD / 方向键平移、滚轮缩放（沿视线推拉，可拉得很近）；
 ##       楼层俯视：左/右/中键拖拽 / WASD / 方向键平移、滚轮缩放（= 升降相机高度，可拉得很近）。
 ## 命令行：`-- --shot=<path>` 渲染若干帧后保存 PNG 并退出；
-##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图。
+##         可加 `--view=floor --floor=N`（N 从 1 开始）直接截某一层的俯视图；
+##         楼层俯视可加 `--above=<高度>` 指定相机在楼面上方的高度（拉近看细节）。
 
 const ZOOM_IN := 0.88
 const ZOOM_OUT := 1.14
@@ -67,6 +68,7 @@ var _init_pan := Vector2.ZERO
 var _init_yaw_deg := NAN
 var _init_pitch_deg := NAN
 var _init_radius := NAN
+var _init_above := NAN
 
 func _ready() -> void:
 	_overview_cam = get_node_or_null("OverviewCamera") as Camera3D
@@ -92,6 +94,9 @@ func _ready() -> void:
 		_overview_pitch = clampf(deg_to_rad(_init_pitch_deg), OVERVIEW_PITCH_MIN, OVERVIEW_PITCH_MAX)
 	if not is_nan(_init_radius):
 		_overview_radius = clampf(_init_radius, OVERVIEW_RADIUS_MIN, OVERVIEW_RADIUS_MAX)
+	if not is_nan(_init_above):
+		_floor_cam_above = clampf(_init_above, FLOOR_ABOVE_MIN, FLOOR_ABOVE_MAX)
+		_apply_floor_view()
 	if not is_nan(_init_yaw_deg) or not is_nan(_init_pitch_deg) or not is_nan(_init_radius):
 		if _view_mode == "overview":
 			_apply_overview_orbit()
@@ -386,6 +391,10 @@ func _parse_args() -> void:
 			var rv: String = a.substr(9).strip_edges()
 			if rv.is_valid_float():
 				_init_radius = rv.to_float()
+		elif a.begins_with("--above="):
+			var av: String = a.substr(8).strip_edges()
+			if av.is_valid_float():
+				_init_above = av.to_float()
 
 func _take_shot() -> void:
 	_shot_done = true

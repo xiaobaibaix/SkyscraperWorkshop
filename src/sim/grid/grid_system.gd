@@ -267,6 +267,33 @@ func expand_floor(floor: int) -> bool:
 		_emit_rejected(Protocol.CMD_EXPAND_FLOOR, reason)
 	return false
 
+## 以给定尺寸重建全部楼层（清空所有楼层内容与占用者；用于载入地图布局/演示场景，不扣费）。
+## floor_sizes: Array，下标即楼层号（0 = 1F），每项为 Vector2i(w, h) 或 [w, h]。
+## 尺寸非法/列表为空时返回 false 且不改动现有楼层。成功返回 true。
+func reset_layout(floor_sizes: Array) -> bool:
+	if floor_sizes.is_empty():
+		return false
+	var parsed: Array = []
+	for s in floor_sizes:
+		var w := 0
+		var h := 0
+		if s is Vector2i:
+			w = (s as Vector2i).x
+			h = (s as Vector2i).y
+		elif s is Vector2:
+			w = int((s as Vector2).x)
+			h = int((s as Vector2).y)
+		elif s is Array and (s as Array).size() >= 2:
+			w = int(s[0])
+			h = int(s[1])
+		if w <= 0 or h <= 0 or w * h > 65536:
+			return false
+		parsed.append(_make_floor(w, h))
+	floors = parsed
+	_dirty_floors.clear()
+	_next_occupant = 1
+	return true
+
 # ---------------------------------------------------------------------------
 # 命令处理
 # ---------------------------------------------------------------------------

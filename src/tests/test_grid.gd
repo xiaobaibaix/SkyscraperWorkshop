@@ -700,3 +700,33 @@ func test_from_dict_invalid_keeps_state() -> void:
 	eq(g.get_floor_count(), 1)
 	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_MACHINE)
 	eq(g.get_meta(0, Vector2i(3, 2)), {"tag": "s"})
+
+func test_reset_layout_rebuilds_floors() -> void:
+	var w := _make_world(1000)
+	var g = _grid(w)
+	ok(g.place(0, Vector2i(1, 1), Protocol.TILE_BELT, Protocol.DIR_EAST))
+	var sizes: Array = []
+	for i in 10:
+		sizes.append(Vector2i(80, 48))
+	ok(g.reset_layout(sizes), "reset_layout accepts Vector2i sizes")
+	eq(g.get_floor_count(), 10, "10 floors after reset")
+	eq(g.get_floor_size(0), Vector2i(80, 48), "floor 0 size")
+	eq(g.get_floor_size(9), Vector2i(80, 48), "floor 9 size")
+	eq(g.get_kind(0, Vector2i(1, 1)), Protocol.TILE_EMPTY, "old tiles cleared")
+	# 新尺寸上可以正常放置（含跨层垂直带）
+	ok(g.place(0, Vector2i(70, 40), Protocol.TILE_BELT, Protocol.DIR_EAST), "place belt on new layout")
+	ok(g.place(0, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "vertical belt up on new layout")
+	ok(g.place(1, Vector2i(71, 40), Protocol.TILE_BELT, Protocol.DIR_EAST), "belt on 2F new layout")
+	ok(g.place(8, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "vertical belt on top-1 floor")
+	not_ok(g.place(9, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "top floor cannot go up")
+	# 非法输入不改动现有状态
+	var before := JSON.stringify(g.to_dict())
+	not_ok(g.reset_layout([]), "empty list rejected")
+	not_ok(g.reset_layout([Vector2i(0, 4)]), "zero width rejected")
+	not_ok(g.reset_layout([Vector2i(4, 4), Vector2i(-1, 4)]), "negative size rejected")
+	eq(JSON.stringify(g.to_dict()), before, "invalid reset_layout keeps state")
+	# 也接受 [w, h] 数组形式
+	ok(g.reset_layout([[4, 3], [6, 5]]), "reset_layout accepts [w, h] arrays")
+	eq(g.get_floor_count(), 2)
+	eq(g.get_floor_size(0), Vector2i(4, 3))
+	eq(g.get_floor_size(1), Vector2i(6, 5))

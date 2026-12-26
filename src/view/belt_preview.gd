@@ -1,0 +1,463 @@
+extends Node3D
+## 传送带演示场景脚本（场景：src/scenes/belt_preview.tscn；布局数据：src/data/belt_demo.json）。
+##
+## 在新商场楼体（子节点 MallMap = mall_map_preview.tscn 的实例，负责相机与楼层切换）里，
+## 用现有模拟系统（S1 Grid + S2 Belt + S3 VerticalBelt）跑一条跨层传送带闭环，并按模拟状态
+## 实例化 logistics/ 下的预制体（belt / splitter / merger / vertical_belt_tall / vertical_belt_hole / item）。
+## 单层水平带、跨层上行/下行垂直带、分流器、合流器都走同一套模拟与预制体。
+##
+## 坐标：与 mall_map.json 相同，cell (x, y) → 世界 (x - w/2 + 0.5, floor * story_height, y - h/2 + 0.5)；
+## 楼层号 0 起（0 = 1F），尺寸与层高取自 mall_map.json（80×48、10 层、层高 1.68）。
+##
+## 垂直带的摆放约定（与模拟一致：格 (F, cell) 的 VERT_UP 连接 F 与 F+1，VERT_DOWN 连接 F 与 F-1）：
+##   - VERT_UP：立柱画在 F 层该格（从 F 楼面撑到上一层楼板底，高 1.56），箭头朝上；
+##   - VERT_DOWN：立柱画在 F-1 层该格（箭头朝下，物品由 F 楼面降到 F-1 楼面），F 层该格画楼板开口（vertical_belt_hole）。
+##
+## 操作（相机/楼层键由 MallMap 脚本处理）：F 鸟瞰/楼层俯视，Q/E 切层，滚轮缩放，拖拽平移/环绕；
+## 本脚本另加：空格 暂停/继续模拟。
+## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
+
+const Protocol = preload("res://src/core/protocol.gd")
+const SimWorld = preload("res://src/sim/world.gd")
+const PrefabBase = preload("res://src/prefabs/base/prefab_base.gd")
+
+const MALL_MAP_PATH := "res://src/data/mall_map.json"
+const DEMO_PATH := "res://src/data/belt_demo.json"
+
+const PREFAB_BELT: PackedScene = preload("res://src/prefabs/logistics/belt.tscn")
+const PREFAB_SPLITTER: PackedScene = preload("res://src/prefabs/logistics/splitter.tscn")
+const PREFAB_MERGER: PackedScene = preload("res://src/prefabs/logistics/merger.tscn")
+const PREFAB_VERTICAL_BELT_TALL: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_tall.tscn")
+const PREFAB_VERTICAL_BELT_HOLE: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_hole.tscn")
+const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/logistics/item.tscn")
+
+const TICKS_PER_SECOND := 10.0
+## 每帧最多补跑多少 tick（掉帧时避免雪崩）。
+const MAX_TICKS_PER_FRAME := 4
+## 开场预热 tick 数：场景一打开闭环上就已有物品在流动（约 12 秒，物品正好走到分流器/2F 一带）。
+const WARMUP_TICKS := 120
+const MAX_ITEMS := 256
+## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：上行由下到上、下行由上到下。
+const VERT_ITEM_BOTTOM := 0.26
+const VERT_ITEM_RISE := 1.18
+## 平带物品显示高度（带面 0.10 + 箭头/物品中心）。
+const BELT_ITEM_Y := 0.30
+## 物品配色按类型（与原型一致）。
+const ITEM_COLORS := {
+	"wheat": Color(0.90, 0.77, 0.29),
+	"flour": Color(0.95, 0.94, 0.90),
+	"dough": Color(0.90, 0.81, 0.64),
+	"bread": Color(0.79, 0.48, 0.21),
+	"cake": Color(0.94, 0.48, 0.63),
+	"recyclable": Color(0.60, 0.63, 0.66),
+	"scrap": Color(0.29, 0.31, 0.35),
+}
+const ITEM_DEFAULT_COLOR := Color(0.85, 0.87, 0.90)
+
+const DIR_NAMES := {
+	"north": Protocol.DIR_NORTH,
+	"east": Protocol.DIR_EAST,
+	"south": Protocol.DIR_SOUTH,
+	"west": Protocol.DIR_WEST,
+	"up": Protocol.VERT_UP,
+	"down": Protocol.VERT_DOWN,
+}
+const KIND_NAMES := {
+	"belt": Protocol.TILE_BELT,
+	"splitter": Protocol.TILE_SPLITTER,
+	"merger": Protocol.TILE_MERGER,
+	"vertical_belt": Protocol.TILE_VERTICAL_BELT,
+}
+
+var _world = null
+var _grid = null
+var _belt = null
+var _vertical = null
+var _mall: Node = null
+var _belt_root: Node3D = null
+var _item_root: Node3D = null
+var _floor_roots: Array[Node3D] = []
+var _w: int = 0
+var _h: int = 0
+var _floors: int = 0
+var _story: float = 1.68
+var _tiles: Array = []
+var _feeds: Array = []
+var _item_nodes: Array[MeshInstance3D] = []
+var _item_mats: Dictionary = {}
+var _item_mat_default: StandardMaterial3D = null
+var _item_visible: int = 0
+var _tick_acc: float = 0.0
+var _paused: bool = false
+var _built: bool = false
+var _place_failures: int = 0
+
+func _ready() -> void:
+	_mall = get_node_or_null("MallMap")
+	_build()
+
+## 供测试/外部使用：构建是否成功。
+func is_built() -> bool:
+	return _built
+
+func get_world():
+	return _world
+
+func get_grid():
+	return _grid
+
+func get_belt():
+	return _belt
+
+func get_vertical():
+	return _vertical
+
+func get_tile_count() -> int:
+	return _tiles.size()
+
+func get_place_failure_count() -> int:
+	return _place_failures
+
+func get_belt_root() -> Node3D:
+	return _belt_root
+
+func get_visible_item_count() -> int:
+	return _item_visible
+
+func is_paused() -> bool:
+	return _paused
+
+func set_paused(paused: bool) -> void:
+	_paused = paused
+
+# ============================================================================
+# 构建：模拟世界 + 预制体实例化
+# ============================================================================
+
+func _build() -> void:
+	_built = false
+	_place_failures = 0
+	var map_doc = _read_json(MALL_MAP_PATH)
+	var demo_doc = _read_json(DEMO_PATH)
+	if not (map_doc is Dictionary) or not (demo_doc is Dictionary):
+		push_warning("[belt_preview] 地图或演示数据缺失/格式错误")
+		return
+	var map_d: Dictionary = map_doc
+	var demo_d: Dictionary = demo_doc
+
+	# ---- 商场尺寸：与 mall_map.json / gen_map_preview.gd 一致 ----
+	var room_size := int(map_d.get("room_size", 8))
+	var units: Array = map_d.get("units", [])
+	var units_h: int = units.size()
+	var units_w := 0
+	for r in units:
+		units_w = maxi(units_w, String(r).length())
+	_w = units_w * room_size
+	_h = units_h * room_size
+	_story = float(map_d.get("story_height", 1.68))
+	_floors = 0
+	var tiers = map_d.get("floor_tiers", [])
+	if tiers is Array and not tiers.is_empty():
+		for t in tiers:
+			if t is Dictionary:
+				_floors += maxi(1, int((t as Dictionary).get("floors", 1)))
+	if _floors <= 0:
+		_floors = 1
+	if _w <= 0 or _h <= 0:
+		push_warning("[belt_preview] 商场尺寸非法")
+		return
+
+	# ---- 模拟世界：S1 楼层网格重建为商场尺寸（80×48 × 10 层），再通过命令放置演示布局 ----
+	_world = SimWorld.new(int(demo_d.get("seed", 1)))
+	if not _world.setup("res://src/data"):
+		push_warning("[belt_preview] SimWorld setup 失败")
+		return
+	_grid = _world.get_system("S1_grid")
+	_belt = _world.get_system("S2_belt")
+	_vertical = _world.get_system("S3_vertical_belt")
+	var econ = _world.get_system("S9_economy")
+	if econ != null and econ.has_method("add_cash"):
+		econ.add_cash(100000)
+	var sizes: Array = []
+	for _i in _floors:
+		sizes.append(Vector2i(_w, _h))
+	if _grid == null or not _grid.reset_layout(sizes):
+		push_warning("[belt_preview] 楼层网格重建失败")
+		return
+
+	_tiles.clear()
+	for t in demo_d.get("tiles", []):
+		if not (t is Dictionary):
+			continue
+		var td: Dictionary = t
+		var cell_raw = td.get("cell", null)
+		if not (cell_raw is Array) or (cell_raw as Array).size() < 2:
+			continue
+		var kind: int = int(KIND_NAMES.get(String(td.get("kind", "")), -1))
+		var dir: int = int(DIR_NAMES.get(String(td.get("dir", "")), -1))
+		if kind < 0 or dir < 0:
+			push_warning("[belt_preview] 未知格子/方向: %s" % str(td))
+			continue
+		var entry := {
+			"floor": int(td.get("floor", 0)),
+			"cell": Vector2i(int(cell_raw[0]), int(cell_raw[1])),
+			"kind": kind,
+			"dir": dir,
+		}
+		_tiles.append(entry)
+		_world.queue_command(Protocol.CMD_PLACE_TILE, {
+			"floor": entry["floor"],
+			"cell": entry["cell"],
+			"kind": kind,
+			"dir": dir,
+			"meta": {},
+		})
+	_world.step()
+	_world.drain_events()
+	for t in _tiles:
+		if int(_grid.get_kind(int(t["floor"]), t["cell"])) != int(t["kind"]):
+			_place_failures += 1
+			push_warning("[belt_preview] 放置失败: floor=%d cell=%s kind=%d dir=%d" % [int(t["floor"]), str(t["cell"]), int(t["kind"]), int(t["dir"])])
+
+	# ---- 注入点（演示用：定期在带头生成物品）----
+	_feeds.clear()
+	for f in demo_d.get("feeds", []):
+		if not (f is Dictionary):
+			continue
+		var fd: Dictionary = f
+		var cell_raw2 = fd.get("cell", null)
+		var items_arr = fd.get("items", [])
+		if not (cell_raw2 is Array) or (cell_raw2 as Array).size() < 2 or not (items_arr is Array) or (items_arr as Array).is_empty():
+			continue
+		_feeds.append({
+			"floor": int(fd.get("floor", 0)),
+			"cell": Vector2i(int(cell_raw2[0]), int(cell_raw2[1])),
+			"items": items_arr,
+			"interval": maxi(1, int(fd.get("interval_ticks", 10))),
+			"count": 0,
+		})
+
+	# ---- 视觉层：每层一个节点（y = floor * story_height），按布局实例化预制体 ----
+	_build_visuals()
+	# 预热：先空跑一段模拟（含注入），打开场景时闭环上已有物品在流动
+	for _warm in WARMUP_TICKS:
+		_step_sim()
+	_update_items()
+	_built = true
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个传送带格（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+
+func _build_visuals() -> void:
+	if _belt_root != null and is_instance_valid(_belt_root):
+		remove_child(_belt_root)
+		_belt_root.queue_free()
+	_belt_root = Node3D.new()
+	_belt_root.name = "BeltLayer"
+	add_child(_belt_root)
+	# 物品对象池单独挂在根下（不混进 BeltLayer 的楼层节点里）
+	if _item_root != null and is_instance_valid(_item_root):
+		remove_child(_item_root)
+		_item_root.queue_free()
+	_item_root = Node3D.new()
+	_item_root.name = "ItemPool"
+	add_child(_item_root)
+	_item_nodes.clear()
+	_item_visible = 0
+	_floor_roots.clear()
+	for fi in _floors:
+		var fr := Node3D.new()
+		fr.name = "Floor_%d" % (fi + 1)
+		fr.position = Vector3(0.0, float(fi) * _story, 0.0)
+		_belt_root.add_child(fr)
+		_floor_roots.append(fr)
+	for t in _tiles:
+		_spawn_tile_visual(t)
+	_item_mat_default = PrefabBase.shared_mat(ITEM_DEFAULT_COLOR, 0.20)
+	for k in ITEM_COLORS.keys():
+		_item_mats[k] = PrefabBase.shared_mat(ITEM_COLORS[k], 0.24)
+
+func _spawn_tile_visual(t: Dictionary) -> void:
+	var floor_i: int = int(t["floor"])
+	var cell: Vector2i = t["cell"]
+	var kind: int = int(t["kind"])
+	var dir: int = int(t["dir"])
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var local_pos := _cell_local(cell)
+	match kind:
+		Protocol.TILE_BELT:
+			_spawn_arrow(PREFAB_BELT, floor_i, local_pos, dir, "Belt_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_SPLITTER:
+			_spawn_arrow(PREFAB_SPLITTER, floor_i, local_pos, dir, "Splitter_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_MERGER:
+			_spawn_arrow(PREFAB_MERGER, floor_i, local_pos, dir, "Merger_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_VERTICAL_BELT:
+			if dir == Protocol.VERT_DOWN:
+				# 下行段：立柱画在下一层同坐标（F-1 层，从 F-1 楼面撑到 F 楼板底），本层画楼板开口。
+				if floor_i - 1 >= 0:
+					var shaft := PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
+					if shaft != null:
+						shaft.name = "VerticalBeltDown_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+						shaft.position = local_pos
+						if shaft.has_method("configure"):
+							shaft.call("configure", Protocol.VERT_DOWN)
+						_floor_roots[floor_i - 1].add_child(shaft)
+				var hole := PREFAB_VERTICAL_BELT_HOLE.instantiate() as Node3D
+				if hole != null:
+					hole.name = "VerticalBeltHole_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+					hole.position = local_pos
+					_floor_roots[floor_i].add_child(hole)
+			else:
+				var shaft_up := PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
+				if shaft_up != null:
+					shaft_up.name = "VerticalBeltUp_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+					shaft_up.position = local_pos
+					if shaft_up.has_method("configure"):
+						shaft_up.call("configure", Protocol.VERT_UP)
+					_floor_roots[floor_i].add_child(shaft_up)
+
+func _spawn_arrow(packed: PackedScene, floor_i: int, local_pos: Vector3, dir: int, node_name: String) -> void:
+	var node := packed.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = node_name
+	node.position = local_pos
+	if node.has_method("set_arrow_dir"):
+		node.call("set_arrow_dir", dir)
+	_floor_roots[floor_i].add_child(node)
+
+## 格中心在本层的局部坐标（世界坐标 = 该层节点位置 + 本坐标）。
+func _cell_local(cell: Vector2i) -> Vector3:
+	return Vector3(float(cell.x) - float(_w) / 2.0 + 0.5, 0.0, float(cell.y) - float(_h) / 2.0 + 0.5)
+
+# ============================================================================
+# 每帧：推进模拟 + 刷新物品
+# ============================================================================
+
+func _process(delta: float) -> void:
+	if not _built or _world == null:
+		return
+	var stepped := false
+	if not _paused:
+		_tick_acc += delta * TICKS_PER_SECOND
+		var steps := 0
+		while _tick_acc >= 1.0 and steps < MAX_TICKS_PER_FRAME:
+			_step_sim()
+			_tick_acc -= 1.0
+			steps += 1
+			stepped = true
+		if _tick_acc >= 1.0:
+			_tick_acc = 0.0
+	if stepped:
+		_update_items()
+
+func _step_sim() -> void:
+	_world.step()
+	_world.drain_events()
+	_feed(int(_world.tick))
+
+## 演示注入：每 interval tick 在注入点（带格）生成一个物品；带满则丢弃本次生成。
+func _feed(tick: int) -> void:
+	if _belt == null:
+		return
+	for f in _feeds:
+		var fd: Dictionary = f
+		var interval: int = int(fd["interval"])
+		if tick % interval != 0:
+			continue
+		var items_arr: Array = fd["items"]
+		var idx: int = int(fd["count"]) % items_arr.size()
+		fd["count"] = int(fd["count"]) + 1
+		var id: int = int(_belt.create_item(String(items_arr[idx]), tick))
+		if id <= 0:
+			continue
+		if not bool(_belt.try_accept(int(fd["floor"]), fd["cell"], id)):
+			_belt.destroy_item(id)
+
+func _ensure_item_pool() -> void:
+	if not _item_nodes.is_empty():
+		return
+	for _i in MAX_ITEMS:
+		var mi := PREFAB_ITEM.instantiate() as MeshInstance3D
+		if mi == null:
+			break
+		mi.material_override = _item_mat_default
+		mi.visible = false
+		_item_root.add_child(mi)
+		_item_nodes.append(mi)
+
+func _update_items() -> void:
+	if _belt == null or _grid == null or _item_root == null:
+		return
+	if _item_nodes.is_empty():
+		_ensure_item_pool()
+	var raw = _belt.iter_ids()
+	var count := 0
+	for i in _raw_size(raw):
+		if count >= _item_nodes.size():
+			break
+		var id: int = int(raw[i])
+		var d = _belt.get_item(id)
+		if not (d is Dictionary) or (d as Dictionary).is_empty():
+			continue
+		var dd: Dictionary = d
+		var floor_raw = dd.get("floor", -1)
+		if not (floor_raw is int or floor_raw is float):
+			continue
+		var floor_i := int(floor_raw)
+		if floor_i < 0 or floor_i >= _floors:
+			continue
+		var cell_raw = dd.get("cell", null)
+		if not (cell_raw is Vector2i):
+			continue
+		var pos: Vector3 = _item_world_pos(floor_i, cell_raw, dd)
+		if not pos.is_finite():
+			continue
+		var node: MeshInstance3D = _item_nodes[count]
+		node.position = pos
+		node.visible = true
+		node.material_override = _item_mats.get(String(dd.get("type", "")), _item_mat_default)
+		count += 1
+	for j in range(count, _item_visible):
+		if j < _item_nodes.size():
+			_item_nodes[j].visible = false
+	_item_visible = count
+
+func _raw_size(raw) -> int:
+	if raw is PackedInt32Array:
+		return (raw as PackedInt32Array).size()
+	if raw is Array:
+		return (raw as Array).size()
+	return 0
+
+## 物品世界坐标：按所在格类型/方向与 pos_milli（0..999）计算。
+func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
+	var local := _cell_local(cell)
+	var base := Vector3(local.x, float(floor_i) * _story, local.z)
+	var t: float = clampf(float(d.get("pos_milli", 0)) / 1000.0, 0.0, 1.0)
+	var kind: int = int(_grid.get_kind(floor_i, cell))
+	var dir: int = int(_grid.get_dir(floor_i, cell))
+	if kind == Protocol.TILE_VERTICAL_BELT:
+		if dir == Protocol.VERT_DOWN:
+			# 下行段在本层楼面下方（F-1 层的竖井空间）：pos 0 在 F 楼面，pos 1000 在 F-1 楼面。
+			return base + Vector3(0.0, -_story + VERT_ITEM_BOTTOM + VERT_ITEM_RISE - t * VERT_ITEM_RISE, 0.0)
+		return base + Vector3(0.0, VERT_ITEM_BOTTOM + t * VERT_ITEM_RISE, 0.0)
+	if kind == Protocol.TILE_BELT or kind == Protocol.TILE_SPLITTER or kind == Protocol.TILE_MERGER:
+		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+			var dv: Vector2i = Protocol.DIR_VECTORS[dir]
+			var off: float = t - 0.5
+			return base + Vector3(float(dv.x) * off, BELT_ITEM_Y, float(dv.y) * off)
+	return base + Vector3(0.0, BELT_ITEM_Y, 0.0)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if (event as InputEventKey).keycode == KEY_SPACE:
+			_paused = not _paused
+			print("[belt_preview] %s" % ("暂停" if _paused else "继续"))
+			var vp := get_viewport()
+			if vp != null:
+				vp.set_input_as_handled()
+
+func _read_json(path: String):
+	if not FileAccess.file_exists(path):
+		return null
+	return JSON.parse_string(FileAccess.get_file_as_string(path))

@@ -22,6 +22,11 @@ const COL_MERGER := Color(0.42, 0.43, 0.67)
 const COL_BELT_ARROW := Color(0.88, 0.93, 1.0)
 const COL_VERT_PILLAR := Color(0.17, 0.62, 0.42)
 const COL_VERT_UP := Color(0.50, 0.93, 0.65)
+const COL_VERT_DOWN := Color(0.43, 0.74, 0.93)
+const COL_HOLE_DARK := Color(0.04, 0.05, 0.07)
+const COL_HOLE_RIM := Color(0.42, 0.45, 0.52)
+## 新商场层高（与 mall_map.json 的 story_height 一致）：柱/墙高 1.56 + 楼板厚 0.12。
+const MALL_COLUMN_HEIGHT := 1.56
 const COL_SOURCE := Color(0.25, 0.68, 0.36)
 const COL_SOURCE_ARROW := Color(0.68, 0.96, 0.76)
 const COL_RECYCLE_SCRAP := Color(0.48, 0.51, 0.56)
@@ -82,6 +87,8 @@ func _initialize() -> void:
 	_gen_belt("logistics/splitter.tscn", "Splitter", COL_SPLITTER)
 	_gen_belt("logistics/merger.tscn", "Merger", COL_MERGER)
 	_gen_vertical_belt()
+	_gen_vertical_belt_tall()
+	_gen_vertical_belt_hole()
 	_gen_machine()
 	_gen_source()
 	_gen_shelf()
@@ -326,6 +333,22 @@ func _gen_vertical_belt() -> void:
 	_cylinder(r, "Pillar", Vector3(0.0, 0.48, 0.0), Vector3(1.0, 0.96, 1.0), COL_VERT_PILLAR, 0.18)
 	_cone(r, "Arrow", Vector3(0.0, 1.13, 0.0), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt.tscn")
+
+func _gen_vertical_belt_tall() -> void:
+	# 新商场层高的垂直带：细立柱从本层楼面撑到上一层楼板底（柱高 1.56），箭头在柱顶下方（楼层俯视裁剪面 1.55 之下）。
+	var r := _root("VerticalBeltTall", VERTICAL_BELT_PREFAB)
+	_cylinder(r, "Pillar", Vector3(0.0, MALL_COLUMN_HEIGHT * 0.5, 0.0), Vector3(0.62, MALL_COLUMN_HEIGHT, 0.62), COL_VERT_PILLAR, 0.18)
+	_cone(r, "Arrow", Vector3(0.0, MALL_COLUMN_HEIGHT - 0.22, 0.0), COL_VERT_UP, 0.35)
+	_save(r, "logistics/vertical_belt_tall.tscn")
+
+func _gen_vertical_belt_hole() -> void:
+	# 下行垂直带在自己楼层的楼板开口：深色圆孔 + 浅色孔沿 + 蓝色向下箭头（孔下的竖井立柱画在下一层）。
+	var r := _root("VerticalBeltHole")
+	_disc(r, "Rim", Vector3(0.0, 0.006, 0.0), 0.40, 0.012, COL_HOLE_RIM)
+	_disc(r, "Hole", Vector3(0.0, 0.014, 0.0), 0.33, 0.012, COL_HOLE_DARK)
+	var arrow := _cone(r, "Arrow", Vector3(0.0, 0.18, 0.0), COL_VERT_DOWN, 0.35)
+	arrow.rotation = Vector3(PI, 0.0, 0.0)
+	_save(r, "logistics/vertical_belt_hole.tscn")
 
 func _gen_machine() -> void:
 	var r := _root("Machine", MACHINE_PREFAB)
@@ -623,6 +646,21 @@ func _cylinder(parent: Node3D, node_name: String, pos: Vector3, scale_v: Vector3
 	mi.material_override = _mat(color, emission)
 	mi.position = pos
 	mi.scale = scale_v
+	parent.add_child(mi)
+	return mi
+
+func _disc(parent: Node3D, node_name: String, pos: Vector3, radius: float, height: float, color: Color, emission: float = 0.0) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 24
+	mesh.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = _mat(color, emission)
+	mi.position = pos
 	parent.add_child(mi)
 	return mi
 
