@@ -759,3 +759,70 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	ok(f2.get_node_or_null("NpcFloor_2_38_26") == null, "npc floor node removed")
 	eq(inst.get_tile_count(), count0, "tile count restored after cleanup")
 	inst.free()
+
+# ---------------------------------------------------------------------------
+# belt_preview 步行街地板长按拖拽连续铺设
+# ---------------------------------------------------------------------------
+
+func test_belt_preview_npc_floor_drag_paint() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f2 := root3.get_node("Floor_2") as Node3D
+	var count0: int = inst.get_tile_count()
+	inst._mall._floor_index = 1
+	# 非步行街地板工具不会进入连续铺设
+	inst.select_tool("belt")
+	not_ok(inst._begin_paint_cell(Vector2i(60, 30)), "belt tool does not start npc floor painting")
+	not_ok(inst._painting, "painting stays off for belt tool")
+	# 横向长按拖拽：按下 (60,30) → 拖到 (64,30) 一次补齐 5 格
+	inst.select_tool("npc_floor")
+	ok(inst._begin_paint_cell(Vector2i(60, 30)), "npc floor press starts painting")
+	ok(inst._painting, "painting active after press")
+	eq(int(grid.get_kind(1, Vector2i(60, 30))), Protocol.TILE_NPC_FLOOR, "press cell placed immediately")
+	inst._paint_to_cell(Vector2i(64, 30))
+	for x in range(60, 65):
+		eq(int(grid.get_kind(1, Vector2i(x, 30))), Protocol.TILE_NPC_FLOOR, "horizontal drag paints (%d,30)" % x)
+		ok(f2.get_node_or_null("NpcFloor_2_%d_30" % x) != null, "NpcFloor_2_%d_30 spawned" % x)
+	eq(inst.get_tile_count(), count0 + 5, "horizontal drag placed 5 cells")
+	inst._end_paint()
+	not_ok(inst._painting, "end paint clears painting state")
+	# 结束拖拽后再移动不会继续铺
+	inst._paint_to_cell(Vector2i(68, 30))
+	eq(int(grid.get_kind(1, Vector2i(68, 30))), Protocol.TILE_EMPTY, "painting after release is a no-op")
+	# 斜向快速拖拽：(60,32) → (63,35)，Bresenham 补间不留缺口
+	ok(inst._begin_paint_cell(Vector2i(60, 32)), "second stroke starts")
+	inst._paint_to_cell(Vector2i(63, 35))
+	var line: Array[Vector2i] = inst._grid_line_cells(Vector2i(60, 32), Vector2i(63, 35))
+	eq(line.size(), 4, "diagonal line has 4 cells")
+	for c in line:
+		eq(int(grid.get_kind(1, c)), Protocol.TILE_NPC_FLOOR, "diagonal drag paints %s" % str(c))
+	eq(inst.get_tile_count(), count0 + 9, "diagonal drag placed 4 more cells")
+	inst._end_paint()
+	# 拖过已占用格：跳过占用格，两侧仍继续铺
+	inst.select_tool("belt")
+	ok(inst.place_at(Vector2i(66, 30), 1), "belt occupies (66,30)")
+	inst.select_tool("npc_floor")
+	ok(inst._begin_paint_cell(Vector2i(65, 30)), "third stroke starts")
+	inst._paint_to_cell(Vector2i(67, 30))
+	eq(int(grid.get_kind(1, Vector2i(65, 30))), Protocol.TILE_NPC_FLOOR, "cell before obstacle painted")
+	eq(int(grid.get_kind(1, Vector2i(66, 30))), Protocol.TILE_BELT, "occupied cell is skipped, belt stays")
+	eq(int(grid.get_kind(1, Vector2i(67, 30))), Protocol.TILE_NPC_FLOOR, "cell after obstacle painted")
+	eq(inst.get_tile_count(), count0 + 12, "third stroke added 2 floor cells + 1 belt")
+	inst._end_paint()
+	# 清理
+	inst.select_tool("demolish")
+	for x in range(60, 65):
+		ok(inst.demolish_at(Vector2i(x, 30), 1), "cleanup floor (%d,30)" % x)
+	for c in line:
+		ok(inst.demolish_at(c, 1), "cleanup diagonal floor %s" % str(c))
+	for x in [65, 66, 67]:
+		ok(inst.demolish_at(Vector2i(x, 30), 1), "cleanup floor (%d,30)" % x)
+	eq(inst.get_tile_count(), count0, "tile count restored after drag paint cleanup")
+	inst.free()

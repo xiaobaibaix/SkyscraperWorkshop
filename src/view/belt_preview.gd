@@ -20,6 +20,7 @@ extends Node3D
 ##   7 步行街地板  8 店铺（面包店；T 切换店铺类型：面包店→蛋糕店→甜品屋→吐司小铺）  9 楼梯间  L 电梯
 ##   跨带可用 [ / ]（或 - / =）调整跨越格数 1..12（跨过几条带都行，桥下每格都能走平面带）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
+##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
 ##   店铺为多格建筑（不同店铺面积/形状不同：面包店 2×2、吐司小铺 1×2、蛋糕店 L 形、甜品屋 3×2），
 ##   所有临街格正前方必须是步行街地板才能放置，旋转也要求新朝向仍临步行街；
 ##   楼梯间为 2×3 建筑，放置后会把上一层同 footprint 的楼板去掉（开口），电梯 1×1；
@@ -182,6 +183,9 @@ var _mouse_pos: Vector2 = Vector2.ZERO
 var _mouse_seen: bool = false
 var _press_pos: Vector2 = Vector2.ZERO
 var _press_active: bool = false
+## 步行街地板连续拖拽铺设状态：按住左键时沿经过的格子逐格放置。
+var _painting: bool = false
+var _paint_last_cell: Vector2i = Vector2i(-1, -1)
 var _hover_root: Node3D = null
 var _hover_node: Node3D = null
 var _hover_sig: String = ""
@@ -240,6 +244,7 @@ func select_tool(tool_id: String) -> void:
 	if tool_id != "" and resolved == "":
 		return
 	_current_tool = resolved
+	_end_paint()
 	if resolved != "":
 		_tool_dir = int((TOOLS[resolved] as Dictionary).get("dir", Protocol.DIR_EAST))
 		_bridge_span = 1
@@ -1034,6 +1039,7 @@ func _process(delta: float) -> void:
 		if vm != _last_view_mode or fi != _last_view_floor:
 			_last_view_mode = vm
 			_last_view_floor = fi
+			_end_paint()
 			_clear_hover()
 	# 相机每帧都可能被拖拽平移 / 滚轮缩放 / WASD 移动：悬停预览按当前相机重新拾取，始终对准光标下的格子
 	# （否则相机动过之后预览会停在旧格子上，看起来是绿的、点下去却落在另一个格子上放不了）
@@ -1179,7 +1185,8 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 ## 输入用 _input（先于 MallMap 的 _unhandled_input）：
 ## - 键：1-6 / X 选工具，R 旋转，[ / ]（或 - / =）调跨带跨越格数，0/Esc 取消，空格暂停——这些标记为已处理；
 ## - 鼠标：左键按下→抬起移动 ≤ CLICK_DRAG_TOLERANCE 像素算「单击放置/拆除」；
-##   不消费鼠标事件，MallMap 照常收到按下/抬起做平移、环绕。
+##   选中步行街地板时左键按下即进入连续铺设，拖动沿路径补间铺格，按下/拖动/抬起都标记为已处理，不让 MallMap 平移相机；
+##   其它工具不消费鼠标事件，MallMap 照常收到按下/抬起做平移、环绕。
 func _input(event: InputEvent) -> void:
 	if not _built:
 		return
@@ -1243,21 +1250,118 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		_mouse_seen = true
 		_mouse_pos = (event as InputEventMouseMotion).position
-		_update_hover_from_mouse()
+		if _painting:
+			_paint_to_screen(_mouse_pos)
+			_mark_handled()
+		else:
+			_update_hover_from_mouse()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		_mouse_seen = true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if mb.pressed:
-			_press_active = true
-			_press_pos = mb.position
+			if _begin_paint_from_screen(mb.position):
+				_mark_handled()
+			else:
+				_press_active = true
+				_press_pos = mb.position
+		elif _painting:
+			# 连续铺设结束：本次按下已经在按下时落笔，不再触发单击逻辑
+			_press_active = false
+			_mouse_pos = mb.position
+			_end_paint()
+			_update_hover_from_mouse()
+			_mark_handled()
 		elif _press_active:
 			_press_active = false
 			_mouse_pos = mb.position
 			if mb.position.distance_to(_press_pos) <= CLICK_DRAG_TOLERANCE:
 				_on_left_click(mb.position)
 			_update_hover_from_mouse()
+
+## 开始连续铺设（屏幕坐标）：仅当当前工具是步行街地板且落在当前楼层网格内时返回 true。
+func _begin_paint_from_screen(screen_pos: Vector2) -> bool:
+	if not _built or _current_tool != "npc_floor":
+		return false
+	var cell := _pick_cell(screen_pos)
+	if cell.x < 0:
+		return false
+	_mouse_pos = screen_pos
+	return _begin_paint_cell(cell)
+
+## 开始连续铺设（格子坐标）：落笔格立即放置，记录起点供后续拖拽补间。仅步行街地板工具可用。
+func _begin_paint_cell(cell: Vector2i) -> bool:
+	if not _built or _grid == null or _current_tool != "npc_floor":
+		return false
+	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		return false
+	_painting = true
+	_press_active = false
+	_paint_last_cell = cell
+	if int(_grid.get_kind(_current_floor(), cell)) == Protocol.TILE_EMPTY:
+		if place_at(cell):
+			print("[belt_preview] 连续铺设 %s %dF (%d,%d)" % [get_tool_name(), _current_floor() + 1, cell.x, cell.y])
+	_update_hover_from_mouse()
+	return true
+
+## 结束连续铺设（松开左键 / 切换工具 / 切换楼层视角 / 失去焦点）。
+func _end_paint() -> void:
+	_painting = false
+	_paint_last_cell = Vector2i(-1, -1)
+
+## 拖拽到屏幕坐标：拾取当前楼层格子并补间铺设。
+func _paint_to_screen(screen_pos: Vector2) -> void:
+	if not _painting:
+		return
+	var cell := _pick_cell(screen_pos)
+	if cell.x < 0:
+		return
+	_paint_to_cell(cell)
+
+## 拖拽到格子坐标：沿起点到目标格的直线（Bresenham）逐格补间放置步行街地板，跳过已占用格。
+func _paint_to_cell(cell: Vector2i) -> void:
+	if not _painting or _grid == null or _current_tool != "npc_floor":
+		return
+	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		return
+	if cell != _paint_last_cell:
+		var f := _current_floor()
+		for c in _grid_line_cells(_paint_last_cell, cell):
+			if c.x < 0 or c.y < 0 or c.x >= _w or c.y >= _h:
+				continue
+			if c == _paint_last_cell:
+				continue
+			if int(_grid.get_kind(f, c)) != Protocol.TILE_EMPTY:
+				continue
+			place_at(c, f)
+		_paint_last_cell = cell
+	_update_hover_from_mouse()
+
+## 两格之间的 Bresenham 直线格列表（含两端），用于快速拖拽时补齐中间格、避免漏格。
+func _grid_line_cells(from_cell: Vector2i, to_cell: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var x0 := from_cell.x
+	var y0 := from_cell.y
+	var x1 := to_cell.x
+	var y1 := to_cell.y
+	var dx := absi(x1 - x0)
+	var sx := 1 if x0 < x1 else -1
+	var dy := -absi(y1 - y0)
+	var sy := 1 if y0 < y1 else -1
+	var err := dx + dy
+	while true:
+		out.append(Vector2i(x0, y0))
+		if x0 == x1 and y0 == y1:
+			break
+		var e2 := 2 * err
+		if e2 >= dy:
+			err += dy
+			x0 += sx
+		if e2 <= dx:
+			err += dx
+			y0 += sy
+	return out
 
 func _on_left_click(screen_pos: Vector2) -> void:
 	if _current_tool == "":
@@ -1364,6 +1468,11 @@ func _street_demo_feeds() -> void:
 			"interval": int(d[3]),
 			"count": 0,
 		})
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_end_paint()
+		_press_active = false
 
 func _read_json(path: String):
 	if not FileAccess.file_exists(path):
