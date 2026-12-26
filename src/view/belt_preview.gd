@@ -24,9 +24,8 @@ extends Node3D
 ##   楼梯间 / 电梯要求有相邻楼层且同格可建。在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
 ## 命令行可加 `--street-demo`：在 1F 大厅南侧额外搭一条示例步行街（步行街地板 + 两排店铺 + 传送带进货 + 楼梯间/电梯），
 ##   默认关闭（不影响演示布局与测试）。
-## 可建区域：只有初始房间（mall_map.json 的 rooms，当前为 hall = units rect [4,1,2,3]，即 2×3 = 6 块地板单元）
-##   范围内、且该层是地板单元（units 按 floor_tiers 退台收进）的格才可建造；其余区域不可点击（悬停显示红色、
-##   放置被 S1 以 not_buildable 拒绝）；垂直带还要求相邻层同格也可建。
+## 可建区域：当前预览不施加建造范围限制（reset_layout 不传 buildable 掩码），每层 80×48 网格内所有格都可建造，
+##   包括初始大厅之外 / 退台切掉的位置（S1 仍保留可建掩码接口，后续需要时再按地图房间或地板单元启用）。
 ## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
 
 const Protocol = preload("res://src/core/protocol.gd")
@@ -660,16 +659,11 @@ func _build() -> void:
 	var econ = _world.get_system("S9_economy")
 	if econ != null and econ.has_method("add_cash"):
 		econ.add_cash(100000)
-	# ---- 可建区域：初始房间（rooms 的 rect，2×3 = 6 块地板单元）范围内、且该层是地板单元（floor_tiers 退台）的格 ----
-	var rows_list := _floor_rows(map_d, units_w, units_h)
-	var room_units := _room_unit_mask(map_d, units_w, units_h)
+	# ---- 楼层网格重建：当前不施加建造范围限制（不传 buildable 掩码，整层 80×48 格都可建）----
 	var sizes: Array = []
-	var masks: Array = []
 	for fi in _floors:
 		sizes.append(Vector2i(_w, _h))
-		var rows_f: Array = rows_list[fi] if fi < rows_list.size() else (rows_list[rows_list.size() - 1] if not rows_list.is_empty() else [])
-		masks.append(_buildable_mask_for(rows_f, room_units, units_w, room_size))
-	if _grid == null or not _grid.reset_layout(sizes, masks):
+	if _grid == null or not _grid.reset_layout(sizes):
 		push_warning("[belt_preview] 楼层网格重建失败")
 		return
 
@@ -948,81 +942,6 @@ func _bridge_yaw(dir: int) -> float:
 ## 格中心在本层的局部坐标（世界坐标 = 该层节点位置 + 本坐标）。
 func _cell_local(cell: Vector2i) -> Vector3:
 	return Vector3(float(cell.x) - float(_w) / 2.0 + 0.5, 0.0, float(cell.y) - float(_h) / 2.0 + 0.5)
-
-## 按退台收进量生成某层的单元平面（与 tools/gen_map_preview.gd 的 _inset_rows 一致）。
-func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
-	var out: Array = []
-	for uy in units_h:
-		var src := String(rows[uy]) if uy < rows.size() else ""
-		var line := ""
-		for ux in units_w:
-			var ch := "."
-			if ux >= inset and ux < units_w - inset and uy >= inset and uy < units_h - inset:
-				if ux < src.length() and src[ux] == "#":
-					ch = "#"
-			line += ch
-		out.append(line)
-	return out
-
-## 展开每层的单元平面（按 floor_tiers 的 floors × inset）。
-func _floor_rows(map_d: Dictionary, units_w: int, units_h: int) -> Array:
-	var rows: Array = map_d.get("units", [])
-	var out: Array = []
-	var tiers = map_d.get("floor_tiers", [])
-	if tiers is Array and not tiers.is_empty():
-		for t in tiers:
-			if not (t is Dictionary):
-				continue
-			var fr := _inset_rows(rows, units_w, units_h, maxi(0, int((t as Dictionary).get("inset", 0))))
-			for _k in maxi(1, int((t as Dictionary).get("floors", 1))):
-				out.append(fr)
-	else:
-		out.append(rows)
-	return out
-
-## 初始房间覆盖的单元集合（units 下标 uy*units_w+ux → 1 = 属于某个房间）。
-## mall_map.json 的 rooms[].rect = [ux, uy, uw, uh]（单元坐标 + 宽高）。
-func _room_unit_mask(map_d: Dictionary, units_w: int, units_h: int) -> PackedByteArray:
-	var out := PackedByteArray()
-	out.resize(units_w * units_h)
-	var rooms = map_d.get("rooms", [])
-	if not (rooms is Array):
-		return out
-	for r in rooms:
-		if not (r is Dictionary):
-			continue
-		var rect = (r as Dictionary).get("rect", null)
-		if not (rect is Array) or (rect as Array).size() < 4:
-			continue
-		var rx := int(rect[0])
-		var ry := int(rect[1])
-		var rw := int(rect[2])
-		var rh := int(rect[3])
-		for uy in range(ry, ry + rh):
-			for ux in range(rx, rx + rw):
-				if ux >= 0 and ux < units_w and uy >= 0 and uy < units_h:
-					out[uy * units_w + ux] = 1
-	return out
-
-## 某层可建掩码（w*h 的 PackedByteArray）：该层是地板单元（rows_f 里为 '#'）且位于初始房间（room_units）内的格 = 1，
-## 其余（楼外、露台无地板处、房间之外的地板单元）= 0。
-func _buildable_mask_for(rows_f: Array, room_units: PackedByteArray, units_w: int, room_size: int) -> PackedByteArray:
-	var mask := PackedByteArray()
-	mask.resize(_w * _h)
-	if room_size <= 0:
-		return mask
-	for y in _h:
-		@warning_ignore("integer_division")
-		var uy: int = y / room_size
-		var line := String(rows_f[uy]) if uy >= 0 and uy < rows_f.size() else ""
-		for x in _w:
-			@warning_ignore("integer_division")
-			var ux: int = x / room_size
-			if ux >= 0 and ux < line.length() and line[ux] == "#":
-				var ui: int = uy * units_w + ux
-				if ui >= 0 and ui < room_units.size() and room_units[ui] != 0:
-					mask[y * _w + x] = 1
-	return mask
 
 # ============================================================================
 # 每帧：推进模拟 + 刷新物品
