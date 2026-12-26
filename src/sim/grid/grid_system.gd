@@ -33,6 +33,8 @@ extends "res://src/sim/system_base.gd"
 ##     一次放置贯穿所有楼层：每层同 footprint 同 occupant 都写成 TILE_ELEVATOR；要求至少 2 层（否则 "no_adjacent_floor"），
 ##     所有楼层的 footprint 都必须可建且为空（否则返回对应原因）；拆除/旋转任意一层都会同步作用于全部楼层。
 ##     供 S8 顾客流场做竖向连接与电梯井快线。
+##   - TILE_STAIRS_DOUBLE：双跑（折返）楼梯间，4×3（dir 偶数）/ 3×4（dir 奇数），锚点左上角；规则与楼梯间一致：
+##     连接上下相邻楼层同 footprint 可走格，放置后去掉上一层同 footprint 楼板（openings），允许在开口上续接楼梯类建筑。
 ## 墙体 / 门 / 承重柱（mall_wall_1/2/4、mall_door、mall_column 预制体）：
 ##   - TILE_WALL / TILE_WALL_2 / TILE_WALL_4 / TILE_DOOR：锚点为左上角格；dir 表示墙贴哪条格边：
 ##     N/S = 沿 X 的横墙（footprint 长 L×1，贴 footprint 北/南边），E/W = 沿 Z 的竖墙（footprint 1×L，贴东/西边）；
@@ -64,6 +66,18 @@ const STAIRS_FOOTPRINT: Array[Vector2i] = [
 const STAIRS_FOOTPRINT_3X2: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
 	Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
+]
+## 双跑楼梯间固定 4×3 footprint（dir 偶数：4 宽 × 3 深）与旋转 90° 后的 3×4 footprint（dir 奇数）。
+const STAIRS_DOUBLE_FOOTPRINT_4X3: Array[Vector2i] = [
+	Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0),
+	Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1),
+	Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2), Vector2i(3, 2),
+]
+const STAIRS_DOUBLE_FOOTPRINT_3X4: Array[Vector2i] = [
+	Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
+	Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
+	Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2),
+	Vector2i(0, 3), Vector2i(1, 3), Vector2i(2, 3),
 ]
 ## 店铺 footprint 缺失时的兜底（单格）。
 const DEFAULT_SHOP_FOOTPRINT: Array[Vector2i] = [Vector2i(0, 0)]
@@ -194,6 +208,18 @@ func get_stairs_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 
 ## 该格是否是垂直带的「对应格」：下层有上行垂直带（UP 的上格），或上层有下行垂直带（DOWN 的下格）。
 ## 对应格是竖井穿过本层的位置，只能放垂直带（同向续接竖井），不能放其它建筑。
+## 某双跑楼梯间锚点格对应的全部占用格（4×3 / 3×4 世界坐标；非法/非双跑楼梯返回空数组）。cell 可传任意占用格。
+func get_stairs_double_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
+	if not in_bounds(floor, cell):
+		return []
+	if get_kind(floor, cell) != Protocol.TILE_STAIRS_DOUBLE:
+		return []
+	var anchor := get_anchor(floor, cell)
+	var d := get_dir(floor, anchor)
+	if d < 0 or d > 3:
+		d = Protocol.DIR_NORTH
+	return _stairs_double_cells_at(anchor, d)
+
 ## 某电梯锚点格对应的全部占用格（2×3 / 3×2 世界坐标；非法/非电梯返回空数组）。cell 可传任意占用格。
 func get_elevator_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	if not in_bounds(floor, cell):
@@ -308,7 +334,7 @@ func get_dir(floor: int, cell: Vector2i) -> int:
 	var f: Dictionary = floors[floor]
 	var d := int(f["dir"][_index(floor, cell)])
 	# 旧存档 / 旧布局里无方向楼梯间 / 旧 1×1 电梯可能存了 255（DIR_NONE 写入 PackedByteArray）：按默认朝向 0 处理
-	if (k == Protocol.TILE_STAIRS or k == Protocol.TILE_ELEVATOR) and d > 3:
+	if (k == Protocol.TILE_STAIRS or k == Protocol.TILE_STAIRS_DOUBLE or k == Protocol.TILE_ELEVATOR) and d > 3:
 		return Protocol.DIR_NORTH
 	return d
 
@@ -392,6 +418,26 @@ func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 				if scells.has(cell):
 					return a2
 		return cell
+	if k == Protocol.TILE_STAIRS_DOUBLE:
+		var docc := get_occupant(floor, cell)
+		if docc <= 0:
+			return cell
+		var ddir := get_dir(floor, cell)
+		var doffs: Array[Vector2i] = STAIRS_DOUBLE_FOOTPRINT_3X4 if (ddir >= 0 and ddir % 2 == 1) else STAIRS_DOUBLE_FOOTPRINT_4X3
+		for off in doffs:
+			var da: Vector2i = cell - off
+			if not in_bounds(floor, da):
+				continue
+			if get_kind(floor, da) != k or get_occupant(floor, da) != docc:
+				continue
+			var dleft: Vector2i = da + Vector2i(-1, 0)
+			if in_bounds(floor, dleft) and get_kind(floor, dleft) == k and get_occupant(floor, dleft) == docc:
+				continue
+			var dup: Vector2i = da + Vector2i(0, -1)
+			if in_bounds(floor, dup) and get_kind(floor, dup) == k and get_occupant(floor, dup) == docc:
+				continue
+			return da
+		return cell
 	if k == Protocol.TILE_STAIRS or k == Protocol.TILE_ELEVATOR:
 		var tocc := get_occupant(floor, cell)
 		if tocc <= 0:
@@ -447,6 +493,18 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 		var s_sid := _shop_id_from_meta(_stored_meta(floor, s_anchor))
 		for c in _shop_cells_at(s_anchor, s_dir, s_sid):
 			if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_SHOP and get_occupant(floor, c) == s_occ:
+				out.append(c)
+		if out.is_empty():
+			out.append(cell)
+		return out
+	if k == Protocol.TILE_STAIRS_DOUBLE:
+		var d_anchor := get_anchor(floor, cell)
+		var d_occ := get_occupant(floor, cell)
+		var d_dir := get_dir(floor, d_anchor)
+		if d_dir < 0 or d_dir > 3:
+			d_dir = 0
+		for c in _stairs_double_cells_at(d_anchor, d_dir):
+			if in_bounds(floor, c) and get_kind(floor, c) == k and get_occupant(floor, c) == d_occ:
 				out.append(c)
 		if out.is_empty():
 			out.append(cell)
@@ -553,7 +611,7 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 	elif kind == Protocol.TILE_VERTICAL_BELT:
 		if dir != Protocol.VERT_UP and dir != Protocol.VERT_DOWN:
 			return {"ok": false, "reason": "invalid_direction"}
-	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
+	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR or kind == Protocol.TILE_STAIRS_DOUBLE:
 		if dir != Protocol.DIR_NONE and (dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST):
 			return {"ok": false, "reason": "invalid_direction"}
 	if not in_bounds(floor, cell):
@@ -570,8 +628,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 	# 跨带跨越段下方只能放平面带家族（传送带 / 分流器 / 合流器）。
 	if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER and is_under_bridge(floor, cell):
 		return {"ok": false, "reason": "blocked"}
-	# 下层楼梯间已去掉本格楼板（开口）时，只能续接楼梯间。
-	if kind != Protocol.TILE_STAIRS and is_stairwell_opening(floor, cell):
+	# 下层楼梯间已去掉本格楼板（开口）时，只能续接楼梯类建筑。
+	if kind != Protocol.TILE_STAIRS and kind != Protocol.TILE_STAIRS_DOUBLE and is_stairwell_opening(floor, cell):
 		return {"ok": false, "reason": "stairwell_opening"}
 
 	if kind == Protocol.TILE_SHELF:
@@ -646,10 +704,11 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 		for fc in _shop_frontage_at(cell, dir, sid):
 			if not in_bounds(floor, fc) or get_kind(floor, fc) != Protocol.TILE_NPC_FLOOR:
 				return {"ok": false, "reason": "needs_walkway"}
-	elif kind == Protocol.TILE_STAIRS:
-		# 2×3 / 3×2 楼梯间：本层 footprint 全部可放；至少一个相邻楼层可承接；上层若存在则需能去掉楼板且没有非楼梯建筑
+	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE:
+		# 2×3 / 3×2 楼梯间 或 4×3 / 3×4 双跑楼梯间：本层 footprint 全部可放；至少一个相邻楼层可承接；
+		# 上层若存在则需能去掉楼板且没有非楼梯类建筑
 		var t_dir: int = dir if (dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST) else Protocol.DIR_NORTH
-		var tcells := _stairs_cells_at(cell, t_dir)
+		var tcells := _stairs_cells_for_kind(kind, cell, t_dir)
 		var twhy := _check_footprint_cells(floor, tcells, kind)
 		if twhy != "":
 			return {"ok": false, "reason": twhy}
@@ -668,7 +727,7 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 				return {"ok": false, "reason": "not_buildable"}
 			for uc in tcells:
 				var uk := get_kind(floor + 1, uc)
-				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS:
+				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS and uk != Protocol.TILE_STAIRS_DOUBLE:
 					return {"ok": false, "reason": "occupied_above"}
 	elif kind == Protocol.TILE_ELEVATOR:
 		# 2×3 / 3×2 电梯竖井：贯穿所有楼层（每层同 footprint 同 occupant）；至少需要 2 层，所有楼层 footprint 都必须可放
@@ -1036,8 +1095,8 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 		cells.append(cell + Protocol.DIR_VECTORS[stored_dir] * (sp + 1))
 	elif kind == Protocol.TILE_SHOP:
 		cells = _shop_cells_at(cell, stored_dir, _shop_id_from_meta(meta))
-	elif kind == Protocol.TILE_STAIRS:
-		cells = _stairs_cells_at(cell, stored_dir)
+	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE:
+		cells = _stairs_cells_for_kind(kind, cell, stored_dir)
 	elif _is_wall_or_door(kind):
 		cells = _wall_cells_at(cell, stored_dir, _wall_length(kind))
 	elif kind == Protocol.TILE_ELEVATOR:
@@ -1053,8 +1112,8 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 	if not meta.is_empty():
 		meta_dict[_index(floor, cell)] = meta.duplicate(true)
 	_mark_dirty(floor)
-	# 楼梯间放置后去掉上一层对应 footprint 的楼板（openings 掩码）
-	if kind == Protocol.TILE_STAIRS and _valid_floor(floor + 1):
+	# 楼梯间 / 双跑楼梯间放置后去掉上一层对应 footprint 的楼板（openings 掩码）
+	if (kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE) and _valid_floor(floor + 1):
 		_set_openings(floor + 1, cells, 1)
 		_mark_dirty(floor + 1)
 	# 电梯竖井：贯穿所有楼层，同 footprint / dir / occupant 写入每一层
@@ -1137,8 +1196,8 @@ func _remove_checked(floor: int, cell: Vector2i) -> String:
 	f["occupant"] = occ_p
 	meta_dict.erase(anchor.y * w + anchor.x)
 	_mark_dirty(floor)
-	# 拆除楼梯间时恢复上一层对应 footprint 的楼板
-	if k == Protocol.TILE_STAIRS and _valid_floor(floor + 1):
+	# 拆除楼梯间 / 双跑楼梯间时恢复上一层对应 footprint 的楼板
+	if (k == Protocol.TILE_STAIRS or k == Protocol.TILE_STAIRS_DOUBLE) and _valid_floor(floor + 1):
 		_set_openings(floor + 1, cells, 0)
 		_mark_dirty(floor + 1)
 	for c in cells:
@@ -1267,16 +1326,16 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			"meta": _stored_meta(floor, e_anchor).duplicate(true),
 		})
 		return ""
-	if k == Protocol.TILE_STAIRS:
-		# 楼梯间旋转：2×3 ↔ 3×2，绕锚点（左上角）切换并更新上一层 openings
+	if k == Protocol.TILE_STAIRS or k == Protocol.TILE_STAIRS_DOUBLE:
+		# 楼梯间 / 双跑楼梯间旋转：绕锚点（左上角）顺时针切 90° 并更新上一层 openings
 		var t_anchor := get_anchor(floor, cell)
 		var t_cur := get_dir(floor, t_anchor)
 		if t_cur < 0 or t_cur > 3:
 			t_cur = Protocol.DIR_NORTH
 		var t_nd := (t_cur + 1) % 4
 		var t_occ := get_occupant(floor, t_anchor)
-		var t_old := _stairs_cells_at(t_anchor, t_cur)
-		var t_new := _stairs_cells_at(t_anchor, t_nd)
+		var t_old := _stairs_cells_for_kind(k, t_anchor, t_cur)
+		var t_new := _stairs_cells_for_kind(k, t_anchor, t_nd)
 		var t_why := _check_footprint_cells(floor, t_new, k, t_occ)
 		if t_why != "":
 			return t_why
@@ -1295,20 +1354,20 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 				return "not_buildable"
 			for uc in t_new:
 				var uk := get_kind(floor + 1, uc)
-				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS:
+				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS and uk != Protocol.TILE_STAIRS_DOUBLE:
 					return "occupied_above"
 		var t_kind_p: PackedByteArray = f["kind"]
 		var t_occ_p: PackedInt32Array = f["occupant"]
 		for oc in t_old:
 			if in_bounds(floor, oc):
 				var oi: int = oc.y * w + oc.x
-				if t_kind_p[oi] == Protocol.TILE_STAIRS and t_occ_p[oi] == t_occ:
+				if t_kind_p[oi] == k and t_occ_p[oi] == t_occ:
 					t_kind_p[oi] = Protocol.TILE_EMPTY
 					dir_p[oi] = 0
 					t_occ_p[oi] = 0
 		for nc in t_new:
 			var ni: int = nc.y * w + nc.x
-			t_kind_p[ni] = Protocol.TILE_STAIRS
+			t_kind_p[ni] = k
 			dir_p[ni] = t_nd
 			t_occ_p[ni] = t_occ
 		f["kind"] = t_kind_p
@@ -1714,7 +1773,7 @@ func _tile_cost(kind: int, meta: Dictionary) -> int:
 			return int(data.get_machine("cash_recycler").get("cost", 0))
 		Protocol.TILE_WALKWAY, Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT, \
 				Protocol.TILE_ESCALATOR, Protocol.TILE_CHECKOUT, Protocol.TILE_AUTO_CHECKOUT, \
-				Protocol.TILE_NPC_FLOOR, Protocol.TILE_STAIRS, Protocol.TILE_ELEVATOR, \
+				Protocol.TILE_NPC_FLOOR, Protocol.TILE_STAIRS, Protocol.TILE_ELEVATOR, Protocol.TILE_STAIRS_DOUBLE, \
 				Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, \
 				Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
 			var rt_name := String(Protocol.TILE_KIND_NAMES.get(kind, ""))
@@ -1885,8 +1944,22 @@ func _stairs_cells_at(anchor: Vector2i, dir: int = 0) -> Array[Vector2i]:
 		out.append(anchor + off)
 	return out
 
+## 双跑楼梯间占用格：dir 偶数 = 4 宽 × 3 深；dir 奇数 = 3 宽 × 4 深；锚点为左上角格。
+func _stairs_double_cells_at(anchor: Vector2i, dir: int = 0) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var offs: Array[Vector2i] = STAIRS_DOUBLE_FOOTPRINT_3X4 if (dir >= 0 and dir % 2 == 1) else STAIRS_DOUBLE_FOOTPRINT_4X3
+	for off in offs:
+		out.append(anchor + off)
+	return out
+
+## 按楼梯种类取 footprint：普通楼梯间 2×3/3×2，双跑楼梯间 4×3/3×4。
+func _stairs_cells_for_kind(kind: int, anchor: Vector2i, dir: int = 0) -> Array[Vector2i]:
+	if kind == Protocol.TILE_STAIRS_DOUBLE:
+		return _stairs_double_cells_at(anchor, dir)
+	return _stairs_cells_at(anchor, dir)
+
 ## 多格放置的逐格校验：越界 / 不可建 / 已占用（ignore_occ 同 occupant 的旧格可忽略，用于旋转）/
-## 垂直带对应格 / 跨带下方 / 楼梯间开口（楼梯间自身除外）。返回 "" 表示通过。
+## 垂直带对应格 / 跨带下方 / 楼梯间开口（楼梯类自身除外）。返回 "" 表示通过。
 func _check_footprint_cells(floor: int, cells: Array[Vector2i], kind: int, ignore_occ: int = 0) -> String:
 	for c in cells:
 		if not in_bounds(floor, c):
@@ -1900,7 +1973,7 @@ func _check_footprint_cells(floor: int, cells: Array[Vector2i], kind: int, ignor
 			return "vertical_belt_only"
 		if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER and is_under_bridge(floor, c):
 			return "blocked"
-		if kind != Protocol.TILE_STAIRS and is_stairwell_opening(floor, c):
+		if kind != Protocol.TILE_STAIRS and kind != Protocol.TILE_STAIRS_DOUBLE and is_stairwell_opening(floor, c):
 			return "stairwell_opening"
 	return ""
 
@@ -1921,7 +1994,7 @@ func _cells_all_buildable(floor: int, cells: Array[Vector2i]) -> bool:
 	return true
 
 func _is_valid_tile_kind(kind: int) -> bool:
-	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_COLUMN
+	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_STAIRS_DOUBLE
 
 func _needs_2d_dir(kind: int) -> bool:
 	match kind:
@@ -1933,13 +2006,13 @@ func _needs_2d_dir(kind: int) -> bool:
 	return false
 
 func _kind_has_dir(kind: int) -> bool:
-	return _needs_2d_dir(kind) or kind == Protocol.TILE_VERTICAL_BELT or kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR
+	return _needs_2d_dir(kind) or kind == Protocol.TILE_VERTICAL_BELT or kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE or kind == Protocol.TILE_ELEVATOR
 
 func _is_rotatable(kind: int) -> bool:
 	return _kind_has_dir(kind)
 
 func _normalize_dir(kind: int, dir: int) -> int:
-	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
+	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE or kind == Protocol.TILE_ELEVATOR:
 		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
 			return dir
 		return Protocol.DIR_NORTH

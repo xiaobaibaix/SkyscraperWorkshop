@@ -44,6 +44,9 @@ const TILE_WALL_4 := 23
 const TILE_DOOR := 24
 ## 承重柱（mall_column 预制体，1×1，无方向）。
 const TILE_COLUMN := 25
+## 双跑（折返）楼梯间（retail/stairs_double.tscn）：4×3 / 3×4 预制体，内含两条错开并排的梯段与 1.56 高围挡墙；
+## 行为与楼梯间一致（连接上下相邻楼层同 footprint 可走格，上一层去掉同 footprint 楼板）。
+const TILE_STAIRS_DOUBLE := 26
 
 const TILE_KIND_NAMES := {
 	TILE_EMPTY: "empty",
@@ -72,6 +75,7 @@ const TILE_KIND_NAMES := {
 	TILE_WALL_4: "wall_4",
 	TILE_DOOR: "door",
 	TILE_COLUMN: "column",
+	TILE_STAIRS_DOUBLE: "stairs_double",
 }
 
 # ---- 方向（2D 网格）----

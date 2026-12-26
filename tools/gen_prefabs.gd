@@ -134,6 +134,8 @@ func _initialize() -> void:
 	_gen_shop()
 	_gen_stairs()
 	_gen_stairs_opening()
+	_gen_stairs_double()
+	_gen_stairs_double_opening()
 	_gen_elevator()
 	_gen_hover_demolish()
 	_gen_item()
@@ -701,6 +703,73 @@ func _gen_stairs_opening() -> void:
 	_box(r, "AccentStrip", Vector3(0.5, 0.06, -0.42), Vector3(1.70, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
 	_box(r, "Rail_N", Vector3(0.5, 0.11, -0.44), Vector3(1.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
 	_save(r, "retail/stairs_opening.tscn")
+
+# 双跑（折返）楼梯间（retail/stairs_double.tscn）：4×3 建筑（锚点左上角格，footprint x∈[-0.5,3.5], z∈[-0.5,2.5]），
+# 一个预制体里含两条错开并排的梯段：左跑从本地 -Z（前沿）升到 0.84 到后部中间平台，右跑从中间平台折返升到 1.68
+# 回到前沿右侧顶部平台（与上一层楼面齐平）；四周与中间有 1.56 高墙体围挡（与商场墙同色），前沿留出入口/出口门洞 + 门楣。
+# dir 与楼梯间一致：偶数 dir = 4 宽×3 深，奇数 dir = 3 宽×4 深；本地 -Z 为入口/出口朝外的一侧。
+const STAIRS_DOUBLE_STEPS := 6
+func _gen_stairs_double() -> void:
+	var r := _root("StairsDouble")
+	r.set_meta("kind", "stairs_double")
+	r.set_meta("footprint", "4x3")
+	# footprint：x ∈ [-0.5, 3.5]（宽 4），z ∈ [-0.5, 2.5]（深 3）；中心 (1.5, 1.0)
+	var rise := STAIRS_STORY_HEIGHT * 0.5 / float(STAIRS_DOUBLE_STEPS)  # 每跑 0.84 / 6 = 0.14
+	var step_depth := 0.30
+	var z0 := -0.45
+	var half_top := STAIRS_STORY_HEIGHT * 0.5  # 0.84
+	var run_w := 1.76
+	var run_l_x := 0.53
+	var run_r_x := 2.47
+	# 左跑：从 -Z 前沿往 +Z 后部升到中间平台（0.84）
+	for i in STAIRS_DOUBLE_STEPS:
+		var z := z0 + step_depth * (float(i) + 0.5)
+		var top := rise * float(i + 1)
+		var col: Color = COL_STAIRS_STEP if i % 2 == 0 else COL_STAIRS_STEP_ALT
+		_box(r, "StepA_%d" % i, Vector3(run_l_x, top - rise * 0.5, z), Vector3(run_w, rise, step_depth), col)
+	# 后部中间平台（横跨两跑，顶面 0.84），z 1.35..2.45
+	_box(r, "Landing_Mid", Vector3(1.5, half_top - 0.07, 1.90), Vector3(3.76, 0.14, 1.10), COL_STAIRS_STEP.lightened(0.08))
+	# 右跑：从后部中间平台折返向 -Z 前沿升到上一层（0.84 → 1.68）
+	for j in STAIRS_DOUBLE_STEPS - 1:
+		var z2 := 1.20 - float(j) * step_depth
+		var top2 := half_top + rise * float(j + 1)
+		var col2: Color = COL_STAIRS_STEP if j % 2 == 0 else COL_STAIRS_STEP_ALT
+		_box(r, "StepB_%d" % j, Vector3(run_r_x, top2 - rise * 0.5, z2), Vector3(run_w, rise, step_depth), col2)
+	# 顶部平台：前沿右侧，顶面 1.68（与上一层楼面齐平），z -0.45..-0.15
+	_box(r, "Landing_Top", Vector3(run_r_x, STAIRS_STORY_HEIGHT - 0.07, -0.30), Vector3(run_w, 0.14, step_depth), COL_STAIRS_STEP.lightened(0.12))
+	_box(r, "Base", Vector3(1.5, 0.025, 1.0), Vector3(3.94, 0.05, 2.94), COL_STAIRS_FRAME)
+	# 入口/顶部平台前沿的警示条
+	_box(r, "AccentEntry", Vector3(run_l_x, 0.062, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
+	_box(r, "AccentTopEdge", Vector3(run_r_x, STAIRS_STORY_HEIGHT + 0.01, -0.42), Vector3(1.66, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
+	# 围挡墙体（与商场墙同高 1.56）：西 / 东 / 南（后）三面 + 中间隔墙（分隔两跑，一直到前沿）+ 前沿门洞上方门楣
+	var wh_body := 1.46
+	var wh_top := 0.10
+	_box(r, "Wall_W", Vector3(-0.44, wh_body * 0.5, 1.0), Vector3(0.12, wh_body, 2.94), COL_WALL_BODY)
+	_box(r, "Wall_W_Top", Vector3(-0.44, 1.51, 1.0), Vector3(0.18, wh_top, 2.94), COL_WALL_TOP)
+	_box(r, "Wall_E", Vector3(3.44, wh_body * 0.5, 1.0), Vector3(0.12, wh_body, 2.94), COL_WALL_BODY)
+	_box(r, "Wall_E_Top", Vector3(3.44, 1.51, 1.0), Vector3(0.18, wh_top, 2.94), COL_WALL_TOP)
+	_box(r, "Wall_S", Vector3(1.5, wh_body * 0.5, 2.44), Vector3(3.94, wh_body, 0.12), COL_WALL_BODY)
+	_box(r, "Wall_S_Top", Vector3(1.5, 1.51, 2.44), Vector3(3.94, wh_top, 0.18), COL_WALL_TOP)
+	_box(r, "Divider", Vector3(1.5, wh_body * 0.5, 0.455), Vector3(0.12, wh_body, 1.79), COL_WALL_BODY)
+	_box(r, "Divider_Top", Vector3(1.5, 1.51, 0.455), Vector3(0.18, wh_top, 1.79), COL_WALL_TOP)
+	_box(r, "Lintel_L", Vector3(run_l_x, 1.44, -0.44), Vector3(1.82, 0.24, 0.12), COL_WALL_BODY)
+	_box(r, "Lintel_L_Top", Vector3(run_l_x, 1.53, -0.44), Vector3(1.82, 0.06, 0.18), COL_WALL_TOP)
+	_box(r, "Lintel_R", Vector3(run_r_x, 1.44, -0.44), Vector3(1.82, 0.24, 0.12), COL_WALL_BODY)
+	_box(r, "Lintel_R_Top", Vector3(run_r_x, 1.53, -0.44), Vector3(1.82, 0.06, 0.18), COL_WALL_TOP)
+	_save(r, "retail/stairs_double.tscn")
+
+# 双跑楼梯间在上一层的楼板开口（retail/stairs_double_opening.tscn）：4×3 洞口四周细边框 + 北侧警示条 / 栏杆（无遮挡网格）。
+func _gen_stairs_double_opening() -> void:
+	var r := _root("StairsDoubleOpening")
+	r.set_meta("kind", "stairs_double_opening")
+	r.set_meta("footprint", "4x3")
+	_box(r, "Rim_W", Vector3(-0.45, 0.025, 1.0), Vector3(0.10, 0.05, 2.94), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_E", Vector3(3.45, 0.025, 1.0), Vector3(0.10, 0.05, 2.94), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_N", Vector3(1.5, 0.025, -0.45), Vector3(3.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Rim_S", Vector3(1.5, 0.025, 2.45), Vector3(3.80, 0.05, 0.10), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "AccentStrip", Vector3(1.5, 0.06, -0.42), Vector3(3.70, 0.02, 0.08), COL_STAIRS_ACCENT, 0.12)
+	_box(r, "Rail_N", Vector3(1.5, 0.11, -0.44), Vector3(3.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
+	_save(r, "retail/stairs_double_opening.tscn")
 
 # 电梯竖井（retail/elevator.tscn）：2×3 建筑（锚点左上角格，footprint x∈[-0.5,1.5], z∈[-0.5,2.5]），
 # 井道四壁/角柱高 1.56（= 墙/柱高，上下层无缝叠成贯穿所有楼层的竖井）；内部是青色电梯轿厢，

@@ -63,6 +63,7 @@ const WALK_KINDS := [
 	Protocol.TILE_AUTO_CHECKOUT,
 	Protocol.TILE_NPC_FLOOR,
 	Protocol.TILE_STAIRS,
+	Protocol.TILE_STAIRS_DOUBLE,
 	Protocol.TILE_ELEVATOR,
 ]
 
@@ -1055,7 +1056,7 @@ func _is_checkout_kind(k: int) -> bool:
 
 ## 竖向交通设施：扶梯 / 楼梯间 / 电梯（相邻层同坐标可走格之间可上下）。
 func _is_vertical_connector(k: int) -> bool:
-	return k == Protocol.TILE_ESCALATOR or k == Protocol.TILE_STAIRS or k == Protocol.TILE_ELEVATOR
+	return k == Protocol.TILE_ESCALATOR or k == Protocol.TILE_STAIRS or k == Protocol.TILE_STAIRS_DOUBLE or k == Protocol.TILE_ELEVATOR
 
 ## 标记脏：优先用 S1 的脏楼层窥探（不消费，S1.step 末尾自行清空），并比较楼层几何签名。
 func _sync_layout_dirty() -> void:

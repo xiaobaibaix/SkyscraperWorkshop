@@ -160,6 +160,7 @@ func test_shop_data_and_prefabs() -> void:
 	ok(int(reg.get_route_tile("npc_floor")["cost"]) > 0, "npc_floor cost")
 	ok(int(reg.get_route_tile("stairs")["cost"]) > 0, "stairs cost")
 	ok(int(reg.get_route_tile("elevator")["cost"]) > 0, "elevator cost")
+	ok(int(reg.get_route_tile("stairs_double")["cost"]) > 0, "double stairs cost")
 
 	for path in [SHOP_PREFAB, SHOP_TOAST_PREFAB, SHOP_CAKE_PREFAB, SHOP_DESSERT_PREFAB, NPC_FLOOR_PREFAB, STAIRS_PREFAB, STAIRS_OPENING_PREFAB, ELEVATOR_PREFAB]:
 		var packed = load(String(path))
@@ -257,6 +258,46 @@ func test_shop_data_and_prefabs() -> void:
 				var top_step_top: float = top_step.position.y + (top_step.mesh as BoxMesh).size.y * 0.5
 				ok(absf(landing_top - top_step_top - 0.14) < 0.02, "last rise to landing is one step (%.3f vs %.3f)" % [top_step_top, landing_top])
 			stairs.free()
+	# 双跑楼梯间 4×3：两条错开并排梯段 + 中间平台 + 顶部平台 + 1.56 高围挡墙（与商场墙同色）
+	var sd = load("res://src/prefabs/retail/stairs_double.tscn")
+	if sd is PackedScene:
+		var dstairs = (sd as PackedScene).instantiate() as Node3D
+		ok(dstairs != null, "stairs_double instantiate")
+		if dstairs != null:
+			eq(String(dstairs.get_meta("footprint", "")), "4x3", "double stairs records 4x3 footprint")
+			for nm in ["StepA_0", "StepA_5", "Landing_Mid", "StepB_0", "StepB_4", "Landing_Top", "Base", "Wall_W", "Wall_E", "Wall_S", "Divider", "Lintel_L", "Lintel_R"]:
+				ok(dstairs.get_node_or_null(nm) is MeshInstance3D, "stairs_double has %s" % nm)
+			var base_d := dstairs.get_node_or_null("Base") as MeshInstance3D
+			if base_d != null and base_d.mesh is BoxMesh:
+				var bdm: BoxMesh = base_d.mesh
+				ok(absf(bdm.size.x - 3.94) < 0.02 and absf(bdm.size.z - 2.94) < 0.02, "stairs_double base covers 4x3 cells, got %s" % str(bdm.size))
+			var mid := dstairs.get_node_or_null("Landing_Mid") as MeshInstance3D
+			var top_l := dstairs.get_node_or_null("Landing_Top") as MeshInstance3D
+			if mid != null and mid.mesh is BoxMesh:
+				ok(absf(mid.position.y + (mid.mesh as BoxMesh).size.y * 0.5 - 0.84) < 0.02, "mid landing top at half story 0.84")
+			if top_l != null and top_l.mesh is BoxMesh:
+				ok(absf(top_l.position.y + (top_l.mesh as BoxMesh).size.y * 0.5 - 1.68) < 0.02, "top landing flush with upper floor 1.68")
+			# 两条梯段错开并排：A 跑在左半 (x≈0.53)，B 跑在右半 (x≈2.47)，中间隔墙分隔
+			var sa0 := dstairs.get_node_or_null("StepA_0") as MeshInstance3D
+			var sb0 := dstairs.get_node_or_null("StepB_0") as MeshInstance3D
+			if sa0 != null and sb0 != null:
+				ok(sa0.position.x < 1.0 and sb0.position.x > 2.0, "run A left / run B right staggered side by side")
+				ok(sa0.position.y < sb0.position.y, "run A is the lower flight, run B the upper return flight")
+			# 围挡墙高 1.56
+			var ww := dstairs.get_node_or_null("Wall_W") as MeshInstance3D
+			var wwt := dstairs.get_node_or_null("Wall_W_Top") as MeshInstance3D
+			if ww != null and wwt != null and ww.mesh is BoxMesh and wwt.mesh is BoxMesh:
+				var wall_top: float = wwt.position.y + (wwt.mesh as BoxMesh).size.y * 0.5
+				ok(absf(wall_top - 1.56) < 0.02, "enclosure wall reaches 1.56 like mall walls, got %.3f" % wall_top)
+			dstairs.free()
+	var sdo = load("res://src/prefabs/retail/stairs_double_opening.tscn")
+	if sdo is PackedScene:
+		var dop = (sdo as PackedScene).instantiate() as Node3D
+		ok(dop != null, "stairs_double_opening instantiate")
+		if dop != null:
+			for rn in ["Rim_W", "Rim_E", "Rim_N", "Rim_S"]:
+				ok(dop.get_node_or_null(rn) is MeshInstance3D, "double stairs opening has %s frame strip" % rn)
+			dop.free()
 	# 楼梯间楼板开口：只保留四周细边框（不再用整块黑色 Hole 盖住洞口，洞口靠楼板挖洞材质透视到下一层）
 	var so = load(STAIRS_OPENING_PREFAB)
 	if so is PackedScene:
@@ -801,22 +842,22 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 		ok(_all_visible(cake_node, "Product_Cake"), "cake shop shows cake")
 		ok(_all_hidden(cake_node, "Product_Bread"), "cake shop hides bread")
 
-	# 2×3 楼梯间（锚点 (50,24) → 占 x=50..51, y=24..26）与上一层楼板开口
+	# 2×3 单跑楼梯间（锚点 (56,26) → 占 x=56..57, y=26..28，避开默认双跑楼梯）与上一层楼板开口
 	inst.select_tool("stairs")
-	inst._set_hover(Vector2i(50, 24))
+	inst._set_hover(Vector2i(56, 26))
 	ok(inst.is_hover_valid(), "2x3 stairs hover is valid")
-	ok(inst.place_at(Vector2i(50, 24)), "2x3 stairs place on 2F")
-	var stair_cells: Array[Vector2i] = grid.get_cells(1, Vector2i(50, 24))
+	ok(inst.place_at(Vector2i(56, 26)), "2x3 stairs place on 2F")
+	var stair_cells: Array[Vector2i] = grid.get_cells(1, Vector2i(56, 26))
 	eq(stair_cells.size(), 6, "stairs occupies 2x3 cells")
-	eq(grid.get_anchor(1, Vector2i(51, 26)), Vector2i(50, 24), "stairs anchor from bottom-right cell")
-	var st_node := f2.get_node_or_null("Stairs_2_50_24") as Node3D
-	ok(st_node != null and st_node.scene_file_path == STAIRS_PREFAB, "Stairs_2_50_24 uses 2x3 stairs prefab")
-	var opening_node := f3.get_node_or_null("StairsOpening_2_50_24") as Node3D
-	ok(opening_node != null, "StairsOpening_2_50_24 spawned on Floor_3 (floor above)")
+	eq(grid.get_anchor(1, Vector2i(57, 28)), Vector2i(56, 26), "stairs anchor from bottom-right cell")
+	var st_node := f2.get_node_or_null("Stairs_2_56_26") as Node3D
+	ok(st_node != null and st_node.scene_file_path == STAIRS_PREFAB, "Stairs_2_56_26 uses 2x3 stairs prefab")
+	var opening_node := f3.get_node_or_null("StairsOpening_2_56_26") as Node3D
+	ok(opening_node != null, "StairsOpening_2_56_26 spawned on Floor_3 (floor above)")
 	if opening_node != null:
 		eq(opening_node.scene_file_path, STAIRS_OPENING_PREFAB, "floor opening uses stairs_opening prefab")
-		ok(absf(opening_node.position.x - (50.0 - 40.0 + 0.5)) < 1e-4, "opening at anchor cell centre x")
-		ok(absf(opening_node.position.z - (24.0 - 24.0 + 0.5)) < 1e-4, "opening at anchor cell centre z")
+		ok(absf(opening_node.position.x - (56.0 - 40.0 + 0.5)) < 1e-4, "opening at anchor cell centre x")
+		ok(absf(opening_node.position.z - (26.0 - 24.0 + 0.5)) < 1e-4, "opening at anchor cell centre z")
 	for c in stair_cells:
 		ok(grid.is_stairwell_opening(2, c), "floor above %s floor removed" % str(c))
 
@@ -847,9 +888,9 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	ok(f2.get_node_or_null("Shop_2_38_25") == null, "bakery node removed")
 	ok(inst.demolish_at(Vector2i(42, 29), 1), "demolish cake shop via tail cell")
 	ok(f2.get_node_or_null("Shop_2_42_27") == null, "cake shop node removed")
-	ok(inst.demolish_at(Vector2i(51, 26), 1), "demolish stairs via non-anchor cell")
-	ok(f2.get_node_or_null("Stairs_2_50_24") == null, "stairs node removed")
-	ok(f3.get_node_or_null("StairsOpening_2_50_24") == null, "floor opening node removed with stairs")
+	ok(inst.demolish_at(Vector2i(57, 28), 1), "demolish stairs via non-anchor cell")
+	ok(f2.get_node_or_null("Stairs_2_56_26") == null, "stairs node removed")
+	ok(f3.get_node_or_null("StairsOpening_2_56_26") == null, "floor opening node removed with stairs")
 	for c in stair_cells:
 		ok(not grid.is_stairwell_opening(2, c), "floor above %s restored after stairs removed" % str(c))
 	ok(inst.demolish_at(Vector2i(61, 28), 1), "demolish elevator via non-anchor cell on 2F")
@@ -1327,7 +1368,7 @@ func test_preview_toolbar_ui() -> void:
 		inst.free()
 		return
 	ok(tb.scene_file_path == "res://src/prefabs/ui/preview_toolbar.tscn", "Toolbar uses prefab scene")
-	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
+	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 	eq(tb.get_tool_button_ids().size(), expected_tools.size(), "toolbar has a button for every tool")
 	for id in expected_tools:
 		var btn: Button = tb.get_tool_button(id)
@@ -1518,40 +1559,43 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 	var f1 := root3.get_node("Floor_1") as Node3D
 	var f2 := root3.get_node("Floor_2") as Node3D
 
-	# 默认楼梯：左右对称两组核心筒，各自铺满 0..8 层（9 段，通向 10F），每层方向交替翻转
+	# 默认双跑楼梯：左右对称两组核心筒，各自 0..8 层叠放 3×4 双跑楼梯预制体（右侧朝东、左侧朝西），通向 10F
 	for f in 9:
-		var right_dir := Protocol.DIR_EAST if f % 2 == 0 else Protocol.DIR_WEST
-		var left_dir := Protocol.DIR_WEST if f % 2 == 0 else Protocol.DIR_EAST
-		eq(grid.get_kind(f, Vector2i(51, 22)), Protocol.TILE_STAIRS, "right stairs on floor %d" % f)
-		eq(grid.get_dir(f, Vector2i(51, 22)), right_dir, "right stairs dir alternates on floor %d" % f)
-		eq(grid.get_kind(f, Vector2i(26, 22)), Protocol.TILE_STAIRS, "left stairs on floor %d" % f)
-		eq(grid.get_dir(f, Vector2i(26, 22)), left_dir, "left stairs dir alternates on floor %d" % f)
-		var rcells: Array[Vector2i] = grid.get_cells(f, Vector2i(51, 22))
-		var lcells: Array[Vector2i] = grid.get_cells(f, Vector2i(26, 22))
-		eq(rcells.size(), 6, "right stairs floor %d occupies 3x2" % f)
-		eq(lcells.size(), 6, "left stairs floor %d occupies 3x2" % f)
-		ok(rcells.has(Vector2i(53, 22)) and rcells.has(Vector2i(53, 23)), "right stairs floor %d reaches walkway column x=53" % f)
-		ok(lcells.has(Vector2i(26, 22)) and lcells.has(Vector2i(26, 23)), "left stairs floor %d reaches walkway column x=26" % f)
-		var rn := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("Stairs_%d_51_22" % (f + 1)) as Node3D
-		var ln := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("Stairs_%d_26_22" % (f + 1)) as Node3D
-		ok(rn != null, "right stairs prefab on Floor_%d" % (f + 1))
-		ok(ln != null, "left stairs prefab on Floor_%d" % (f + 1))
-		# 上一层对应 footprint 的楼板被去掉（openings）
-		ok(grid.is_stairwell_opening(f + 1, Vector2i(51, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(53, 23)), "right stairs floor %d opens floor %d" % [f, f + 1])
-		ok(grid.is_stairwell_opening(f + 1, Vector2i(26, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(28, 23)), "left stairs floor %d opens floor %d" % [f, f + 1])
+		var r_anchor := Vector2i(51, 22)
+		var l_anchor := Vector2i(26, 22)
+		eq(grid.get_kind(f, r_anchor), Protocol.TILE_STAIRS_DOUBLE, "right double stairs on floor %d" % f)
+		eq(grid.get_dir(f, r_anchor), Protocol.DIR_EAST, "right double stairs faces east on floor %d" % f)
+		eq(grid.get_kind(f, l_anchor), Protocol.TILE_STAIRS_DOUBLE, "left double stairs on floor %d" % f)
+		eq(grid.get_dir(f, l_anchor), Protocol.DIR_WEST, "left double stairs faces west on floor %d" % f)
+		var rcells: Array[Vector2i] = grid.get_cells(f, r_anchor)
+		var lcells: Array[Vector2i] = grid.get_cells(f, l_anchor)
+		eq(rcells.size(), 12, "right double stairs floor %d occupies 3x4 = 12 cells" % f)
+		eq(lcells.size(), 12, "left double stairs floor %d occupies 3x4 = 12 cells" % f)
+		for rr in range(22, 26):
+			ok(rcells.has(Vector2i(51, rr)) and rcells.has(Vector2i(53, rr)), "right double stairs floor %d spans x=51..53 row %d" % [f, rr])
+			ok(lcells.has(Vector2i(26, rr)) and lcells.has(Vector2i(28, rr)), "left double stairs floor %d spans x=26..28 row %d" % [f, rr])
+		var rn := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("StairsDouble_%d_51_22" % (f + 1)) as Node3D
+		var ln := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("StairsDouble_%d_26_22" % (f + 1)) as Node3D
+		ok(rn != null and rn.scene_file_path == "res://src/prefabs/retail/stairs_double.tscn", "right double stairs prefab on Floor_%d" % (f + 1))
+		ok(ln != null and ln.scene_file_path == "res://src/prefabs/retail/stairs_double.tscn", "left double stairs prefab on Floor_%d" % (f + 1))
+		# 上一层对应 3×4 footprint 的楼板被去掉（openings）
+		ok(grid.is_stairwell_opening(f + 1, Vector2i(51, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(53, 25)), "right double stairs floor %d opens floor %d" % [f, f + 1])
+		ok(grid.is_stairwell_opening(f + 1, Vector2i(26, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(28, 25)), "left double stairs floor %d opens floor %d" % [f, f + 1])
 	eq(grid.get_kind(9, Vector2i(51, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) right")
 	eq(grid.get_kind(9, Vector2i(26, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) left")
 	var f10 := root3.get_node("Floor_10") as Node3D
-	ok(f10.get_node_or_null("StairsOpening_9_51_22") != null, "top-floor right stairs opening on Floor_10")
-	ok(f10.get_node_or_null("StairsOpening_9_26_22") != null, "top-floor left stairs opening on Floor_10")
-	ok(f2.get_node_or_null("StairsOpening_1_51_22") == null, "Floor_2 shows no opening frame where Floor_2 stairs covers it")
+	var top_op_r := f10.get_node_or_null("StairsOpening_9_51_22") as Node3D
+	var top_op_l := f10.get_node_or_null("StairsOpening_9_26_22") as Node3D
+	ok(top_op_r != null and top_op_r.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor right double stairs opening on Floor_10")
+	ok(top_op_l != null and top_op_l.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "top-floor left double stairs opening on Floor_10")
+	ok(f2.get_node_or_null("StairsOpening_1_51_22") == null, "Floor_2 shows no opening frame where Floor_2 double stairs covers it")
 
 	# 默认四个电梯：左右各两个 3×2 竖井，竖向排列在楼梯上方，贯穿 10 层；右侧门朝东、左侧门朝西
 	var elev_defs := [
-		[Vector2i(51, 18), Protocol.DIR_EAST, 51, 18],
-		[Vector2i(51, 20), Protocol.DIR_EAST, 51, 20],
-		[Vector2i(26, 18), Protocol.DIR_WEST, 26, 18],
-		[Vector2i(26, 20), Protocol.DIR_WEST, 26, 20],
+		[Vector2i(51, 18), Protocol.DIR_EAST],
+		[Vector2i(51, 20), Protocol.DIR_EAST],
+		[Vector2i(26, 18), Protocol.DIR_WEST],
+		[Vector2i(26, 20), Protocol.DIR_WEST],
 	]
 	for ed in elev_defs:
 		var ea: Vector2i = ed[0]
@@ -1564,9 +1608,9 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 				eq(int(grid.get_kind(fi, c)), Protocol.TILE_ELEVATOR, "elevator %s cell %s on floor %d" % [str(ea), str(c), fi])
 			var en := root3.get_node("Floor_%d" % (fi + 1)).get_node_or_null("Elevator_%d_%d_%d" % [fi + 1, ea.x, ea.y]) as Node3D
 			ok(en != null and en.scene_file_path == ELEVATOR_PREFAB, "elevator %s prefab on Floor_%d" % [str(ea), fi + 1])
-	# 两侧：下排电梯底部 (row 21) 紧邻楼梯顶部开口行 (row 22)
-	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "right 2F stairs opening row adjacent to elevator shaft row")
-	ok(grid.is_stairwell_opening(1, Vector2i(26, 22)) and int(grid.get_kind(1, Vector2i(26, 21))) == Protocol.TILE_ELEVATOR, "left 2F stairs opening row adjacent to elevator shaft row")
+	# 两侧：下排电梯底部 (row 21) 紧邻双跑楼梯顶部 (row 22)
+	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "right 2F double stairs opening row adjacent to elevator shaft row")
+	ok(grid.is_stairwell_opening(1, Vector2i(26, 22)) and int(grid.get_kind(1, Vector2i(26, 21))) == Protocol.TILE_ELEVATOR, "left 2F double stairs opening row adjacent to elevator shaft row")
 	# 竖井高度衔接 + 左右朝向视觉对齐
 	var e1 := f1.get_node_or_null("Elevator_1_51_18") as Node3D
 	var e2 := f2.get_node_or_null("Elevator_2_51_18") as Node3D
@@ -1589,15 +1633,23 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 				var wp2: Vector3 = el.transform * Vector3(float(lx), 0.0, float(lz))
 				var want_lp2: Vector3 = inst._cell_local(Vector2i(26 + lz, 18 + 1 - lx))
 				ok(wp2.distance_to(want_lp2) < 1e-3, "left elevator visual cell (%d,%d) aligns with footprint" % [lx, lz])
-
-	# 工具旋转：电梯默认 2×3，R 在 2×3 ↔ 3×2 间切换（与楼梯一致）
-	inst.select_tool("elevator")
-	var labels := ["↑ 2×3", "→ 3×2", "↓ 2×3", "← 3×2"]
-	for step in 4:
-		eq(inst.get_tool_dir(), step, "elevator tool dir step %d" % step)
-		eq(inst.get_tool_dir_name(), labels[step], "elevator label step %d" % step)
-		inst.rotate_tool()
-	inst.select_tool("")
+	# 双跑楼梯视觉对齐：右侧朝东（3 宽×4 深），本地 4×3 的 12 个格中心必须落在 footprint 格上
+	var sdn := f1.get_node_or_null("StairsDouble_1_51_22") as Node3D
+	if sdn != null:
+		ok(absf(sdn.rotation.y - (-PI * 0.5)) < 1e-4, "east-facing double stairs yaw -90°")
+		for lx in 4:
+			for lz in 3:
+				var wp3: Vector3 = sdn.transform * Vector3(float(lx), 0.0, float(lz))
+				var want_lp3: Vector3 = inst._cell_local(Vector2i(51 + 2 - lz, 22 + lx))
+				ok(wp3.distance_to(want_lp3) < 1e-3, "double stairs visual cell (%d,%d) aligns with 3x4 footprint" % [lx, lz])
+	var sdn_l := f1.get_node_or_null("StairsDouble_1_26_22") as Node3D
+	if sdn_l != null:
+		ok(absf(sdn_l.rotation.y - (PI * 0.5)) < 1e-4, "west-facing double stairs yaw +90°")
+		for lx in 4:
+			for lz in 3:
+				var wp4: Vector3 = sdn_l.transform * Vector3(float(lx), 0.0, float(lz))
+				var want_lp4: Vector3 = inst._cell_local(Vector2i(26 + lz, 22 + 3 - lx))
+				ok(wp4.distance_to(want_lp4) < 1e-3, "left double stairs visual cell (%d,%d) aligns with 3x4 footprint" % [lx, lz])
 
 	# 副门：东/西/北（东段、西段）外圈墙各开一个 8 格宽副门（数据 + 场景节点）
 	var doc: Dictionary = inst._read_json("res://src/data/mall_map.json")
@@ -1640,4 +1692,120 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 					elif gid3 == "north_gate_west":
 						ok(absf(absf(gn.rotation.y) - PI) < 1e-4, "north-west gate opens outward to -Z")
 		mm.free()
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# 双跑（折返）楼梯间：S1 4×3/3×4 放置、旋转、开口；S8 上下楼；belt_preview 工具/悬停/四向对齐
+# ---------------------------------------------------------------------------
+
+func test_stairs_double_grid_rotation_flow_and_tools() -> void:
+	# ---- S1 规则 ----
+	var w = _make_world()
+	var g = _grid(w)
+	ok(g.reset_layout([Vector2i(20, 16), Vector2i(20, 16)]), "reset 2 floors 20x16")
+	ok(g.place(0, Vector2i(3, 3), Protocol.TILE_STAIRS_DOUBLE, Protocol.DIR_NORTH), "double stairs places 4x3 (north)")
+	var cells: Array[Vector2i] = g.get_cells(0, Vector2i(6, 5))
+	eq(cells.size(), 12, "double stairs occupies 4x3 = 12 cells")
+	eq(g.get_anchor(0, Vector2i(6, 5)), Vector2i(3, 3), "double stairs anchor resolves from far corner")
+	for c in cells:
+		ok(g.is_stairwell_opening(1, c), "floor above %s opened by double stairs" % str(c))
+	eq(g.get_tile_cost(Protocol.TILE_STAIRS_DOUBLE), 120, "double stairs cost from route_tiles")
+	# 旋转：4×3 (N) → 3×4 (E)，锚点不变，两层 footprint 与 openings 同步
+	ok(g.rotate(0, Vector2i(6, 5)), "double stairs rotates to 3x4")
+	eq(g.get_dir(0, Vector2i(3, 3)), Protocol.DIR_EAST, "double stairs dir east after rotate")
+	eq(g.get_cells(0, Vector2i(5, 6)).size(), 12, "rotated double stairs still 12 cells (3x4)")
+	eq(g.get_kind(0, Vector2i(3, 6)), Protocol.TILE_STAIRS_DOUBLE, "3x4 reaches (3,6)")
+	eq(g.get_kind(0, Vector2i(6, 3)), Protocol.TILE_EMPTY, "old 4x3 cell (6,3) cleared")
+	ok(g.is_stairwell_opening(1, Vector2i(5, 6)), "floor above (5,6) opened after rotate")
+	ok(not g.is_stairwell_opening(1, Vector2i(6, 3)), "floor above (6,3) restored after rotate")
+	# 上层非楼梯建筑阻挡旋转（当前 3×4，再转回 4×3 会压到 floor 1 的 (6,3)）
+	ok(g.place(1, Vector2i(6, 3), Protocol.TILE_BELT, Protocol.DIR_EAST), "belt on floor 1 at (6,3)")
+	not_ok(g.rotate(0, Vector2i(3, 3)), "double stairs rotation blocked by building above")
+	ok(g.remove(1, Vector2i(6, 3)), "remove blocking belt")
+	ok(g.remove(0, Vector2i(3, 3)), "remove double stairs")
+	for c2 in [Vector2i(3, 3), Vector2i(5, 6)]:
+		ok(not g.is_stairwell_opening(1, c2), "opening %s restored after double stairs removed" % str(c2))
+
+	# ---- S8 顾客走双跑楼梯上楼 ----
+	var w2 = _make_world()
+	var g2 = _grid(w2)
+	var s8 = _s8(w2)
+	ok(g2.add_floor(), "add floor 1")
+	_set_day(w2, 600, 600, 1)
+	# 0F：入口(1,2) - 步行街(2,2) - 双跑楼梯锚点(3,2) 朝北（占 4×3: cols3..6, rows2..4）
+	_place(w2, 0, Vector2i(1, 2), Protocol.TILE_ENTRANCE)
+	_place(w2, 0, Vector2i(2, 2), Protocol.TILE_NPC_FLOOR)
+	_place(w2, 0, Vector2i(3, 2), Protocol.TILE_STAIRS_DOUBLE, Protocol.DIR_NORTH)
+	# 1F：出口 (2,2) 紧邻双跑楼梯在 2F 的开口格 (3,2)（0F 同坐标是步行街）
+	_place(w2, 1, Vector2i(2, 2), Protocol.TILE_EXIT)
+	ok(s8.is_walkable(1, Vector2i(3, 2)), "double stairs opening cell walkable on floor 1")
+	var st: Dictionary = s8.next_step(0, Vector2i(3, 2))
+	eq(int(st.get("floor", -1)), 1, "double stairs next_step goes up to floor 1")
+	eq(int(st.get("vertical", 0)), 1, "double stairs step has vertical +1")
+	eq(st.get("cell", Vector2i.ZERO), Vector2i(3, 2), "double stairs same coordinate")
+	eq(s8.get_flow_distance(0, Vector2i(1, 2)), 4, "flow distance via double stairs = entrance->walkway->stairs->up->exit")
+
+	# ---- belt_preview：工具、悬停四向对齐、放置/拆除 ----
+	var inst = _new_preview_ready()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f2 := root3.get_node("Floor_2") as Node3D
+	var f3 := root3.get_node("Floor_3") as Node3D
+	var tb = inst.get_node("Toolbar")
+	ok(tb.get_tool_button("stairs_double") != null, "toolbar has stairs_double button")
+	ok(tb.press_tool("stairs_double"), "click stairs_double button")
+	eq(inst.get_tool_id(), "stairs_double", "toolbar selects double stairs")
+	inst._input(_key_event(KEY_N))
+	eq(inst.get_tool_id(), "stairs_double", "N selects double stairs")
+	var labels := ["↑ 4×3", "→ 3×4", "↓ 4×3", "← 3×4"]
+	var anchor := Vector2i(60, 28)
+	inst._mall._floor_index = 1
+	for step in 4:
+		eq(inst.get_tool_dir(), step, "double stairs tool dir step %d" % step)
+		eq(inst.get_tool_dir_name(), labels[step], "double stairs label step %d" % step)
+		inst._set_hover(anchor)
+		ok(inst.is_hover_valid(), "double stairs hover valid for dir %d" % step)
+		var hr := inst.get_node_or_null("HoverPreview") as Node3D
+		var hn := hr.get_node_or_null("Hover_stairs_double") as Node3D if hr != null else null
+		ok(hn != null, "Hover_stairs_double exists for dir %d" % step)
+		if hn != null:
+			var fw := 4 if step % 2 == 0 else 3
+			var fd := 3 if step % 2 == 0 else 4
+			var expected: Array[Vector3] = []
+			for gx in range(anchor.x, anchor.x + fw):
+				for gy in range(anchor.y, anchor.y + fd):
+					var lp: Vector3 = inst._cell_local(Vector2i(gx, gy))
+					expected.append(Vector3(lp.x, 1.0 * 1.68, lp.z))
+			for lx in 4:
+				for lz in 3:
+					var wp: Vector3 = hn.transform * Vector3(float(lx), 0.0, float(lz))
+					var hit_align := false
+					for ep in expected:
+						if wp.distance_to(ep) < 1e-3:
+							hit_align = true
+							break
+					ok(hit_align, "double stairs dir %d visual cell (%d,%d) aligns with footprint, got %s" % [step, lx, lz, str(wp)])
+		inst.rotate_tool()
+	# 回到北向放置到 2F (60,28) → 占 cols60..63 rows28..30，3F 同 footprint 去楼板
+	inst.select_tool("stairs_double")
+	inst._mall._floor_index = 1
+	ok(inst.place_at(Vector2i(60, 28)), "double stairs places on 2F")
+	var dn := f2.get_node_or_null("StairsDouble_2_60_28") as Node3D
+	ok(dn != null and dn.scene_file_path == "res://src/prefabs/retail/stairs_double.tscn", "StairsDouble_2_60_28 spawned on Floor_2")
+	var opn := f3.get_node_or_null("StairsOpening_2_60_28") as Node3D
+	ok(opn != null and opn.scene_file_path == "res://src/prefabs/retail/stairs_double_opening.tscn", "double stairs opening spawned on Floor_3")
+	for gx in range(60, 64):
+		for gy in range(28, 31):
+			ok(grid.is_stairwell_opening(2, Vector2i(gx, gy)), "3F %s opened by 2F double stairs" % str(Vector2i(gx, gy)))
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(63, 30), 1), "demolish double stairs via far cell")
+	ok(f2.get_node_or_null("StairsDouble_2_60_28") == null, "double stairs node removed")
+	ok(f3.get_node_or_null("StairsOpening_2_60_28") == null, "double stairs opening removed")
+	ok(not grid.is_stairwell_opening(2, Vector2i(60, 28)), "3F opening cleared after double stairs removed")
 	inst.free()

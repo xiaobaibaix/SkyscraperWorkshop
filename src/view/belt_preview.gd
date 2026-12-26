@@ -65,6 +65,8 @@ const PREFAB_SHOP_CAKE: PackedScene = preload("res://src/prefabs/retail/shop_cak
 const PREFAB_SHOP_DESSERT: PackedScene = preload("res://src/prefabs/retail/shop_dessert.tscn")
 const PREFAB_STAIRS: PackedScene = preload("res://src/prefabs/retail/stairs.tscn")
 const PREFAB_STAIRS_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_opening.tscn")
+const PREFAB_STAIRS_DOUBLE: PackedScene = preload("res://src/prefabs/retail/stairs_double.tscn")
+const PREFAB_STAIRS_DOUBLE_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_double_opening.tscn")
 const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_with_holes.tres")
 const PREFAB_ELEVATOR: PackedScene = preload("res://src/prefabs/retail/elevator.tscn")
 const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
@@ -88,6 +90,7 @@ const TOOLS := {
 	"shop_dessert": {"name": "甜品屋", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "dessert_shop"},
 	"shop_toast": {"name": "吐司小铺", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "toast_shop"},
 	"stairs": {"name": "楼梯间", "kind": Protocol.TILE_STAIRS, "dir": Protocol.DIR_NORTH},
+	"stairs_double": {"name": "双跑楼梯", "kind": Protocol.TILE_STAIRS_DOUBLE, "dir": Protocol.DIR_NORTH},
 	"elevator": {"name": "电梯", "kind": Protocol.TILE_ELEVATOR, "dir": Protocol.DIR_NORTH},
 	"wall": {"name": "墙体 1格", "kind": Protocol.TILE_WALL, "dir": Protocol.DIR_NORTH},
 	"wall_2": {"name": "墙体 2格", "kind": Protocol.TILE_WALL_2, "dir": Protocol.DIR_NORTH},
@@ -99,7 +102,7 @@ const TOOLS := {
 ## 店铺工具循环顺序（按 T 切换）。
 const SHOP_TOOL_ORDER := ["shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]
 ## 工具栏 UI 里的工具顺序与每个按钮上标注的快捷键。
-const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
+const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 const TOOL_HOTKEYS := {
 	"belt": "1",
 	"splitter": "2",
@@ -112,6 +115,7 @@ const TOOL_HOTKEYS := {
 	"shop_dessert": "T",
 	"shop_toast": "T",
 	"stairs": "9",
+	"stairs_double": "N",
 	"elevator": "L",
 	"wall": "Z",
 	"wall_2": "C",
@@ -138,6 +142,10 @@ const TOOL_ALIASES := {
 	"toast_shop": "shop_toast",
 	"stair": "stairs",
 	"stairwell": "stairs",
+	"double_stairs": "stairs_double",
+	"double_stair": "stairs_double",
+	"stair_double": "stairs_double",
+	"switchback_stairs": "stairs_double",
 	"lift": "elevator",
 	"elevators": "elevator",
 	"wall_1": "wall",
@@ -197,6 +205,7 @@ const KIND_NAMES := {
 	"npc_floor": Protocol.TILE_NPC_FLOOR,
 	"shop": Protocol.TILE_SHOP,
 	"stairs": Protocol.TILE_STAIRS,
+	"stairs_double": Protocol.TILE_STAIRS_DOUBLE,
 	"elevator": Protocol.TILE_ELEVATOR,
 }
 
@@ -401,7 +410,7 @@ func get_tool_dir_name() -> String:
 			Protocol.DIR_WEST:
 				return "西边（竖墙）"
 		return "—"
-	if tk == Protocol.TILE_STAIRS or tk == Protocol.TILE_ELEVATOR:
+	if tk == Protocol.TILE_STAIRS or tk == Protocol.TILE_ELEVATOR or tk == Protocol.TILE_STAIRS_DOUBLE:
 		var arrow := "—"
 		match _tool_dir:
 			Protocol.DIR_NORTH:
@@ -413,6 +422,8 @@ func get_tool_dir_name() -> String:
 			Protocol.DIR_WEST:
 				arrow = "←"
 		var shape := "2×3" if (_tool_dir < 0 or _tool_dir % 2 == 0) else "3×2"
+		if tk == Protocol.TILE_STAIRS_DOUBLE:
+			shape = "4×3" if (_tool_dir < 0 or _tool_dir % 2 == 0) else "3×4"
 		return arrow + " " + shape
 	match _tool_dir:
 		Protocol.DIR_NORTH:
@@ -499,7 +510,7 @@ func place_at(cell: Vector2i, floor: int = -1) -> bool:
 		t["shop"] = _current_shop_id()
 	_tiles.append(t)
 	_spawn_tile_visual(t)
-	if kind == Protocol.TILE_STAIRS:
+	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE:
 		_refresh_stair_openings()
 	_update_items()
 	return true
@@ -539,7 +550,7 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		_remove_bridge_visual(f, anchor, int(entry["dir"]), int(entry.get("span", 1)))
 	else:
 		_remove_tile_visual(f, anchor)
-	if not entry.is_empty() and int(entry["kind"]) == Protocol.TILE_STAIRS:
+	if not entry.is_empty() and (int(entry["kind"]) == Protocol.TILE_STAIRS or int(entry["kind"]) == Protocol.TILE_STAIRS_DOUBLE):
 		_refresh_stair_openings()
 	_update_items()
 	return true
@@ -557,7 +568,7 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
 	if floor_i >= 0 and floor_i < _floor_roots.size():
 		var fr: Node3D = _floor_roots[floor_i]
-		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_"]:
+		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "StairsDouble_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_"]:
 			var n := fr.get_node_or_null(prefix + suffix)
 			if n != null:
 				fr.remove_child(n)
@@ -593,7 +604,8 @@ func _refresh_stair_openings() -> void:
 		return
 	var wanted: Dictionary = {}
 	for t in _tiles:
-		if int(t.get("kind", -1)) != Protocol.TILE_STAIRS:
+		var tk_st := int(t.get("kind", -1))
+		if tk_st != Protocol.TILE_STAIRS and tk_st != Protocol.TILE_STAIRS_DOUBLE:
 			continue
 		var f: int = int(t["floor"])
 		var anchor: Vector2i = t["cell"]
@@ -607,14 +619,15 @@ func _refresh_stair_openings() -> void:
 		var covered := not cells.is_empty()
 		if covered:
 			for c in cells:
-				if int(_grid.get_kind(f + 1, c)) != Protocol.TILE_STAIRS:
+				var uk_st := int(_grid.get_kind(f + 1, c))
+				if uk_st != Protocol.TILE_STAIRS and uk_st != Protocol.TILE_STAIRS_DOUBLE:
 					covered = false
 					break
 		if covered:
 			continue
 		var nm := "StairsOpening_%d_%d_%d" % [f + 1, anchor.x, anchor.y]
 		var sdir := _stairs_dir(f, anchor, int(t.get("dir", 0)))
-		wanted[nm] = [f + 1, anchor, sdir]
+		wanted[nm] = [f + 1, anchor, sdir, tk_st]
 	for fi in _floor_roots.size():
 		var fr := _floor_roots[fi]
 		var kids := fr.get_children()
@@ -630,14 +643,19 @@ func _refresh_stair_openings() -> void:
 		var fa: int = int(info[0])
 		var anchor2: Vector2i = info[1]
 		var sdir2: int = int(info[2])
+		var skind2: int = int(info[3]) if info.size() > 3 else Protocol.TILE_STAIRS
 		var fr2 := _floor_roots[fa]
 		if fr2.get_node_or_null(String(nm)) != null:
 			continue
-		var node := PREFAB_STAIRS_OPENING.instantiate() as Node3D
+		var op_prefab: PackedScene = PREFAB_STAIRS_DOUBLE_OPENING if skind2 == Protocol.TILE_STAIRS_DOUBLE else PREFAB_STAIRS_OPENING
+		var node := op_prefab.instantiate() as Node3D
 		if node == null:
 			continue
 		node.name = String(nm)
-		_stairs_visual_transform(node, _cell_local(anchor2), sdir2)
+		if skind2 == Protocol.TILE_STAIRS_DOUBLE:
+			_stairs_double_visual_transform(node, _cell_local(anchor2), sdir2)
+		else:
+			_stairs_visual_transform(node, _cell_local(anchor2), sdir2)
 		fr2.add_child(node)
 	_refresh_floor_holes()
 
@@ -671,7 +689,8 @@ func _refresh_floor_holes() -> void:
 		return
 	var holes_by_floor: Dictionary = {}
 	for t in _tiles:
-		if int(t.get("kind", -1)) != Protocol.TILE_STAIRS:
+		var hk_st := int(t.get("kind", -1))
+		if hk_st != Protocol.TILE_STAIRS and hk_st != Protocol.TILE_STAIRS_DOUBLE:
 			continue
 		var f: int = int(t["floor"])
 		var above := f + 1
@@ -844,6 +863,8 @@ func _set_hover(cell: Vector2i) -> void:
 	node.position = Vector3(local.x, float(f) * _story, local.z)
 	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
 		_stairs_visual_transform(node, node.position, dir)
+	elif kind == Protocol.TILE_STAIRS_DOUBLE:
+		_stairs_double_visual_transform(node, node.position, dir)
 	elif _is_wall_like_kind(kind):
 		_wall_visual_transform(node, node.position, kind, dir)
 	_ensure_hover_root()
@@ -901,6 +922,8 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 				node.rotation.y = _bridge_yaw(dir)
 	elif kind == Protocol.TILE_STAIRS:
 		node = PREFAB_STAIRS.instantiate() as Node3D
+	elif kind == Protocol.TILE_STAIRS_DOUBLE:
+		node = PREFAB_STAIRS_DOUBLE.instantiate() as Node3D
 	elif kind == Protocol.TILE_ELEVATOR:
 		node = PREFAB_ELEVATOR.instantiate() as Node3D
 	elif kind == Protocol.TILE_WALL:
@@ -992,8 +1015,8 @@ func _build() -> void:
 			push_warning("[belt_preview] 未知格子: %s" % str(td))
 			continue
 		var dir: int = Protocol.DIR_NONE
-		if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
-			# 楼梯间 / 电梯支持 2×3 ↔ 3×2 朝向；JSON 未写 dir 时按默认 dir 0（2×3）
+		if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE or kind == Protocol.TILE_ELEVATOR:
+			# 楼梯间 / 双跑楼梯间 / 电梯支持旋转朝向；JSON 未写 dir 时按默认 dir 0
 			if td.has("dir"):
 				var sdir_val: int = int(DIR_NAMES.get(String(td.get("dir", "")), -1))
 				if sdir_val >= Protocol.DIR_NORTH and sdir_val <= Protocol.DIR_WEST:
@@ -1065,7 +1088,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1125,6 +1148,9 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 		Protocol.TILE_STAIRS:
 			var sdir := _stairs_dir(floor_i, cell, dir)
 			_spawn_stairs(floor_i, cell, local_pos, sdir)
+		Protocol.TILE_STAIRS_DOUBLE:
+			var sd_dir := _stairs_dir(floor_i, cell, dir)
+			_spawn_stairs_double(floor_i, cell, local_pos, sd_dir)
 		Protocol.TILE_ELEVATOR:
 			_spawn_elevator_shaft(cell, dir)
 		Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
@@ -1270,6 +1296,39 @@ func _spawn_stairs(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -
 		return
 	node.name = "Stairs_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
 	_stairs_visual_transform(node, local_pos, dir)
+	_floor_roots[floor_i].add_child(node)
+
+## 双跑楼梯间视觉变换（预制体本地 footprint 4 宽 × 3 深：x∈[-0.5,3.5], z∈[-0.5,2.5]，锚点在左上角格中心）：
+##   - 北 (0)：yaw 0，pos=锚点 → 4 宽×3 深；
+##   - 东 (1)：yaw -90°，pos=锚点+(2,0,0) → 3 宽×4 深；
+##   - 南 (2)：yaw 180°，pos=锚点+(3,0,2) → 4 宽×3 深；
+##   - 西 (3)：yaw +90°，pos=锚点+(0,0,3) → 3 宽×4 深。
+func _stairs_double_visual_transform(node: Node3D, anchor_pos: Vector3, dir: int) -> void:
+	var d := dir
+	if d < 0 or d > 3:
+		d = 0
+	match d:
+		Protocol.DIR_EAST:
+			node.position = anchor_pos + Vector3(2.0, 0.0, 0.0)
+			node.rotation.y = -PI * 0.5
+		Protocol.DIR_SOUTH:
+			node.position = anchor_pos + Vector3(3.0, 0.0, 2.0)
+			node.rotation.y = PI
+		Protocol.DIR_WEST:
+			node.position = anchor_pos + Vector3(0.0, 0.0, 3.0)
+			node.rotation.y = PI * 0.5
+		_:
+			node.position = anchor_pos
+			node.rotation.y = 0.0
+
+func _spawn_stairs_double(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := PREFAB_STAIRS_DOUBLE.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = "StairsDouble_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+	_stairs_double_visual_transform(node, local_pos, dir)
 	_floor_roots[floor_i].add_child(node)
 
 ## 电梯竖井：贯穿所有楼层，每层同锚点 / 朝向生成一个 2×3 / 3×2 井道预制体（锚点为左上角格，视觉变换与楼梯间一致）。
@@ -1604,6 +1663,9 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_L:
 				select_tool("elevator")
+				_mark_handled()
+			KEY_N:
+				select_tool("stairs_double")
 				_mark_handled()
 			KEY_Z:
 				select_tool("wall")
@@ -1958,13 +2020,13 @@ func _street_demo_tiles() -> void:
 		var sid2 := String(e[1])
 		_queue_street_tile(0, Vector2i(ax2, 22), Protocol.TILE_SHOP, Protocol.DIR_NORTH, {"shop": sid2}, {"shop": sid2})
 		_queue_street_tile(0, Vector2i(int(e[2]), int(e[3])), Protocol.TILE_BELT, Protocol.DIR_NORTH, {}, {})
-	# 楼梯间 2×3（锚点 (47,20) → 覆盖 x=47..48, y=20..22）与 2×3 电梯竖井（锚点 (50,25) → 覆盖 x=50..51, y=25..27，贯穿所有楼层；
-	# 避开默认初始布局里 x=51..53, y=18..23 的两个电梯 + 楼梯间）
+	# 楼梯间 2×3（锚点 (47,20) → 覆盖 x=47..48, y=20..22）与 2×3 电梯竖井（锚点 (50,27) → 覆盖 x=50..51, y=27..29，贯穿所有楼层；
+	# 避开默认初始布局里 x=51..53, y=18..25 的两个电梯 + 双跑楼梯间）
 	_queue_street_tile(0, Vector2i(47, 20), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}, {})
-	_queue_street_tile(0, Vector2i(50, 25), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(0, Vector2i(50, 27), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
 	# 2F：1F 楼梯间自动去掉 (47..48, 20..22) 楼板；楼梯顶部平台落在第 22 行（z=2.19..2.47），
 	# 所以在平台两侧 (46,22)/(49,22) 铺步行街地板接住，并向下连到 (46,21)/(49,21)；
-	# 电梯竖井 2F 格子在 (50..51,25..27)，经 (49,25) 向北接回 (49,21)。
+	# 电梯竖井 2F 格子在 (50..51,27..29)，经 (49,27) 向北接回 (49,21)。
 	_queue_street_tile(1, Vector2i(46, 22), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(49, 22), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(46, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
@@ -1972,6 +2034,8 @@ func _street_demo_tiles() -> void:
 	_queue_street_tile(1, Vector2i(49, 23), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(49, 24), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 	_queue_street_tile(1, Vector2i(49, 25), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(1, Vector2i(49, 26), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(1, Vector2i(49, 27), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
 
 func _queue_street_tile(floor_i: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary, extra: Dictionary) -> void:
 	var entry := {"floor": floor_i, "cell": cell, "kind": kind, "dir": dir}

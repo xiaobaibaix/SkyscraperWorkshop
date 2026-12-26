@@ -13,6 +13,7 @@
     { "id": "wall_2", "name": "墙体 2格", "cost": 24, "capacity": 0 },
     { "id": "wall_4", "name": "墙体 4格", "cost": 48, "capacity": 0 },
     { "id": "door", "name": "门", "cost": 40, "capacity": 0 },
-    { "id": "column", "name": "承重柱", "cost": 30, "capacity": 0 }
+    { "id": "column", "name": "承重柱", "cost": 30, "capacity": 0 },
+    { "id": "stairs_double", "name": "双跑楼梯", "cost": 120, "capacity": 0 }
   ]
 }
