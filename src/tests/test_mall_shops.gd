@@ -208,19 +208,34 @@ func test_shop_data_and_prefabs() -> void:
 		ok(floor_inst != null and floor_inst.get_node_or_null("Body") is MeshInstance3D, "npc walkway has Body")
 		if floor_inst != null:
 			floor_inst.free()
-	# 楼梯间 2×3：底板 1.94×2.94，八级台阶
+	# 楼梯间 2×3：底板 1.94×2.94，九级台阶 + 顶部平台（台阶之间、最高台阶与平台之间都不能缺一段）
 	var st = load(STAIRS_PREFAB)
 	if st is PackedScene:
 		var stairs = (st as PackedScene).instantiate() as Node3D
 		ok(stairs != null, "stairs instantiate")
 		if stairs != null:
-			for i in 8:
+			for i in 9:
 				ok(stairs.get_node_or_null("Step_%d" % i) is MeshInstance3D, "stairs has Step_%d" % i)
 			var base := stairs.get_node_or_null("Base") as MeshInstance3D
 			ok(base != null and base.mesh is BoxMesh, "stairs has Base BoxMesh")
 			if base != null and base.mesh is BoxMesh:
 				var bm: BoxMesh = base.mesh
 				ok(absf(bm.size.x - 1.94) < 0.02 and absf(bm.size.z - 2.94) < 0.02, "stairs base covers 2x3 cells, got %s" % str(bm.size))
+			# 台阶连续：Step_i 的 z 后沿 == Step_{i+1} 的 z 前沿；最高台阶后沿 == 平台前沿
+			for i in 8:
+				var sa := stairs.get_node_or_null("Step_%d" % i) as MeshInstance3D
+				var sb := stairs.get_node_or_null("Step_%d" % (i + 1)) as MeshInstance3D
+				if sa != null and sb != null and sa.mesh is BoxMesh and sb.mesh is BoxMesh:
+					var za: float = sa.position.z + (sa.mesh as BoxMesh).size.z * 0.5
+					var zb: float = sb.position.z - (sb.mesh as BoxMesh).size.z * 0.5
+					ok(absf(za - zb) < 0.01, "Step_%d meets Step_%d (%.3f vs %.3f)" % [i, i + 1, za, zb])
+			var top_step := stairs.get_node_or_null("Step_8") as MeshInstance3D
+			var landing := stairs.get_node_or_null("Landing") as MeshInstance3D
+			if top_step != null and landing != null and top_step.mesh is BoxMesh and landing.mesh is BoxMesh:
+				var zt: float = top_step.position.z + (top_step.mesh as BoxMesh).size.z * 0.5
+				var zl: float = landing.position.z - (landing.mesh as BoxMesh).size.z * 0.5
+				ok(absf(zt - zl) < 0.01, "top step meets landing with no gap (%.3f vs %.3f)" % [zt, zl])
+				ok(landing.position.y + (landing.mesh as BoxMesh).size.y * 0.5 < 1.5, "stairs top stays below floor-view clip plane")
 			stairs.free()
 	# 楼梯间楼板开口：只保留四周细边框（不再用整块黑色 Hole 盖住洞口，洞口靠楼板挖洞材质透视到下一层）
 	var so = load(STAIRS_OPENING_PREFAB)

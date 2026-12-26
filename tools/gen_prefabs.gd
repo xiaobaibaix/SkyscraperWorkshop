@@ -661,16 +661,17 @@ func _gen_stairs() -> void:
 	r.set_meta("kind", "stairs")
 	r.set_meta("footprint", "2x3")
 	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
+	# 9 级台阶每级深 0.30（z=-0.45..2.25）紧接顶部平台（z=2.25..2.47），高处不再缺一段。
 	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_STAIRS_FRAME)
-	for i in 8:
-		var z := -0.36 + float(i) * 0.31
+	for i in 9:
+		var z := -0.30 + float(i) * 0.30
 		var y := float(i) * 0.11 + 0.055
 		var col: Color = COL_STAIRS_STEP if i % 2 == 0 else COL_STAIRS_STEP_ALT
-		_box(r, "Step_%d" % i, Vector3(0.5, y, z), Vector3(1.78, 0.11, 0.31), col)
-	_box(r, "Landing", Vector3(0.5, 0.905, 2.36), Vector3(1.78, 0.05, 0.24), COL_STAIRS_STEP.lightened(0.12))
-	_box(r, "Rail_L", Vector3(-0.47, 0.32, 1.0), Vector3(0.06, 0.64, 2.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "Rail_R", Vector3(1.47, 0.32, 1.0), Vector3(0.06, 0.64, 2.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "AccentPost", Vector3(0.5, 1.02, 2.36), Vector3(0.42, 0.14, 0.10), COL_STAIRS_ACCENT, 0.12)
+		_box(r, "Step_%d" % i, Vector3(0.5, y, z), Vector3(1.78, 0.11, 0.30), col)
+	_box(r, "Landing", Vector3(0.5, 0.965, 2.36), Vector3(1.78, 0.05, 0.22), COL_STAIRS_STEP.lightened(0.12))
+	_box(r, "Rail_L", Vector3(-0.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "Rail_R", Vector3(1.47, 0.52, 1.0), Vector3(0.06, 1.04, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "AccentPost", Vector3(0.5, 1.10, 2.36), Vector3(0.42, 0.14, 0.10), COL_STAIRS_ACCENT, 0.12)
 	_save(r, "retail/stairs.tscn")
 
 # 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：只保留 2×3 洞口四周的细边框 + 北侧警示条 / 栏杆，
