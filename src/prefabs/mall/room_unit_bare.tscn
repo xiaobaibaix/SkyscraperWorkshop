@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_7y6kw"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_eesgw"]
+albedo_color = Color(0.18, 0.2, 0.26, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_2i5ow"]
+size = Vector3(8, 0.12, 8)
+
+[node name="RoomUnitBare" type="Node3D" unique_id=639486334]
+script = ExtResource("1_7y6kw")
+metadata/room_size = 8
+metadata/kind = "bare_floor"
+
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=1423509510]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
+material_override = SubResource("StandardMaterial3D_eesgw")
+mesh = SubResource("BoxMesh_2i5ow")

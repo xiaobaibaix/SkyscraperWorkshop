@@ -522,7 +522,7 @@ func test_prebuilt_floor_base_matches_balance_and_is_visible_in_scene() -> void:
 	eq(balance_size, Vector2i(12, 8), "default starting building size")
 
 	# 1) floor_base.tscn：楼板 + 初始楼层整片地砖，元数据记录楼层与网格尺寸
-	var fb_path := "res://src/prefabs/floor_base.tscn"
+	var fb_path := "res://src/prefabs/floor/floor_base.tscn"
 	ok(ResourceLoader.exists(fb_path), "missing prefab: " + fb_path)
 	var fb_packed = load(fb_path) if ResourceLoader.exists(fb_path) else null
 	ok(fb_packed is PackedScene, "floor_base.tscn should load as PackedScene")

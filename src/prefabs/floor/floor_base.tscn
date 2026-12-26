@@ -1,0 +1,400 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://src/prefabs/floor/slab.tscn" id="1_650f5"]
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="2_wes7l"]
+[ext_resource type="PackedScene" path="res://src/prefabs/floor/tile_base.tscn" id="3_qh8cb"]
+
+[node name="FloorBase" type="Node3D" unique_id=828550445]
+metadata/floor = 0
+metadata/grid_w = 12
+metadata/grid_h = 8
+
+[node name="Slab" type="Node3D" parent="." unique_id=265192245 instance=ExtResource("1_650f5")]
+transform = Transform3D(12.5, 0, 0, 0, 0.12, 0, 0, 0, 8.5, 0, -0.17, 0)
+script = ExtResource("2_wes7l")
+
+[node name="Tiles" type="Node3D" parent="." unique_id=1038372385]
+
+[node name="Tile_0_0" type="Node3D" parent="Tiles" unique_id=1064802315 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_0" type="Node3D" parent="Tiles" unique_id=840241153 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_0" type="Node3D" parent="Tiles" unique_id=863596514 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_0" type="Node3D" parent="Tiles" unique_id=264955319 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_0" type="Node3D" parent="Tiles" unique_id=1231258323 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_0" type="Node3D" parent="Tiles" unique_id=804555378 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_0" type="Node3D" parent="Tiles" unique_id=756116437 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_0" type="Node3D" parent="Tiles" unique_id=1507450686 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_0" type="Node3D" parent="Tiles" unique_id=609423025 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_0" type="Node3D" parent="Tiles" unique_id=232908032 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_0" type="Node3D" parent="Tiles" unique_id=1590845295 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_0" type="Node3D" parent="Tiles" unique_id=1754988275 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, -3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_1" type="Node3D" parent="Tiles" unique_id=56049618 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_1" type="Node3D" parent="Tiles" unique_id=2083568977 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_1" type="Node3D" parent="Tiles" unique_id=1505928650 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_1" type="Node3D" parent="Tiles" unique_id=2107952435 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_1" type="Node3D" parent="Tiles" unique_id=548366755 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_1" type="Node3D" parent="Tiles" unique_id=1247698935 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_1" type="Node3D" parent="Tiles" unique_id=1917950895 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_1" type="Node3D" parent="Tiles" unique_id=312291411 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_1" type="Node3D" parent="Tiles" unique_id=34303023 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_1" type="Node3D" parent="Tiles" unique_id=667102596 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_1" type="Node3D" parent="Tiles" unique_id=1835891593 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_1" type="Node3D" parent="Tiles" unique_id=1119722481 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, -2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_2" type="Node3D" parent="Tiles" unique_id=1562741328 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_2" type="Node3D" parent="Tiles" unique_id=1404040504 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_2" type="Node3D" parent="Tiles" unique_id=1220965033 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_2" type="Node3D" parent="Tiles" unique_id=200717582 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_2" type="Node3D" parent="Tiles" unique_id=124997634 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_2" type="Node3D" parent="Tiles" unique_id=1156740856 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_2" type="Node3D" parent="Tiles" unique_id=2071651481 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_2" type="Node3D" parent="Tiles" unique_id=858048199 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_2" type="Node3D" parent="Tiles" unique_id=629534198 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_2" type="Node3D" parent="Tiles" unique_id=2129446294 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_2" type="Node3D" parent="Tiles" unique_id=516252721 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_2" type="Node3D" parent="Tiles" unique_id=1727854048 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, -1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_3" type="Node3D" parent="Tiles" unique_id=401548394 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_3" type="Node3D" parent="Tiles" unique_id=1918881820 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_3" type="Node3D" parent="Tiles" unique_id=1167962551 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_3" type="Node3D" parent="Tiles" unique_id=97371456 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_3" type="Node3D" parent="Tiles" unique_id=481255478 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_3" type="Node3D" parent="Tiles" unique_id=267266731 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_3" type="Node3D" parent="Tiles" unique_id=129045150 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_3" type="Node3D" parent="Tiles" unique_id=2134444745 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_3" type="Node3D" parent="Tiles" unique_id=181101496 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_3" type="Node3D" parent="Tiles" unique_id=2107243341 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_3" type="Node3D" parent="Tiles" unique_id=112406074 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_3" type="Node3D" parent="Tiles" unique_id=1364707779 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, -0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_4" type="Node3D" parent="Tiles" unique_id=635347491 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_4" type="Node3D" parent="Tiles" unique_id=731471718 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_4" type="Node3D" parent="Tiles" unique_id=1665603773 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_4" type="Node3D" parent="Tiles" unique_id=1598826705 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_4" type="Node3D" parent="Tiles" unique_id=595062786 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_4" type="Node3D" parent="Tiles" unique_id=814803777 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_4" type="Node3D" parent="Tiles" unique_id=1310710738 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_4" type="Node3D" parent="Tiles" unique_id=1404505506 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_4" type="Node3D" parent="Tiles" unique_id=1985045979 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_4" type="Node3D" parent="Tiles" unique_id=197600043 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_4" type="Node3D" parent="Tiles" unique_id=1168969235 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_4" type="Node3D" parent="Tiles" unique_id=907107282 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, 0.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_5" type="Node3D" parent="Tiles" unique_id=146010876 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_5" type="Node3D" parent="Tiles" unique_id=1366717512 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_5" type="Node3D" parent="Tiles" unique_id=806388983 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_5" type="Node3D" parent="Tiles" unique_id=636521709 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_5" type="Node3D" parent="Tiles" unique_id=740238683 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_5" type="Node3D" parent="Tiles" unique_id=1319960052 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_5" type="Node3D" parent="Tiles" unique_id=1858752599 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_5" type="Node3D" parent="Tiles" unique_id=322836818 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_5" type="Node3D" parent="Tiles" unique_id=1949053638 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_5" type="Node3D" parent="Tiles" unique_id=1543500564 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_5" type="Node3D" parent="Tiles" unique_id=666149539 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_5" type="Node3D" parent="Tiles" unique_id=578442642 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, 1.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_6" type="Node3D" parent="Tiles" unique_id=704995541 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_6" type="Node3D" parent="Tiles" unique_id=388060016 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_6" type="Node3D" parent="Tiles" unique_id=263316174 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_6" type="Node3D" parent="Tiles" unique_id=1776235565 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_6" type="Node3D" parent="Tiles" unique_id=1152091357 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_6" type="Node3D" parent="Tiles" unique_id=1448699726 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_6" type="Node3D" parent="Tiles" unique_id=106717790 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_6" type="Node3D" parent="Tiles" unique_id=1285496327 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_6" type="Node3D" parent="Tiles" unique_id=2010683785 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_6" type="Node3D" parent="Tiles" unique_id=1819017167 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_6" type="Node3D" parent="Tiles" unique_id=2031555624 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_6" type="Node3D" parent="Tiles" unique_id=1077897381 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, 2.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_0_7" type="Node3D" parent="Tiles" unique_id=1128192103 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_1_7" type="Node3D" parent="Tiles" unique_id=1201868656 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_2_7" type="Node3D" parent="Tiles" unique_id=1966670940 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_3_7" type="Node3D" parent="Tiles" unique_id=1812888310 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_4_7" type="Node3D" parent="Tiles" unique_id=1156229110 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_5_7" type="Node3D" parent="Tiles" unique_id=121762088 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_6_7" type="Node3D" parent="Tiles" unique_id=870887690 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_7_7" type="Node3D" parent="Tiles" unique_id=205973587 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_8_7" type="Node3D" parent="Tiles" unique_id=1962474693 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_9_7" type="Node3D" parent="Tiles" unique_id=176127430 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_10_7" type="Node3D" parent="Tiles" unique_id=394072316 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")
+
+[node name="Tile_11_7" type="Node3D" parent="Tiles" unique_id=1116273067 instance=ExtResource("3_qh8cb")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.5, -0.05, 3.5)
+script = ExtResource("2_wes7l")

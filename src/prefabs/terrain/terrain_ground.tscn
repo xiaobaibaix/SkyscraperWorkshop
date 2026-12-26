@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_2uaq8"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ne8iv"]
+albedo_color = Color(0.42, 0.55, 0.36, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_75gnb"]
+size = Vector3(150, 0.3, 110)
+
+[node name="TerrainGround" type="Node3D" unique_id=1929986920]
+script = ExtResource("1_2uaq8")
+metadata/kind = "terrain"
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1074353578]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.45, 0)
+material_override = SubResource("StandardMaterial3D_ne8iv")
+mesh = SubResource("BoxMesh_75gnb")

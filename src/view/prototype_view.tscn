@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/view/prototype_view.gd" id="1_tsmms"]
-[ext_resource type="PackedScene" path="res://src/prefabs/floor_base.tscn" id="2_gib8b"]
+[ext_resource type="PackedScene" path="res://src/prefabs/floor/floor_base.tscn" id="2_gib8b"]
 
 [sub_resource type="Environment" id="Environment_yktvd"]
 background_mode = 1

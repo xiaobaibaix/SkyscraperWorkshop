@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_adtxm"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_h1kci"]
+albedo_color = Color(0.62, 0.6, 0.52, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_qg2j7"]
+size = Vector3(0.74, 0.56, 0.74)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hhiyr"]
+albedo_color = Color(0.7112, 0.69600004, 0.63519996, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_10no2"]
+size = Vector3(0.44, 0.12, 0.44)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_okxqs"]
+albedo_color = Color(0.96, 0.84, 0.35, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.96, 0.84, 0.35, 1)
+emission_energy_multiplier = 0.25
+
+[sub_resource type="BoxMesh" id="BoxMesh_r21mt"]
+size = Vector3(0.2, 0.08, 0.2)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pi17w"]
+albedo_color = Color(0.734, 0.72, 0.664, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.734, 0.72, 0.664, 1)
+emission_energy_multiplier = 0.2
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_xybsr"]
+top_radius = 0.0
+bottom_radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 1
+
+[node name="RecycleCash" type="Node3D" unique_id=71645745]
+script = ExtResource("1_adtxm")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1876264809]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.28, 0)
+material_override = SubResource("StandardMaterial3D_h1kci")
+mesh = SubResource("BoxMesh_qg2j7")
+
+[node name="Top" type="MeshInstance3D" parent="." unique_id=627531004]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, 0)
+material_override = SubResource("StandardMaterial3D_hhiyr")
+mesh = SubResource("BoxMesh_10no2")
+
+[node name="Tag" type="MeshInstance3D" parent="." unique_id=389397327]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+material_override = SubResource("StandardMaterial3D_okxqs")
+mesh = SubResource("BoxMesh_r21mt")
+
+[node name="Arrow" type="MeshInstance3D" parent="." unique_id=2052856858]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+material_override = SubResource("StandardMaterial3D_pi17w")
+mesh = SubResource("CylinderMesh_xybsr")

@@ -1,15 +1,15 @@
 extends "res://src/tests/test_base.gd"
 ## 商场平面预览（设计稿）测试：
 ##   - src/data/mall_map.json：以 8×8 地板单元为粒度的楼体布局、已购买房间区域 rooms（相邻地板单元矩形 + 门洞）合法
-##   - src/prefabs/room_unit.tscn：8×8 平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)），不含墙体
-##   - src/prefabs/room_unit_bare.tscn：无柱地板变体（只有 8×8 平地板，用于露天/露台位置）
-##   - src/prefabs/roof_unit.tscn：屋顶板单元（8×8 平板，盖住顶层形成楼顶）
+##   - src/prefabs/mall/room_unit.tscn：8×8 平地板 + 4 根承重柱（室内柱网交点 (±2, ±2)），不含墙体
+##   - src/prefabs/mall/room_unit_bare.tscn：无柱地板变体（只有 8×8 平地板，用于露天/露台位置）
+##   - src/prefabs/mall/roof_unit.tscn：屋顶板单元（8×8 平板，盖住顶层形成楼顶）
 ##   - src/prefabs/mall_wall_1/2/4：分单元墙体，与承重柱等高
 ##   - src/scenes/mall_map_preview.tscn：10 层堆叠；每层地板单元 + 外围墙；1F 另有房间墙体/门框（2F+ 只有外墙 + 承重柱）
 
 const DATA_PATH := "res://src/data/mall_map.json"
 const SCENE_PATH := "res://src/scenes/mall_map_preview.tscn"
-const PREFABS := ["mall_column", "mall_wall_1", "mall_wall_2", "mall_wall_4", "mall_door", "mall_gate", "room_unit", "room_unit_bare", "roof_unit", "terrain_ground", "terrain_plaza", "terrain_road_h", "terrain_road_v", "terrain_tree", "terrain_sidewalk", "terrain_crosswalk"]
+const PREFABS := ["mall/mall_column", "mall/mall_wall_1", "mall/mall_wall_2", "mall/mall_wall_4", "mall/mall_door", "mall/mall_gate", "mall/room_unit", "mall/room_unit_bare", "mall/roof_unit", "terrain/terrain_ground", "terrain/terrain_plaza", "terrain/terrain_road_h", "terrain/terrain_road_v", "terrain/terrain_tree", "terrain/terrain_sidewalk", "terrain/terrain_crosswalk"]
 const SIDE_CODE := {"north": "N", "south": "S", "west": "W", "east": "E"}
 
 func _load_doc() -> Dictionary:
@@ -187,9 +187,9 @@ func test_mall_prefabs_exist() -> void:
 		ok(packed is PackedScene, p + " should load as PackedScene")
 
 func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
-	var cmap: Dictionary = load("res://src/prefabs/room_unit_prefab.gd").get_script_constant_map()
+	var cmap: Dictionary = load("res://src/prefabs/mall/room_unit_prefab.gd").get_script_constant_map()
 	eq(int(cmap.get("COLUMN_SPACING", 0)), 4, "column spacing should be 4 cells (one mall_wall_4 piece)")
-	var packed = load("res://src/prefabs/room_unit.tscn")
+	var packed = load("res://src/prefabs/mall/room_unit.tscn")
 	ok(packed is PackedScene, "room_unit.tscn should load")
 	if not (packed is PackedScene):
 		return
@@ -237,7 +237,7 @@ func test_room_unit_prefab_is_flat_room_with_four_columns() -> void:
 	room.free()
 
 func test_room_unit_bare_prefab_has_floor_without_columns() -> void:
-	var packed = load("res://src/prefabs/room_unit_bare.tscn")
+	var packed = load("res://src/prefabs/mall/room_unit_bare.tscn")
 	ok(packed is PackedScene, "room_unit_bare.tscn should load")
 	if not (packed is PackedScene):
 		return
@@ -255,7 +255,7 @@ func test_room_unit_bare_prefab_has_floor_without_columns() -> void:
 	eq(room.get_child_count(), 1, "bare floor unit should only contain the Floor mesh")
 
 func test_roof_unit_prefab_is_flat_slab() -> void:
-	var packed = load("res://src/prefabs/roof_unit.tscn")
+	var packed = load("res://src/prefabs/mall/roof_unit.tscn")
 	ok(packed is PackedScene, "roof_unit.tscn should load")
 	if not (packed is PackedScene):
 		return
@@ -275,7 +275,7 @@ func test_roof_unit_prefab_is_flat_slab() -> void:
 
 func test_terrain_prefabs_structure() -> void:
 	# 草地基底 150×110，顶面 -0.30
-	var gp = load("res://src/prefabs/terrain_ground.tscn")
+	var gp = load("res://src/prefabs/terrain/terrain_ground.tscn")
 	ok(gp is PackedScene, "terrain_ground.tscn should load")
 	if gp is PackedScene:
 		var g = (gp as PackedScene).instantiate()
@@ -287,7 +287,7 @@ func test_terrain_prefabs_structure() -> void:
 			ok(absf(gb.position.y + gs.y * 0.5 - (-0.30)) < 1e-3, "ground top should be at y=-0.30")
 		g.free()
 	# 广场 104×72，顶面 -0.06
-	var pp = load("res://src/prefabs/terrain_plaza.tscn")
+	var pp = load("res://src/prefabs/terrain/terrain_plaza.tscn")
 	ok(pp is PackedScene, "terrain_plaza.tscn should load")
 	if pp is PackedScene:
 		var pz = (pp as PackedScene).instantiate()
@@ -299,7 +299,7 @@ func test_terrain_prefabs_structure() -> void:
 			ok(absf(pb.position.y + ps.y * 0.5 - (-0.06)) < 1e-3, "plaza top should be at y=-0.06")
 		pz.free()
 	# 道路：横向 120×8，纵向 8×72，带中间虚线
-	for rd in [["terrain_road_h.tscn", 120.0, 8.0], ["terrain_road_v.tscn", 8.0, 72.0]]:
+	for rd in [["terrain/terrain_road_h.tscn", 120.0, 8.0], ["terrain/terrain_road_v.tscn", 8.0, 72.0]]:
 		var rp = load("res://src/prefabs/%s" % String(rd[0]))
 		ok(rp is PackedScene, String(rd[0]) + " should load")
 		if rp is PackedScene:
@@ -316,7 +316,7 @@ func test_terrain_prefabs_structure() -> void:
 			ok(dashes >= 8, "road should carry center dashes, got %d" % dashes)
 			rr.free()
 	# 树：Trunk + FoliageLow + FoliageHigh
-	var tp = load("res://src/prefabs/terrain_tree.tscn")
+	var tp = load("res://src/prefabs/terrain/terrain_tree.tscn")
 	ok(tp is PackedScene, "terrain_tree.tscn should load")
 	if tp is PackedScene:
 		var tr = (tp as PackedScene).instantiate()
@@ -327,7 +327,7 @@ func test_terrain_prefabs_structure() -> void:
 
 func test_gate_and_sidewalk_prefabs() -> void:
 	# 大门：墙体变体，长 8 格、高 1.56（与柱/墙等高），有门柱 / 门楣 / 雨棚 / 招牌 / 玻璃门
-	var gp = load("res://src/prefabs/mall_gate.tscn")
+	var gp = load("res://src/prefabs/mall/mall_gate.tscn")
 	ok(gp is PackedScene, "mall_gate.tscn should load")
 	if gp is PackedScene:
 		var gate = (gp as PackedScene).instantiate()
@@ -338,7 +338,7 @@ func test_gate_and_sidewalk_prefabs() -> void:
 			ok(gate.get_node_or_null(part) is MeshInstance3D, "gate should contain " + part)
 		gate.free()
 	# 人行道：8×12 平板，顶面 -0.02（广场 -0.06 之上），带路缘石
-	var sp = load("res://src/prefabs/terrain_sidewalk.tscn")
+	var sp = load("res://src/prefabs/terrain/terrain_sidewalk.tscn")
 	ok(sp is PackedScene, "terrain_sidewalk.tscn should load")
 	if sp is PackedScene:
 		var sw = (sp as PackedScene).instantiate()
@@ -351,7 +351,7 @@ func test_gate_and_sidewalk_prefabs() -> void:
 		ok(sw.get_node_or_null("Curb_L") != null and sw.get_node_or_null("Curb_R") != null, "sidewalk should have curbs")
 		sw.free()
 	# 斑马线：6 条白条
-	var cp = load("res://src/prefabs/terrain_crosswalk.tscn")
+	var cp = load("res://src/prefabs/terrain/terrain_crosswalk.tscn")
 	ok(cp is PackedScene, "terrain_crosswalk.tscn should load")
 	if cp is PackedScene:
 		var cw = (cp as PackedScene).instantiate()
@@ -375,7 +375,7 @@ func _prefab_top_y(root: Node) -> float:
 
 ## 分单元墙体预制体：mall_wall_1 / 2 / 4 沿 X 分别长 1 / 2 / 4 格，高度与承重柱一致（等高可无缝衔接）。
 func test_wall_prefabs_match_column_height_and_module_lengths() -> void:
-	var col_packed = load("res://src/prefabs/mall_column.tscn")
+	var col_packed = load("res://src/prefabs/mall/mall_column.tscn")
 	ok(col_packed is PackedScene, "mall_column.tscn should load")
 	if not (col_packed is PackedScene):
 		return
@@ -384,7 +384,7 @@ func test_wall_prefabs_match_column_height_and_module_lengths() -> void:
 	ok(col_top > 1.0, "column should have a real height: %f" % col_top)
 	col.free()
 	for cells in [1, 2, 4]:
-		var path := "res://src/prefabs/mall_wall_%d.tscn" % cells
+		var path := "res://src/prefabs/mall/mall_wall_%d.tscn" % cells
 		var packed = load(path)
 		ok(packed is PackedScene, path + " should load")
 		if not (packed is PackedScene):

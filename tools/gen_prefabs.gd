@@ -1,5 +1,6 @@
 extends SceneTree
-## 一次性生成 src/prefabs/*.tscn 的构建脚本（不是运行时逻辑）。
+## 一次性生成 src/prefabs/<分类>/*.tscn 的构建脚本（不是运行时逻辑）。
+## 分类目录：base/（公共脚本）、floor/（楼板地砖）、logistics/（物流生产）、retail/（经营设施）、mall/（商场楼体）、terrain/（室外环境）。
 ##
 ## 生成后的 .tscn 才是预制体的唯一来源：可直接在 Godot 编辑器里改节点、网格、材质。
 ## 只有在需要整体重建这批基础预制体时才手动运行：
@@ -8,10 +9,10 @@ extends SceneTree
 ## 避免改动其它预制体里随机生成的节点 unique_id。
 
 const OUT_DIR := "res://src/prefabs/"
-const PREFAB_BASE := "res://src/prefabs/prefab_base.gd"
-const MACHINE_PREFAB := "res://src/prefabs/machine_prefab.gd"
-const VERTICAL_BELT_PREFAB := "res://src/prefabs/vertical_belt_prefab.gd"
-const ROOM_UNIT_PREFAB := "res://src/prefabs/room_unit_prefab.gd"
+const PREFAB_BASE := "res://src/prefabs/base/prefab_base.gd"
+const MACHINE_PREFAB := "res://src/prefabs/logistics/machine_prefab.gd"
+const VERTICAL_BELT_PREFAB := "res://src/prefabs/logistics/vertical_belt_prefab.gd"
+const ROOM_UNIT_PREFAB := "res://src/prefabs/mall/room_unit_prefab.gd"
 
 const COL_SLAB := Color(0.09, 0.105, 0.14)
 const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
@@ -77,17 +78,17 @@ func _initialize() -> void:
 			_only = a.substr(7).split(",", false)
 	_gen_slab()
 	_gen_tile_base()
-	_gen_belt("belt.tscn", "Belt", COL_BELT)
-	_gen_belt("splitter.tscn", "Splitter", COL_SPLITTER)
-	_gen_belt("merger.tscn", "Merger", COL_MERGER)
+	_gen_belt("logistics/belt.tscn", "Belt", COL_BELT)
+	_gen_belt("logistics/splitter.tscn", "Splitter", COL_SPLITTER)
+	_gen_belt("logistics/merger.tscn", "Merger", COL_MERGER)
 	_gen_vertical_belt()
 	_gen_machine()
 	_gen_source()
 	_gen_shelf()
-	_gen_recycle("recycle_scrap.tscn", "RecycleScrap", COL_RECYCLE_SCRAP, Color(0.24, 0.26, 0.30))
-	_gen_recycle("recycle_cash.tscn", "RecycleCash", COL_RECYCLE_CASH, Color(0.96, 0.84, 0.35))
-	_gen_gate("entrance.tscn", "Entrance", COL_ENTRANCE)
-	_gen_gate("exit.tscn", "Exit", COL_EXIT)
+	_gen_recycle("logistics/recycle_scrap.tscn", "RecycleScrap", COL_RECYCLE_SCRAP, Color(0.24, 0.26, 0.30))
+	_gen_recycle("logistics/recycle_cash.tscn", "RecycleCash", COL_RECYCLE_CASH, Color(0.96, 0.84, 0.35))
+	_gen_gate("retail/entrance.tscn", "Entrance", COL_ENTRANCE)
+	_gen_gate("retail/exit.tscn", "Exit", COL_EXIT)
 	_gen_escalator()
 	_gen_checkout()
 	_gen_auto_checkout()
@@ -125,12 +126,12 @@ func _initialize() -> void:
 func _gen_slab() -> void:
 	var r := _root("Slab")
 	_box(r, "Body", Vector3.ZERO, Vector3.ONE, COL_SLAB)
-	_save(r, "slab.tscn")
+	_save(r, "floor/slab.tscn")
 
 func _gen_tile_base() -> void:
 	var r := _root("TileBase")
 	_box(r, "Body", Vector3.ZERO, Vector3(0.94, 0.1, 0.94), COL_TILE_EMPTY)
-	_save(r, "tile_base.tscn")
+	_save(r, "floor/tile_base.tscn")
 
 # ---- 商场楼体部件（地图预览 / 后续正式楼体）----------------------------------
 # 承重柱：底座 + 柱身 + 柱帽，总高 1.56，顶面为 0.34 见方的柱帽。
@@ -140,7 +141,7 @@ func _gen_mall_column() -> void:
 	_box(r, "Base", Vector3(0.0, 0.04, 0.0), Vector3(0.46, 0.08, 0.46), COL_COLUMN_BASE)
 	_box(r, "Body", Vector3(0.0, 0.78, 0.0), Vector3(0.32, 1.40, 0.32), COL_COLUMN_SHAFT)
 	_box(r, "Top", Vector3(0.0, 1.51, 0.0), Vector3(0.42, 0.10, 0.42), COL_COLUMN_CAP)
-	_save(r, "mall_column.tscn")
+	_save(r, "mall/mall_column.tscn")
 
 # 墙体高度与承重柱一致（柱顶 y=1.56）。
 const WALL_HEIGHT := 1.56
@@ -158,7 +159,7 @@ func _gen_mall_wall(length_cells: int) -> void:
 	var body_h: float = WALL_HEIGHT - WALL_TOP_THICKNESS
 	_box(r, "Body", Vector3(0.0, body_h * 0.5, 0.0), Vector3(length, body_h, WALL_THICKNESS), COL_WALL_BODY)
 	_box(r, "Top", Vector3(0.0, WALL_HEIGHT - WALL_TOP_THICKNESS * 0.5, 0.0), Vector3(length, WALL_TOP_THICKNESS, 0.20), COL_WALL_TOP)
-	_save(r, "mall_wall_%d.tscn" % length_cells)
+	_save(r, "mall/mall_wall_%d.tscn" % length_cells)
 
 # 门框：跨一格门洞（沿 X 长 1.0），两侧门柱 + 门楣 + 门槛垫。
 func _gen_mall_door() -> void:
@@ -168,7 +169,7 @@ func _gen_mall_door() -> void:
 	_box(r, "RightPost", Vector3(0.44, 0.48, 0.0), Vector3(0.12, 0.96, 0.18), COL_DOOR_FRAME)
 	_box(r, "Lintel", Vector3(0.0, 0.92, 0.0), Vector3(1.0, 0.12, 0.18), COL_DOOR_FRAME.lightened(0.12))
 	_box(r, "Mat", Vector3(0.0, 0.035, 0.0), Vector3(0.66, 0.03, 0.30), COL_DOOR_MAT)
-	_save(r, "mall_door.tscn")
+	_save(r, "mall/mall_door.tscn")
 
 # 房间单元（room_unit.tscn）：8×8 格单房间。
 # 一整块 8.0×8.0 平地板（顶面 y=0，相邻房间共面无缝、无凸起）+ 4 根承重柱（室内柱网交点 (±2, ±2)）
@@ -182,7 +183,7 @@ func _gen_room_unit() -> void:
 	var cols := Node3D.new()
 	cols.name = "Columns"
 	r.add_child(cols)
-	var col_scene: PackedScene = load("res://src/prefabs/mall_column.tscn")
+	var col_scene: PackedScene = load("res://src/prefabs/mall/mall_column.tscn")
 	var col_defs := [
 		["Column_NW", Vector3(-2.0, 0.0, -2.0)],
 		["Column_NE", Vector3(2.0, 0.0, -2.0)],
@@ -197,7 +198,7 @@ func _gen_room_unit() -> void:
 
 	# 房间单元本身只有平地板 + 4 根承重柱；墙体是独立的分单元预制体（mall_wall_1/2/4 + mall_door），
 	# 由布局在已购买房间“最外圈的承重柱”之间沿柱心连线拼出房间（例如 2×2 个地板单元 → 12×12 外墙圈）。
-	_save(r, "room_unit.tscn")
+	_save(r, "mall/room_unit.tscn")
 
 # 无柱地板单元变体（room_unit_bare.tscn）：只有一整块 8×8 平地板，没有承重柱。
 # 用于露天/露台位置（下层被收进后露出来的屋面，上方没有楼层覆盖）。
@@ -206,7 +207,7 @@ func _gen_room_unit_bare() -> void:
 	r.set_meta("room_size", 8)
 	r.set_meta("kind", "bare_floor")
 	_box(r, "Floor", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOM_FLOOR)
-	_save(r, "room_unit_bare.tscn")
+	_save(r, "mall/room_unit_bare.tscn")
 
 # 屋顶板单元（roof_unit.tscn）：顶层楼顶的一整块 8×8 平板（厚 0.12，顶面在本节点 y=0），
 # 实例放到顶层柱/墙顶（基地+1.56）处即成为顶楼楼顶，盖住整个顶层平面。
@@ -215,7 +216,7 @@ func _gen_roof_unit() -> void:
 	r.set_meta("room_size", 8)
 	r.set_meta("kind", "roof")
 	_box(r, "Roof", Vector3(0.0, -0.06, 0.0), Vector3(8.0, 0.12, 8.0), COL_ROOF)
-	_save(r, "roof_unit.tscn")
+	_save(r, "mall/roof_unit.tscn")
 
 # ---- 室外环境 / 地形（mall_map_preview 楼体四周的场地） ------------------------
 # 草地基底：150×110 大平板，顶面 y = -0.30（低于楼体地面 0）。
@@ -223,14 +224,14 @@ func _gen_terrain_ground() -> void:
 	var r := _root("TerrainGround")
 	r.set_meta("kind", "terrain")
 	_box(r, "Body", Vector3(0.0, -0.45, 0.0), Vector3(150.0, 0.30, 110.0), COL_TERRAIN_GROUND)
-	_save(r, "terrain_ground.tscn")
+	_save(r, "terrain/terrain_ground.tscn")
 
 # 楼前广场 / 铺装：104×72 混凝土板，顶面 y = -0.06（比楼体地面略低）。
 func _gen_terrain_plaza() -> void:
 	var r := _root("TerrainPlaza")
 	r.set_meta("kind", "terrain")
 	_box(r, "Body", Vector3(0.0, -0.18, 0.0), Vector3(104.0, 0.24, 72.0), COL_TERRAIN_PLAZA)
-	_save(r, "terrain_plaza.tscn")
+	_save(r, "terrain/terrain_plaza.tscn")
 
 # 横向道路（东西向）：120×8 沥青路面 + 中间虚线，顶面 y = -0.08。
 func _gen_terrain_road_h() -> void:
@@ -241,7 +242,7 @@ func _gen_terrain_road_h() -> void:
 	for x in range(-52, 53, 8):
 		_box(r, "Dash_%d" % i, Vector3(float(x), -0.075, 0.0), Vector3(3.6, 0.02, 0.26), COL_TERRAIN_ROAD_DASH)
 		i += 1
-	_save(r, "terrain_road_h.tscn")
+	_save(r, "terrain/terrain_road_h.tscn")
 
 # 纵向道路（南北向）：8×72 沥青路面 + 中间虚线，顶面 y = -0.08。
 func _gen_terrain_road_v() -> void:
@@ -252,7 +253,7 @@ func _gen_terrain_road_v() -> void:
 	for z in range(-32, 33, 8):
 		_box(r, "Dash_%d" % i, Vector3(0.0, -0.075, float(z)), Vector3(0.26, 0.02, 3.6), COL_TERRAIN_ROAD_DASH)
 		i += 1
-	_save(r, "terrain_road_v.tscn")
+	_save(r, "terrain/terrain_road_v.tscn")
 
 # 行道树：树干 + 两层锥形树冠，总高约 2.6；实例放在地面/广场顶面上。
 func _gen_terrain_tree() -> void:
@@ -263,7 +264,7 @@ func _gen_terrain_tree() -> void:
 	low.scale = Vector3(4.6, 4.0, 4.6)
 	var high := _cone(r, "FoliageHigh", Vector3(0.0, 2.10, 0.0), COL_TREE_HIGH)
 	high.scale = Vector3(3.4, 3.2, 3.4)
-	_save(r, "terrain_tree.tscn")
+	_save(r, "terrain/terrain_tree.tscn")
 
 # ---- 大门 / 人行道（1F 南翼主入口） ------------------------------------------------
 # 主大门（mall_gate.tscn）：墙体变体，长 8 格（= 两片 4 格墙）、高 1.56（与承重柱/墙等高）。
@@ -291,7 +292,7 @@ func _gen_mall_gate() -> void:
 	for i in 5:
 		_box(r, "Mullion_%d" % i, Vector3(-2.0 + float(i), 0.55, 0.05), Vector3(0.08, 1.12, 0.16), COL_GATE_FRAME)
 	_box(r, "Transom", Vector3(0.0, 1.06, 0.05), Vector3(6.0, 0.07, 0.16), COL_GATE_FRAME)
-	_save(r, "mall_gate.tscn")
+	_save(r, "mall/mall_gate.tscn")
 
 # 人行道（terrain_sidewalk.tscn）：8 格宽 × 12 格长，从大门一直铺到南侧路边，两侧带路缘石。
 func _gen_terrain_sidewalk() -> void:
@@ -304,7 +305,7 @@ func _gen_terrain_sidewalk() -> void:
 	for z in [-4.5, -1.5, 1.5, 4.5]:
 		_box(r, "Joint_%d" % i, Vector3(0.0, -0.02, float(z)), Vector3(7.5, 0.01, 0.06), COL_SIDEWALK_CURB)
 		i += 1
-	_save(r, "terrain_sidewalk.tscn")
+	_save(r, "terrain/terrain_sidewalk.tscn")
 
 # 人行横道（terrain_crosswalk.tscn）：跨 8 格宽马路的斑马线（6 条白条）。
 func _gen_terrain_crosswalk() -> void:
@@ -312,7 +313,7 @@ func _gen_terrain_crosswalk() -> void:
 	r.set_meta("kind", "terrain")
 	for i in 6:
 		_box(r, "Stripe_%d" % i, Vector3(0.0, -0.07, -3.0 + float(i) * 1.2), Vector3(5.4, 0.02, 0.55), COL_TERRAIN_ROAD_DASH)
-	_save(r, "terrain_crosswalk.tscn")
+	_save(r, "terrain/terrain_crosswalk.tscn")
 
 func _gen_belt(file_name: String, root_name: String, body_color: Color) -> void:
 	var r := _root(root_name)
@@ -324,7 +325,7 @@ func _gen_vertical_belt() -> void:
 	var r := _root("VerticalBelt", VERTICAL_BELT_PREFAB)
 	_cylinder(r, "Pillar", Vector3(0.0, 0.48, 0.0), Vector3(1.0, 0.96, 1.0), COL_VERT_PILLAR, 0.18)
 	_cone(r, "Arrow", Vector3(0.0, 1.13, 0.0), COL_VERT_UP, 0.35)
-	_save(r, "vertical_belt.tscn")
+	_save(r, "logistics/vertical_belt.tscn")
 
 func _gen_machine() -> void:
 	var r := _root("Machine", MACHINE_PREFAB)
@@ -332,14 +333,14 @@ func _gen_machine() -> void:
 	_box(r, "Body", Vector3(0.0, 0.33, 0.0), Vector3(0.78, 0.66, 0.78), col)
 	_box(r, "Top", Vector3(0.0, 0.72, 0.0), Vector3(0.5, 0.12, 0.5), col.lightened(0.22))
 	_cylinder(r, "Chimney", Vector3(0.24, 0.9, -0.2), Vector3(0.5, 0.24, 0.5), col.lightened(0.1))
-	_save(r, "machine.tscn")
+	_save(r, "logistics/machine.tscn")
 
 func _gen_source() -> void:
 	var r := _root("Source")
 	_box(r, "Body", Vector3(0.0, 0.29, 0.0), Vector3(0.76, 0.58, 0.76), COL_SOURCE)
 	_box(r, "Top", Vector3(0.0, 0.62, 0.0), Vector3(0.46, 0.08, 0.46), COL_SOURCE.lightened(0.2))
 	_cone(r, "Arrow", Vector3(0.0, 0.84, 0.0), COL_SOURCE_ARROW, 0.25)
-	_save(r, "source.tscn")
+	_save(r, "logistics/source.tscn")
 
 func _gen_shelf() -> void:
 	var r := _root("Shelf")
@@ -347,7 +348,7 @@ func _gen_shelf() -> void:
 	_box(r, "Top", Vector3(0.0, 0.56, 0.0), Vector3(1.86, 0.08, 0.86), COL_SHELF_TOP)
 	_box(r, "PostA", Vector3(-0.5, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
 	_box(r, "PostB", Vector3(0.5, 0.36, 0.0), Vector3(0.1, 0.72, 0.1), COL_SHELF_TOP)
-	_save(r, "shelf.tscn")
+	_save(r, "logistics/shelf.tscn")
 
 func _gen_recycle(file_name: String, root_name: String, col: Color, tag_col: Color) -> void:
 	var r := _root(root_name)
@@ -370,33 +371,33 @@ func _gen_escalator() -> void:
 	_box(r, "Body", Vector3(0.0, 0.2, 0.0), Vector3(0.66, 0.12, 0.98), COL_ESC, 0.0, Vector3(deg_to_rad(-20.0), 0.0, 0.0))
 	_box(r, "AccentL", Vector3(-0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
 	_box(r, "AccentR", Vector3(0.38, 0.28, 0.0), Vector3(0.08, 0.36, 1.0), COL_ESC.lightened(0.24))
-	_save(r, "escalator.tscn")
+	_save(r, "retail/escalator.tscn")
 
 func _gen_checkout() -> void:
 	var r := _root("Checkout")
 	_box(r, "Body", Vector3(0.0, 0.25, 0.0), Vector3(0.82, 0.5, 0.62), COL_CHECKOUT)
 	_box(r, "Accent", Vector3(0.2, 0.6, 0.0), Vector3(0.26, 0.2, 0.28), COL_CHECKOUT_TOP, 0.25)
 	_box(r, "AccentScreen", Vector3(0.2, 0.74, 0.0), Vector3(0.18, 0.1, 0.06), COL_CHECKOUT_TOP.lightened(0.2), 0.4)
-	_save(r, "checkout.tscn")
+	_save(r, "retail/checkout.tscn")
 
 func _gen_auto_checkout() -> void:
 	var r := _root("AutoCheckout")
 	_box(r, "Body", Vector3(0.0, 0.31, 0.0), Vector3(0.72, 0.62, 0.72), COL_AUTO)
 	_box(r, "Accent", Vector3(0.0, 0.68, -0.08), Vector3(0.44, 0.12, 0.36), COL_AUTO_TOP)
 	_box(r, "AccentScreen", Vector3(0.0, 0.78, -0.14), Vector3(0.3, 0.16, 0.08), COL_AUTO_TOP.lightened(0.1), 0.3, Vector3(deg_to_rad(-14.0), 0.0, 0.0))
-	_save(r, "auto_checkout.tscn")
+	_save(r, "retail/auto_checkout.tscn")
 
 func _gen_walkway_pad() -> void:
 	var r := _root("WalkwayPad")
 	_box(r, "Body", Vector3(0.0, 0.02, 0.0), Vector3(0.82, 0.04, 0.82), COL_WALK_PAD)
-	_save(r, "walkway_pad.tscn")
+	_save(r, "logistics/walkway_pad.tscn")
 
 func _gen_hover_demolish() -> void:
 	var r := _root("HoverDemolish")
 	var col: Color = Color(1.0, 0.24, 0.22)
 	_box(r, "Body", Vector3(0.0, 0.42, 0.0), Vector3(0.92, 0.84, 0.92), col)
 	_box(r, "Accent", Vector3(0.0, 0.87, 0.0), Vector3(0.92, 0.06, 0.92), col.lightened(0.45))
-	_save(r, "hover_demolish.tscn")
+	_save(r, "logistics/hover_demolish.tscn")
 
 func _gen_item() -> void:
 	var mi := MeshInstance3D.new()
@@ -405,7 +406,7 @@ func _gen_item() -> void:
 	mesh.size = Vector3(0.2, 0.16, 0.2)
 	mi.mesh = mesh
 	mi.material_override = _mat(ITEM_DEFAULT_COLOR, 0.20)
-	_save(mi, "item.tscn")
+	_save(mi, "logistics/item.tscn")
 
 func _gen_customer() -> void:
 	var mi := MeshInstance3D.new()
@@ -417,13 +418,13 @@ func _gen_customer() -> void:
 	mesh.rings = 8
 	mi.mesh = mesh
 	mi.material_override = _mat(CUSTOMER_DEFAULT_COLOR, 0.30)
-	_save(mi, "customer.tscn")
+	_save(mi, "retail/customer.tscn")
 
 func _gen_machine_bar() -> void:
 	var r := _root("MachineBar", "")
 	_box(r, "Bg", Vector3.ZERO, Vector3(0.62, 0.055, 0.10), COL_BAR_BG)
 	_box(r, "Fill", Vector3.ZERO, Vector3(1.0, 0.07, 0.14), STATE_DEFAULT_COLOR, 1.0)
-	_save(r, "machine_bar.tscn")
+	_save(r, "logistics/machine_bar.tscn")
 
 func _gen_stock_block() -> void:
 	var mi := MeshInstance3D.new()
@@ -432,9 +433,9 @@ func _gen_stock_block() -> void:
 	mesh.size = Vector3(0.24, 0.15, 0.24)
 	mi.mesh = mesh
 	mi.material_override = _mat(SHELF_STOCK_DEFAULT_COLOR, 0.25)
-	_save(mi, "stock_block.tscn")
+	_save(mi, "logistics/stock_block.tscn")
 
-## 初始楼层底座（res://src/prefabs/floor_base.tscn）：楼板 + 初始楼层的整片地砖（每格一块 tile_base 预制体），
+## 初始楼层底座（res://src/prefabs/floor/floor_base.tscn）：楼板 + 初始楼层的整片地砖（每格一块 tile_base 预制体），
 ## 预先摆在静态层里，在编辑器里直接能看到地板和初始大楼大小；运行时尺寸一致就直接复用，不再运行时生成。
 ## 尺寸与 balance.json 的 starting_floor_w / starting_floor_h 保持一致（改平衡数值后重新生成即可）。
 func _gen_floor_base() -> void:
@@ -447,14 +448,14 @@ func _gen_floor_base() -> void:
 	root.set_meta("grid_w", w)
 	root.set_meta("grid_h", h)
 
-	var slab_scene = load("res://src/prefabs/slab.tscn")
+	var slab_scene = load("res://src/prefabs/floor/slab.tscn")
 	var slab = slab_scene.instantiate() as Node3D
 	slab.name = "Slab"
 	slab.position = Vector3(0.0, -0.17, 0.0)
 	slab.scale = Vector3(float(w) + 0.5, 0.12, float(h) + 0.5)
 	root.add_child(slab)
 
-	var tile_scene = load("res://src/prefabs/tile_base.tscn")
+	var tile_scene = load("res://src/prefabs/floor/tile_base.tscn")
 	var tiles := Node3D.new()
 	tiles.name = "Tiles"
 	root.add_child(tiles)
@@ -464,7 +465,7 @@ func _gen_floor_base() -> void:
 			t.name = "Tile_%d_%d" % [x, y]
 			t.position = Vector3(float(x) - float(w) / 2.0 + 0.5, -0.05, float(y) - float(h) / 2.0 + 0.5)
 			tiles.add_child(t)
-	_save(root, "floor_base.tscn")
+	_save(root, "floor/floor_base.tscn")
 
 func _starting_floor_size() -> Vector2i:
 	var w := 12
@@ -537,7 +538,7 @@ func _gen_prototype_view() -> void:
 	var static_root := Node3D.new()
 	static_root.name = "StaticFloor"
 	root.add_child(static_root)
-	var floor_scene = load("res://src/prefabs/floor_base.tscn")
+	var floor_scene = load("res://src/prefabs/floor/floor_base.tscn")
 	if floor_scene is PackedScene:
 		var fb = (floor_scene as PackedScene).instantiate()
 		fb.name = "FloorBase"

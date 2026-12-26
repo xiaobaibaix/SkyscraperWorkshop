@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_27qja"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_qowgs"]
+albedo_color = Color(0.17, 0.62, 0.62, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_cfjfl"]
+size = Vector3(0.72, 0.62, 0.72)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hye8g"]
+albedo_color = Color(0.74, 0.95, 0.93, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_w1jun"]
+size = Vector3(0.44, 0.12, 0.36)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_3phtb"]
+albedo_color = Color(0.76600003, 0.955, 0.93700004, 1)
+roughness = 0.82
+emission_enabled = true
+emission = Color(0.76600003, 0.955, 0.93700004, 1)
+emission_energy_multiplier = 0.3
+
+[sub_resource type="BoxMesh" id="BoxMesh_r18uh"]
+size = Vector3(0.3, 0.16, 0.08)
+
+[node name="AutoCheckout" type="Node3D" unique_id=496368445]
+script = ExtResource("1_27qja")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=382678541]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.31, 0)
+material_override = SubResource("StandardMaterial3D_qowgs")
+mesh = SubResource("BoxMesh_cfjfl")
+
+[node name="Accent" type="MeshInstance3D" parent="." unique_id=60566908]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.68, -0.08)
+material_override = SubResource("StandardMaterial3D_hye8g")
+mesh = SubResource("BoxMesh_w1jun")
+
+[node name="AccentScreen" type="MeshInstance3D" parent="." unique_id=625752462]
+transform = Transform3D(1, 0, 0, 0, 0.9702957, 0.2419219, 0, -0.2419219, 0.9702957, 0, 0.78, -0.14)
+material_override = SubResource("StandardMaterial3D_3phtb")
+mesh = SubResource("BoxMesh_r18uh")

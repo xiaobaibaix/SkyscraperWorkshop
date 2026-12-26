@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_qj44k"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_voeyh"]
+albedo_color = Color(0.8, 0.79, 0.76, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_to270"]
+size = Vector3(8, 0.06, 12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hgky5"]
+albedo_color = Color(0.58, 0.58, 0.6, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_e1fhg"]
+size = Vector3(0.25, 0.08, 12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_hdg01"]
+size = Vector3(0.25, 0.08, 12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_74l7o"]
+size = Vector3(7.5, 0.01, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_2ncsh"]
+size = Vector3(7.5, 0.01, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_yspri"]
+size = Vector3(7.5, 0.01, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_uctla"]
+size = Vector3(7.5, 0.01, 0.06)
+
+[node name="TerrainSidewalk" type="Node3D" unique_id=1736209373]
+script = ExtResource("1_qj44k")
+metadata/kind = "terrain"
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1094803962]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
+material_override = SubResource("StandardMaterial3D_voeyh")
+mesh = SubResource("BoxMesh_to270")
+
+[node name="Curb_L" type="MeshInstance3D" parent="." unique_id=552487182]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.875, -0.03, 0)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_e1fhg")
+
+[node name="Curb_R" type="MeshInstance3D" parent="." unique_id=981063114]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.875, -0.03, 0)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_hdg01")
+
+[node name="Joint_0" type="MeshInstance3D" parent="." unique_id=1211451984]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, -4.5)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_74l7o")
+
+[node name="Joint_1" type="MeshInstance3D" parent="." unique_id=1562597510]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, -1.5)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_2ncsh")
+
+[node name="Joint_2" type="MeshInstance3D" parent="." unique_id=1190463620]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, 1.5)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_yspri")
+
+[node name="Joint_3" type="MeshInstance3D" parent="." unique_id=204705560]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, 4.5)
+material_override = SubResource("StandardMaterial3D_hgky5")
+mesh = SubResource("BoxMesh_uctla")

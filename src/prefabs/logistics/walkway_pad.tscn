@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_5u5xl"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_f4yv4"]
+albedo_color = Color(0.8, 0.83, 0.87, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_t7pgp"]
+size = Vector3(0.82, 0.04, 0.82)
+
+[node name="WalkwayPad" type="Node3D" unique_id=579514742]
+script = ExtResource("1_5u5xl")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=896592811]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+material_override = SubResource("StandardMaterial3D_f4yv4")
+mesh = SubResource("BoxMesh_t7pgp")

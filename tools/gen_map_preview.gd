@@ -2,7 +2,7 @@ extends SceneTree
 ## 生成商场平面预览场景（设计稿）：src/scenes/mall_map_preview.tscn。
 ##
 ## 数据来自 res://src/data/mall_map.json：
-##   - units：以 8×8 房间单元（res://src/prefabs/room_unit.tscn，平地板 + 4 根承重柱）为粒度的楼体布局（'#' 为地板单元）；
+##   - units：以 8×8 房间单元（res://src/prefabs/mall/room_unit.tscn，平地板 + 4 根承重柱）为粒度的楼体布局（'#' 为地板单元）；
 ##   - rooms：已购买的初始房间区域（仅 1F）——相邻地板单元组成的矩形 rect [ux, uy, uw, uh] + 门洞 doors；
 ##     墙体沿区域“最外圈承重柱”柱心连线拼出（mall_wall_1/2/4 + mall_door）；
 ##   - floor_tiers：楼层分段 [{floors, inset}]——每段楼层数 + 该段平面相对 base units 的外接矩形向内收进的单元圈数
@@ -18,17 +18,17 @@ extends SceneTree
 const DATA_PATH := "res://src/data/mall_map.json"
 const OUT_PATH := "res://src/scenes/mall_map_preview.tscn"
 const PREVIEW_SCRIPT := "res://src/view/mall_map_preview.gd"
-const PREFAB_ROOM_UNIT := "res://src/prefabs/room_unit.tscn"
-const PREFAB_ROOM_UNIT_BARE := "res://src/prefabs/room_unit_bare.tscn"
-const PREFAB_ROOF_UNIT := "res://src/prefabs/roof_unit.tscn"
-const PREFAB_TERRAIN_GROUND := "res://src/prefabs/terrain_ground.tscn"
-const PREFAB_TERRAIN_PLAZA := "res://src/prefabs/terrain_plaza.tscn"
-const PREFAB_TERRAIN_ROAD_H := "res://src/prefabs/terrain_road_h.tscn"
-const PREFAB_TERRAIN_ROAD_V := "res://src/prefabs/terrain_road_v.tscn"
-const PREFAB_TERRAIN_TREE := "res://src/prefabs/terrain_tree.tscn"
-const PREFAB_TERRAIN_SIDEWALK := "res://src/prefabs/terrain_sidewalk.tscn"
-const PREFAB_TERRAIN_CROSSWALK := "res://src/prefabs/terrain_crosswalk.tscn"
-const PREFAB_MALL_GATE := "res://src/prefabs/mall_gate.tscn"
+const PREFAB_ROOM_UNIT := "res://src/prefabs/mall/room_unit.tscn"
+const PREFAB_ROOM_UNIT_BARE := "res://src/prefabs/mall/room_unit_bare.tscn"
+const PREFAB_ROOF_UNIT := "res://src/prefabs/mall/roof_unit.tscn"
+const PREFAB_TERRAIN_GROUND := "res://src/prefabs/terrain/terrain_ground.tscn"
+const PREFAB_TERRAIN_PLAZA := "res://src/prefabs/terrain/terrain_plaza.tscn"
+const PREFAB_TERRAIN_ROAD_H := "res://src/prefabs/terrain/terrain_road_h.tscn"
+const PREFAB_TERRAIN_ROAD_V := "res://src/prefabs/terrain/terrain_road_v.tscn"
+const PREFAB_TERRAIN_TREE := "res://src/prefabs/terrain/terrain_tree.tscn"
+const PREFAB_TERRAIN_SIDEWALK := "res://src/prefabs/terrain/terrain_sidewalk.tscn"
+const PREFAB_TERRAIN_CROSSWALK := "res://src/prefabs/terrain/terrain_crosswalk.tscn"
+const PREFAB_MALL_GATE := "res://src/prefabs/mall/mall_gate.tscn"
 
 ## 室外场地尺寸（与 terrain_*.tscn 预制体一致）：草地基底、铺装广场、环路位置与地面高度。
 const TERRAIN_GROUND_W := 150.0
@@ -37,8 +37,8 @@ const TERRAIN_GROUND_TOP := -0.30
 const TERRAIN_PLAZA_TOP := -0.06
 const TERRAIN_ROAD_OFFSET_X := 56.0
 const TERRAIN_ROAD_OFFSET_Z := 40.0
-const PREFAB_WALL := "res://src/prefabs/mall_wall_%d.tscn"
-const PREFAB_DOOR := "res://src/prefabs/mall_door.tscn"
+const PREFAB_WALL := "res://src/prefabs/mall/mall_wall_%d.tscn"
+const PREFAB_DOOR := "res://src/prefabs/mall/mall_door.tscn"
 
 ## 柱 / 墙高度（与预制体一致，用于相机取景）。
 const COLUMN_HEIGHT := 1.56
