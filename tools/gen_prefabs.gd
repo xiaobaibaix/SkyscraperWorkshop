@@ -335,19 +335,23 @@ func _gen_vertical_belt() -> void:
 	_save(r, "logistics/vertical_belt.tscn")
 
 func _gen_vertical_belt_tall() -> void:
-	# 新商场层高的垂直带：细立柱从本层楼面撑到上一层楼板底（柱高 1.56），箭头在柱顶下方（楼层俯视裁剪面 1.55 之下）。
+	# 新商场层高的垂直带（竖井下格）：传送带方格底板 + 中央方形传送柱（撑到上一层楼板底 1.56）+ 柱顶方形方向色块
+	# （Accent：上行绿 / 下行蓝，由 vertical_belt_prefab.gd 的 configure 切换；不用三角箭头）。
 	var r := _root("VerticalBeltTall", VERTICAL_BELT_PREFAB)
-	_cylinder(r, "Pillar", Vector3(0.0, MALL_COLUMN_HEIGHT * 0.5, 0.0), Vector3(0.62, MALL_COLUMN_HEIGHT, 0.62), COL_VERT_PILLAR, 0.18)
-	_cone(r, "Arrow", Vector3(0.0, MALL_COLUMN_HEIGHT - 0.22, 0.0), COL_VERT_UP, 0.35)
+	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_BELT)
+	var pillar_h: float = MALL_COLUMN_HEIGHT - 0.10
+	_box(r, "Pillar", Vector3(0.0, 0.10 + pillar_h * 0.5, 0.0), Vector3(0.36, pillar_h, 0.36), COL_VERT_PILLAR, 0.18)
+	_box(r, "Accent", Vector3(0.0, MALL_COLUMN_HEIGHT - 0.05, 0.0), Vector3(0.44, 0.06, 0.44), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt_tall.tscn")
 
 func _gen_vertical_belt_hole() -> void:
-	# 下行垂直带在自己楼层的楼板开口：深色圆孔 + 浅色孔沿 + 蓝色向下箭头（孔下的竖井立柱画在下一层）。
-	var r := _root("VerticalBeltHole")
-	_disc(r, "Rim", Vector3(0.0, 0.006, 0.0), 0.40, 0.012, COL_HOLE_RIM)
-	_disc(r, "Hole", Vector3(0.0, 0.014, 0.0), 0.33, 0.012, COL_HOLE_DARK)
-	var arrow := _cone(r, "Arrow", Vector3(0.0, 0.18, 0.0), COL_VERT_DOWN, 0.35)
-	arrow.rotation = Vector3(PI, 0.0, 0.0)
+	# 垂直带在另一层的对应格（竖井上格）：传送带方格底板 + 中央正方形开口（浅色方框 + 深色方孔 + 方形方向色块 Accent），
+	# 不用三角箭头。上行带画在它上一层，下行带画在它自己这一层。
+	var r := _root("VerticalBeltHole", VERTICAL_BELT_PREFAB)
+	_box(r, "Body", Vector3(0.0, 0.05, 0.0), Vector3(0.84, 0.10, 0.84), COL_BELT)
+	_box(r, "Rim", Vector3(0.0, 0.106, 0.0), Vector3(0.56, 0.012, 0.56), COL_HOLE_RIM)
+	_box(r, "Hole", Vector3(0.0, 0.112, 0.0), Vector3(0.42, 0.012, 0.42), COL_HOLE_DARK)
+	_box(r, "Accent", Vector3(0.0, 0.118, 0.0), Vector3(0.22, 0.012, 0.22), COL_VERT_UP, 0.35)
 	_save(r, "logistics/vertical_belt_hole.tscn")
 
 func _gen_machine() -> void:

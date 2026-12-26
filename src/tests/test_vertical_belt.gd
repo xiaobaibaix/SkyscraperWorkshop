@@ -28,6 +28,8 @@ class StubPool:
 	var items: Dictionary = {}
 	var _next: int = 1
 	var accepting: bool = true
+	## 非空时只接受这些 Vector3i(floor, x, y) 格（用于测试出口格被拒后交给相邻格）。
+	var only_cells: Array = []
 	var delivered: Array = []
 	var accept_calls: Array = []
 
@@ -73,6 +75,8 @@ class StubPool:
 	func try_accept(floor: int, cell: Vector2i, item_id: int) -> bool:
 		accept_calls.append({"floor": floor, "cell": cell, "item": item_id})
 		if not accepting:
+			return false
+		if not only_cells.is_empty() and not only_cells.has(Vector3i(floor, cell.x, cell.y)):
 			return false
 		if not items.has(item_id):
 			return false
@@ -665,6 +669,8 @@ func test_events_after_drain_rotate_remove() -> void:
 	var w = ctx["world"]
 	var c1 := Vector2i(1, 1)
 	var c2 := Vector2i(3, 3)
+	var c3 := Vector2i(4, 2)
+	var c4 := Vector2i(5, 3)
 	ok(_place(ctx, 0, c1, Protocol.VERT_UP), "place belt c1")
 	w.step()
 	w.drain_events()  # 模拟 view 消费事件并把队列换成新数组
@@ -673,36 +679,44 @@ func test_events_after_drain_rotate_remove() -> void:
 	w.step()
 	ok(s3.has_vertical_belt(0, c2), "event on fresh array after drain is picked up")
 	ok(s3.has_vertical_belt(0, c1), "old registration kept")
-	# 不 drain 连续放置：增量处理
+	# 不 drain 连续放置：增量处理（同向续接竖井）
 	ok(g.place(1, c1, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "place 1F c1 up")
 	ok(g.place(1, c2, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "place 1F c2 up")
 	w.step()
 	ok(s3.has_vertical_belt(1, c1), "1F c1 registered")
 	ok(s3.has_vertical_belt(1, c2), "1F c2 registered")
-	# 旋转：1F c2 UP -> DOWN（S1 发 TILE_PLACED，dir=VERT_DOWN）
-	ok(g.rotate(1, c2), "rotate 1F c2 to DOWN")
+	# 旋转：1F c3 UP -> DOWN（S1 发 TILE_PLACED，dir=VERT_DOWN）；0F c3 为空，竖井可反向
+	ok(_place(ctx, 1, c3, Protocol.VERT_UP), "place 1F c3 up")
 	w.step()
-	var vi2: Dictionary = s3.get_vertical_items(1, c2)
-	eq(int(vi2["vertical_dir"]), Protocol.VERT_DOWN, "rotation reflected")
-	eq(int(vi2["exit_floor"]), 0, "exit floor now 0F")
-	# 旋转保留在途物品：1F c1（UP）上的物品随旋转改为下行，最终从 0F 出口交接，不丢失
+	ok(g.rotate(1, c3), "rotate 1F c3 to DOWN")
+	w.step()
+	var vi3: Dictionary = s3.get_vertical_items(1, c3)
+	eq(int(vi3["vertical_dir"]), Protocol.VERT_DOWN, "rotation reflected")
+	eq(int(vi3["exit_floor"]), 0, "exit floor now 0F")
+	# 旋转保留在途物品：1F c4（UP）上的物品随旋转改为下行，最终从 0F 出口交接，不丢失
+	ok(_place(ctx, 1, c4, Protocol.VERT_UP), "place 1F c4 up")
+	w.step()
 	var a: int = pool.create_item("wheat", 0)
-	ok(s3.try_accept(1, c1, a), "accept on 1F c1 up belt")
+	ok(s3.try_accept(1, c4, a), "accept on 1F c4 up belt")
 	w.step()
 	w.step()
-	eq(int(s3.get_vertical_items(1, c1)["items"][0]["pos_milli"]), 400, "in transit pos 400")
-	ok(g.rotate(1, c1), "rotate 1F c1 to DOWN (keeps in-flight items)")
+	eq(int(s3.get_vertical_items(1, c4)["items"][0]["pos_milli"]), 400, "in transit pos 400")
+	ok(g.rotate(1, c4), "rotate 1F c4 to DOWN (keeps in-flight items)")
 	w.step()
-	eq(int(s3.get_vertical_items(1, c1)["vertical_dir"]), Protocol.VERT_DOWN, "dir updated with items aboard")
-	eq(s3.get_slot_count(1, c1), 1, "in-flight item kept across rotation")
-	eq(_item_ids(s3.get_vertical_items(1, c1)), [a], "same item kept")
+	eq(int(s3.get_vertical_items(1, c4)["vertical_dir"]), Protocol.VERT_DOWN, "dir updated with items aboard")
+	eq(s3.get_slot_count(1, c4), 1, "in-flight item kept across rotation")
+	eq(_item_ids(s3.get_vertical_items(1, c4)), [a], "same item kept")
 	for i in 3:
 		w.step()
-	eq(s3.get_slot_count(1, c1), 0, "delivered toward new exit floor")
+	eq(s3.get_slot_count(1, c4), 0, "delivered toward new exit floor")
 	eq(pool.delivered.size(), 1, "item delivered not lost")
 	eq(int(pool.delivered[0]["floor"]), 0, "delivered at 0F (new exit)")
 	eq(int(pool.delivered[0]["item"]), a, "same item")
-	# 拆除：在途物品被交接给出口侧接收方，不销毁；槽位记录被移除
+	# 同竖井反向：0F c1 UP 在上时，1F c1 不能转成 DOWN（S1 拒绝，方向保持 UP）
+	not_ok(g.rotate(1, c1), "rotate 1F c1 to DOWN conflicts with the 0F UP segment")
+	eq(g.get_dir(1, c1), Protocol.VERT_UP, "1F c1 dir stays UP")
+	# 拆除：先拆掉 1F c2 的上段（没有在途物品），再拆 0F c2 → 在途物品被交接给出口侧接收方，不销毁；槽位记录被移除
+	ok(g.remove(1, c2), "remove the upper 1F c2 segment (no items aboard)")
 	var b: int = pool.create_item("flour", 0)
 	ok(s3.try_accept(0, c2, b), "accept b on 0F c2")
 	w.step()
@@ -721,6 +735,49 @@ func test_events_after_drain_rotate_remove() -> void:
 	not_ok(s3.try_accept(0, c2, probe), "removed cell rejects")
 	not_ok(s3.has_space(0, c2), "removed cell has no space")
 
+## 出口格本身不是接收方（竖井对应格：空或垂直带）时，物品交给出口层相邻四格（N/E/S/W 顺序）的接收方。
+func test_exit_hands_off_to_adjacent_cell_when_exit_is_reserved() -> void:
+	var ctx := _make_ctx(2)
+	var g = ctx["grid"]
+	var s3 = ctx["s3"]
+	var pool: StubPool = ctx["pool"]
+	var w = ctx["world"]
+	var c := Vector2i(4, 4)
+	ok(_place(ctx, 0, c, Protocol.VERT_UP), "place up belt at 0F")
+	# 出口层同格 (1F c) 是竖井对应格（空）：只让东邻 (1F c+E) 接收
+	var east: Vector2i = c + Vector2i(1, 0)
+	pool.only_cells = [Vector3i(1, east.x, east.y)]
+	var a: int = pool.create_item("wheat", 0)
+	ok(s3.try_accept(0, c, a), "accept at 0F")
+	for i in 4:
+		w.step()
+	eq(pool.delivered.size(), 0, "not delivered before reaching the exit")
+	w.step()
+	eq(pool.delivered.size(), 1, "delivered after 5 ticks")
+	eq(int(pool.delivered[0]["floor"]), 1, "delivered on the exit floor")
+	eq(pool.delivered[0]["cell"], east, "delivered to the adjacent cell, not the shaft cell")
+	eq(int(pool.delivered[0]["item"]), a, "same item")
+	# 同格先试（被拒）再按 N/E/S/W 试相邻格
+	ok(pool.accept_calls.size() >= 2, "same-cell receiver tried first")
+	eq(pool.accept_calls[0]["cell"], c, "first try is the exit cell itself")
+	eq(pool.accept_calls[1]["cell"], Vector2i(c.x, c.y - 1), "then neighbours in N/E/S/W order (north first)")
+	# 相邻格都不接收 → 物品停在出口回压，不丢失
+	pool.only_cells = [Vector3i(1, 99, 99)]
+	pool.delivered.clear()
+	var b: int = pool.create_item("flour", 0)
+	ok(s3.try_accept(0, c, b), "accept b")
+	for i in 8:
+		w.step()
+	eq(pool.delivered.size(), 0, "nothing delivered when no neighbour accepts")
+	eq(s3.get_slot_count(0, c), 1, "item held at the exit (backpressure)")
+	eq(int(s3.get_vertical_items(0, c)["items"][0]["item"]), b, "held item is b")
+	ok(bool(s3.get_vertical_items(0, c)["blocked"]), "blocked flag")
+	# 放开东邻后立即交付
+	pool.only_cells = [Vector3i(1, east.x, east.y)]
+	w.step()
+	eq(pool.delivered.size(), 1, "delivered once the adjacent belt frees up")
+	eq(pool.delivered[0]["cell"], east, "to the east neighbour")
+	eq(int(pool.delivered[0]["item"]), b, "b delivered")
 
 func test_save_roundtrip_and_invalid_dicts() -> void:
 	var ctx := _make_ctx(3)

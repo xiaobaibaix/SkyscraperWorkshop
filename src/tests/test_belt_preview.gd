@@ -141,11 +141,14 @@ func test_belt_demo_data_is_valid() -> void:
 		var vd: int = int(vertical_cells[k])
 		if vd == Protocol.VERT_UP:
 			has_up = true
-			ok(seen.has(Vector3i(vk.x + 1, vk.y, vk.z)), "up vertical belt needs a cell on the floor above")
+			ok(vk.x + 1 < rows_list.size(), "up vertical belt needs a floor above")
+			if seen.has(Vector3i(vk.x + 1, vk.y, vk.z)):
+				eq(int(seen[Vector3i(vk.x + 1, vk.y, vk.z)]), Protocol.TILE_VERTICAL_BELT, "corresponding cell above an up belt may only hold a vertical belt")
 		else:
 			has_down = true
 			ok(vk.x >= 1, "down vertical belt needs a floor below")
-			ok(seen.has(Vector3i(vk.x - 1, vk.y, vk.z)), "down vertical belt should land on a belt on the floor below")
+			if seen.has(Vector3i(vk.x - 1, vk.y, vk.z)):
+				eq(int(seen[Vector3i(vk.x - 1, vk.y, vk.z)]), Protocol.TILE_VERTICAL_BELT, "corresponding cell below a down belt may only hold a vertical belt")
 	ok(has_up, "demo should include an up vertical belt")
 	ok(has_down, "demo should include a down vertical belt")
 	# 注入点落在带格上
@@ -176,41 +179,65 @@ func test_vertical_belt_tall_and_hole_prefabs() -> void:
 		if tall is Node3D:
 			var t3: Node3D = tall
 			ok(t3.has_method("configure"), "tall prefab should have configure(dir)")
+			var body := t3.get_node_or_null("Body") as MeshInstance3D
 			var pillar := t3.get_node_or_null("Pillar") as MeshInstance3D
-			var arrow := t3.get_node_or_null("Arrow") as MeshInstance3D
+			var accent := t3.get_node_or_null("Accent") as MeshInstance3D
+			ok(body != null, "tall prefab should have a belt-square Body")
 			ok(pillar != null, "tall prefab should have Pillar")
-			ok(arrow != null, "tall prefab should have Arrow")
-			if pillar != null and pillar.mesh is CylinderMesh:
-				var cm: CylinderMesh = pillar.mesh
-				var h: float = cm.height * pillar.scale.y
-				ok(absf(h - COLUMN_HEIGHT) < 0.02, "tall pillar should span the column height 1.56, got %.3f" % h)
-				ok(pillar.position.y - h * 0.5 > -0.02, "tall pillar should stand on the floor")
-			if arrow != null:
-				ok(arrow.position.y > 1.0 and arrow.position.y < COLUMN_HEIGHT, "tall arrow should sit below the ceiling clip plane (1.55)")
-			# configure：VERT_DOWN 箭头翻转、换色；VERT_UP 复位
+			ok(accent != null, "tall prefab should have a square Accent cap")
+			ok(t3.get_node_or_null("Arrow") == null, "tall prefab should not use the triangle Arrow cone")
+			if body != null and body.mesh is BoxMesh:
+				var bm: BoxMesh = body.mesh
+				ok(absf(bm.size.x - 0.84) < 0.01 and absf(bm.size.z - 0.84) < 0.01, "tall body is a belt-sized square tile")
+			if pillar != null and pillar.mesh is BoxMesh:
+				var pm: BoxMesh = pillar.mesh
+				ok(absf(pm.size.x - pm.size.z) < 1e-4, "pillar cross-section is square")
+				var top_y: float = pillar.position.y + pm.size.y * 0.5
+				ok(absf(top_y - COLUMN_HEIGHT) < 0.02, "tall pillar spans the column height 1.56, top=%.3f" % top_y)
+				ok(pillar.position.y - pm.size.y * 0.5 > -0.02, "tall pillar stands on the belt square")
+			if accent != null:
+				ok(accent.mesh is BoxMesh, "accent cap is a square block, not a cone")
+				ok(accent.position.y > 1.0 and accent.position.y < COLUMN_HEIGHT, "accent cap sits below the ceiling clip plane (1.55)")
+			# configure：上行绿色 / 下行蓝色（方形色块换色）
 			t3.call("configure", Protocol.VERT_UP)
-			var up_rot: Vector3 = arrow.rotation if arrow != null else Vector3.ZERO
-			var up_mat: Material = arrow.material_override if arrow != null else null
+			var up_mat: Material = accent.material_override if accent != null else null
 			t3.call("configure", Protocol.VERT_DOWN)
-			if arrow != null:
-				ok(not arrow.rotation.is_equal_approx(up_rot), "VERT_DOWN should flip the arrow")
-				ne(arrow.material_override, up_mat, "VERT_DOWN should recolor the arrow")
-				ok(arrow.material_override is StandardMaterial3D, "VERT_DOWN arrow material should be a StandardMaterial3D")
-				if arrow.material_override is StandardMaterial3D:
-					var down_col: Color = (arrow.material_override as StandardMaterial3D).albedo_color
-					ok(down_col.b > down_col.r, "VERT_DOWN arrow should be blue-ish")
+			if accent != null:
+				ne(accent.material_override, up_mat, "VERT_DOWN should recolor the accent square")
+				ok(accent.material_override is StandardMaterial3D, "accent material should be a StandardMaterial3D")
+				if accent.material_override is StandardMaterial3D and up_mat is StandardMaterial3D:
+					var up_col: Color = (up_mat as StandardMaterial3D).albedo_color
+					var down_col: Color = (accent.material_override as StandardMaterial3D).albedo_color
+					ok(up_col.g > up_col.b and up_col.g > up_col.r, "VERT_UP accent should be green-ish")
+					ok(down_col.b > down_col.g and down_col.b > down_col.r, "VERT_DOWN accent should be blue-ish")
 			t3.call("configure", Protocol.VERT_UP)
-			if arrow != null:
-				ok(arrow.rotation.is_equal_approx(up_rot), "VERT_UP should restore the arrow orientation")
+			if accent != null:
+				eq(accent.material_override, up_mat, "VERT_UP restores the green accent")
 			t3.free()
 	var hole_packed = load(HOLE_PREFAB)
 	ok(hole_packed is PackedScene, "vertical_belt_hole.tscn should load")
 	if hole_packed is PackedScene:
 		var hole = (hole_packed as PackedScene).instantiate()
 		if hole is Node3D:
-			ok((hole as Node3D).get_node_or_null("Hole") is MeshInstance3D, "hole prefab should have Hole")
-			ok((hole as Node3D).get_node_or_null("Rim") is MeshInstance3D, "hole prefab should have Rim")
-			ok((hole as Node3D).get_node_or_null("Arrow") is MeshInstance3D, "hole prefab should have Arrow")
+			var h3: Node3D = hole as Node3D
+			var hbody := h3.get_node_or_null("Body") as MeshInstance3D
+			var rim := h3.get_node_or_null("Rim") as MeshInstance3D
+			var dark := h3.get_node_or_null("Hole") as MeshInstance3D
+			var hacc := h3.get_node_or_null("Accent") as MeshInstance3D
+			ok(hbody != null and hbody.mesh is BoxMesh, "hole prefab should have a belt-square Body")
+			ok(rim != null and rim.mesh is BoxMesh, "hole Rim should be a square frame (BoxMesh)")
+			ok(dark != null and dark.mesh is BoxMesh, "Hole should be a square opening (BoxMesh)")
+			ok(hacc != null and hacc.mesh is BoxMesh, "hole Accent should be a square block")
+			ok(h3.get_node_or_null("Arrow") == null, "hole prefab should not use the triangle Arrow cone")
+			if rim != null and dark != null and rim.mesh is BoxMesh and dark.mesh is BoxMesh:
+				ok((dark.mesh as BoxMesh).size.x < (rim.mesh as BoxMesh).size.x, "dark hole sits inside the rim")
+			ok(h3.has_method("configure"), "hole prefab should have configure(dir)")
+			if hacc != null and h3.has_method("configure"):
+				h3.call("configure", Protocol.VERT_DOWN)
+				var hm: Material = hacc.material_override
+				ok(hm is StandardMaterial3D and (hm as StandardMaterial3D).albedo_color.b > (hm as StandardMaterial3D).albedo_color.g, "hole accent is blue for down")
+				h3.call("configure", Protocol.VERT_UP)
+				ok(hacc.material_override is StandardMaterial3D and (hacc.material_override as StandardMaterial3D).albedo_color.g > (hacc.material_override as StandardMaterial3D).albedo_color.b, "hole accent is green for up")
 		hole.free()
 
 # ---------------------------------------------------------------------------
@@ -230,6 +257,12 @@ func _new_preview():
 	inst._ready()
 	return inst
 
+func _accent_color(node: Node3D) -> Color:
+	var acc := node.get_node_or_null("Accent") as MeshInstance3D
+	if acc != null and acc.material_override is StandardMaterial3D:
+		return (acc.material_override as StandardMaterial3D).albedo_color
+	return Color(0, 0, 0)
+
 func test_belt_preview_scene_builds() -> void:
 	var inst = _new_preview()
 	if inst == null:
@@ -248,8 +281,12 @@ func test_belt_preview_scene_builds() -> void:
 		eq(int(grid.get_dir(0, Vector2i(41, 11))), Protocol.VERT_UP, "up vertical belt dir")
 		eq(int(grid.get_kind(1, Vector2i(46, 11))), Protocol.TILE_VERTICAL_BELT, "down vertical belt on 2F")
 		eq(int(grid.get_dir(1, Vector2i(46, 11))), Protocol.VERT_DOWN, "down vertical belt dir")
-		eq(int(grid.get_kind(1, Vector2i(41, 11))), Protocol.TILE_BELT, "2F belt lands under the up shaft")
-		eq(int(grid.get_kind(0, Vector2i(46, 11))), Protocol.TILE_BELT, "1F belt lands under the down shaft")
+		eq(int(grid.get_kind(1, Vector2i(41, 11))), Protocol.TILE_EMPTY, "2F (41,11) above the up belt is the corresponding cell (empty, shaft opening only)")
+		eq(int(grid.get_kind(0, Vector2i(46, 11))), Protocol.TILE_EMPTY, "1F (46,11) below the down belt is the corresponding cell (empty, shaft pillar only)")
+		ok(grid.is_vertical_belt_only_cell(1, Vector2i(41, 11)), "2F (41,11) only accepts vertical belts")
+		ok(grid.is_vertical_belt_only_cell(0, Vector2i(46, 11)), "1F (46,11) only accepts vertical belts")
+		eq(int(grid.get_kind(1, Vector2i(42, 11))), Protocol.TILE_BELT, "2F (42,11) flat belt receives items from the up shaft")
+		eq(int(grid.get_kind(0, Vector2i(46, 12))), Protocol.TILE_BELT, "1F (46,12) flat belt receives items from the down shaft")
 	# 视觉层：每层一个节点，y = floor * story_height；预制体数量与布局一致
 	var root3: Node3D = inst.get_belt_root()
 	ok(root3 != null, "BeltLayer should exist")
@@ -261,35 +298,44 @@ func test_belt_preview_scene_builds() -> void:
 		if f1 != null and f2 != null:
 			ok(absf(f1.position.y) < 1e-4, "Floor_1 at y=0")
 			ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 at y=story_height (1.68)")
-			# 1F：27 条平带 + 分流器 + 合流器 + 上行立柱（1 根）+ 下行立柱（画在 1F，1 根）= 31
-			eq(f1.get_child_count(), 31, "Floor_1 should hold 27 belts + splitter + merger + 2 shafts")
-			# 2F：5 条平带 + 下行带的楼板开口 = 6
-			eq(f2.get_child_count(), 6, "Floor_2 should hold 5 belts + 1 down-belt floor hole")
+			# 1F：26 条平带 + 分流器 + 合流器 + 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 30
+			eq(f1.get_child_count(), 30, "Floor_1 should hold 26 belts + splitter + merger + 2 vertical shafts")
+			# 2F：4 条平带（42..45,11）+ 下行带开口 (46,11) + 1F 上行带在上层的开口 (41,11) = 6
+			eq(f2.get_child_count(), 6, "Floor_2 should hold 4 belts + down opening (46,11) + up opening (41,11)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
 			var down_shaft := f1.get_node_or_null("VerticalBeltDown_2_46_11") as Node3D
 			var down_hole := f2.get_node_or_null("VerticalBeltHole_2_46_11") as Node3D
-			ok(up_shaft != null, "up shaft on 1F at (41,11)")
-			ok(down_shaft != null, "down shaft drawn on the lower floor (1F) at (46,11)")
-			ok(down_hole != null, "down belt floor opening on its own floor (2F) at (46,11)")
+			var up_hole := f2.get_node_or_null("VerticalBeltHole_1_41_11") as Node3D
+			ok(up_shaft != null, "up shaft (lower cell) on 1F at (41,11)")
+			ok(down_shaft != null, "down shaft (lower cell) drawn on the lower floor (1F) at (46,11)")
+			ok(down_hole != null, "down belt opening (upper cell) on its own floor (2F) at (46,11)")
+			ok(up_hole != null, "up belt opening (upper cell) on the floor above (2F) at (41,11)")
 			if up_shaft != null:
 				eq(up_shaft.scene_file_path, TALL_PREFAB, "up shaft should be vertical_belt_tall prefab")
 				ok(absf(up_shaft.position.x - (41.0 - 40.0 + 0.5)) < 1e-4, "up shaft x at cell centre")
 				ok(absf(up_shaft.position.z - (11.0 - 24.0 + 0.5)) < 1e-4, "up shaft z at cell centre")
+				eq(_accent_color(up_shaft).g > _accent_color(up_shaft).b, true, "up shaft accent is green")
 			if down_shaft != null:
 				eq(down_shaft.scene_file_path, TALL_PREFAB, "down shaft should be vertical_belt_tall prefab")
-				eq((down_shaft.get_node("Arrow") as Node3D).rotation, Vector3(PI, 0.0, 0.0), "down shaft arrow flipped")
+				ok(_accent_color(down_shaft).b > _accent_color(down_shaft).g, "down shaft accent is blue")
 			if down_hole != null:
 				eq(down_hole.scene_file_path, HOLE_PREFAB, "down belt opening should be vertical_belt_hole prefab")
+				ok(_accent_color(down_hole).b > _accent_color(down_hole).g, "down opening accent is blue")
+			if up_hole != null:
+				eq(up_hole.scene_file_path, HOLE_PREFAB, "up belt opening should be vertical_belt_hole prefab")
+				ok(_accent_color(up_hole).g > _accent_color(up_hole).b, "up opening accent is green")
+			ok(f1.get_node_or_null("Belt_1_46_11") == null, "no flat belt under the down shaft (corresponding cell)")
+			ok(f2.get_node_or_null("Belt_2_41_11") == null, "no flat belt above the up shaft (corresponding cell)")
 			var belt_e := f1.get_node_or_null("Belt_1_33_11") as Node3D
-			var belt_s := f1.get_node_or_null("Belt_1_46_11") as Node3D
-			ok(belt_e != null, "belt at (33,11) should exist")
-			ok(belt_s != null, "belt at (46,11) should exist")
+			var belt_2 := f2.get_node_or_null("Belt_2_42_11") as Node3D
+			ok(belt_e != null, "belt at 1F (33,11) should exist")
+			ok(belt_2 != null, "belt at 2F (42,11) should exist")
 			if belt_e != null:
 				eq((belt_e.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_EAST), "belt (33,11) arrow east")
 				ok(absf(belt_e.position.x - (33.0 - 40.0 + 0.5)) < 1e-4, "belt (33,11) x at cell centre")
 				ok(absf(belt_e.position.z - (11.0 - 24.0 + 0.5)) < 1e-4, "belt (33,11) z at cell centre")
-			if belt_s != null:
-				eq((belt_s.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_SOUTH), "belt (46,11) arrow south")
+			if belt_2 != null:
+				eq((belt_2.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_EAST), "2F belt (42,11) arrow east")
 			ok(f1.get_node_or_null("Splitter_1_38_11") != null, "splitter prefab on 1F")
 			ok(f1.get_node_or_null("Merger_1_38_14") != null, "merger prefab on 1F")
 	inst.free()
@@ -486,6 +532,7 @@ func test_belt_preview_place_and_demolish() -> void:
 	var f1 := root3.get_node("Floor_1") as Node3D
 	var f2 := root3.get_node("Floor_2") as Node3D
 	var f3 := root3.get_node("Floor_3") as Node3D
+	var f4 := root3.get_node("Floor_4") as Node3D
 	var count0: int = inst.get_tile_count()
 	# 未选工具不能放置
 	not_ok(inst.place_at(Vector2i(41, 13), 1), "place without a tool should fail")
@@ -525,7 +572,8 @@ func test_belt_preview_place_and_demolish() -> void:
 	ok(inst.place_at(Vector2i(42, 14)), "merger should place on 2F")
 	ok(f2.get_node_or_null("Merger_2_42_14") != null, "Merger_2_42_14 prefab spawned on Floor_2")
 
-	# 垂直带：3F 上行 → 立柱在 Floor_3；3F 下行 → 开口在 Floor_3、立柱在 Floor_2
+	# 垂直带：3F 上行 → 竖井下格（立柱）在 Floor_3、上格（方形开口）在 Floor_4；
+	#         3F 下行 → 上格（开口）在 Floor_3、下格（立柱）在 Floor_2
 	inst._mall._floor_index = 2
 	inst.select_tool("vertical_belt")
 	ok(inst.place_at(Vector2i(41, 13)), "vertical belt up should place on 3F")
@@ -535,18 +583,26 @@ func test_belt_preview_place_and_demolish() -> void:
 	ok(up_node != null, "VerticalBeltUp_3_41_13 prefab spawned on Floor_3")
 	if up_node != null:
 		eq(up_node.scene_file_path, TALL_PREFAB, "up vertical belt uses vertical_belt_tall prefab")
-		eq((up_node.get_node("Arrow") as Node3D).rotation, Vector3.ZERO, "up vertical belt arrow points up")
+		ok(_accent_color(up_node).g > _accent_color(up_node).b, "up vertical belt accent is green")
+	var up_hole_node := f4.get_node_or_null("VerticalBeltHole_3_41_13") as Node3D
+	ok(up_hole_node != null, "up vertical belt spawns its square opening on the floor above (Floor_4)")
+	if up_hole_node != null:
+		eq(up_hole_node.scene_file_path, HOLE_PREFAB, "up vertical belt opening uses vertical_belt_hole prefab")
+		ok(_accent_color(up_hole_node).g > _accent_color(up_hole_node).b, "up opening accent is green")
+	ok(grid.is_vertical_belt_only_cell(3, Vector2i(41, 13)), "4F (41,13) is the corresponding cell of the 3F up belt")
 	inst.rotate_tool()
 	eq(inst.get_tool_dir(), Protocol.VERT_DOWN, "vertical belt toggled to down")
 	ok(inst.place_at(Vector2i(43, 13)), "vertical belt down should place on 3F")
 	eq(int(grid.get_dir(2, Vector2i(43, 13))), Protocol.VERT_DOWN, "vertical belt down dir recorded")
 	var down_hole := f3.get_node_or_null("VerticalBeltHole_3_43_13") as Node3D
 	var down_shaft := f2.get_node_or_null("VerticalBeltDown_3_43_13") as Node3D
-	ok(down_hole != null, "down belt floor opening VerticalBeltHole_3_43_13 on Floor_3")
+	ok(down_hole != null, "down belt opening VerticalBeltHole_3_43_13 on Floor_3")
 	ok(down_shaft != null, "down belt shaft VerticalBeltDown_3_43_13 drawn on Floor_2")
 	if down_shaft != null:
-		eq((down_shaft.get_node("Arrow") as Node3D).rotation, Vector3(PI, 0.0, 0.0), "down shaft arrow flipped")
-	# 顶层不能上行、底层不能下行（(44,17) 在 1F 与顶层 10F 都是地板单元内）
+		ok(_accent_color(down_shaft).b > _accent_color(down_shaft).g, "down shaft accent is blue")
+	if down_hole != null:
+		ok(_accent_color(down_hole).b > _accent_color(down_hole).g, "down opening accent is blue")
+	# 顶层不能上行、底层不能下行（(44,17) 在 1F 与顶层 10F 都是初始房间内的地板单元）
 	inst.rotate_tool()  # 回到 VERT_UP
 	not_ok(inst.place_at(Vector2i(44, 17), 9), "vertical belt up on the top floor should fail")
 	inst.rotate_tool()  # VERT_DOWN
@@ -562,16 +618,31 @@ func test_belt_preview_place_and_demolish() -> void:
 	ok(f3.get_node_or_null("VerticalBeltHole_3_43_13") == null, "down belt opening removed from Floor_3")
 	ok(f2.get_node_or_null("VerticalBeltDown_3_43_13") == null, "down belt shaft removed from Floor_2")
 	not_ok(inst.demolish_at(Vector2i(43, 13), 2), "demolishing an empty cell should fail")
-	# 拆除 2F 的下行带 (46,11)：只移走 2F 开口与 1F 立柱，不误删 1F 同坐标的平带
+	# 2F (41,11) 是 1F 上行带的对应格：平带放不进去，只能放同向垂直带续接竖井
+	inst.select_tool("belt")
+	not_ok(inst.place_at(Vector2i(41, 11), 1), "flat belt on the corresponding cell above an up belt should fail")
+	ok(f2.get_node_or_null("Belt_2_41_11") == null, "no belt prefab spawned on the corresponding cell")
+	inst.select_tool("vertical_belt")  # 选工具复位为默认方向 VERT_UP
+	eq(inst.get_tool_dir(), Protocol.VERT_UP, "vertical belt tool defaults to up")
+	ok(inst.place_at(Vector2i(41, 11), 1), "same-direction up vertical belt continues the shaft on 2F")
+	ok(f2.get_node_or_null("VerticalBeltUp_2_41_11") != null, "VerticalBeltUp_2_41_11 spawned on Floor_2")
+	ok(f3.get_node_or_null("VerticalBeltHole_2_41_11") != null, "2F up belt spawns its opening on Floor_3")
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(41, 11), 1), "demolish the 2F up shaft segment")
+	ok(f2.get_node_or_null("VerticalBeltUp_2_41_11") == null, "2F up shaft removed")
+	ok(f3.get_node_or_null("VerticalBeltHole_2_41_11") == null, "2F up belt opening removed from Floor_3")
+	ok(f1.get_node_or_null("VerticalBeltUp_1_41_11") != null, "1F up shaft must stay")
+	ok(f2.get_node_or_null("VerticalBeltHole_1_41_11") != null, "1F up belt opening on Floor_2 must stay")
+	# 拆除 2F 下行带 (46,11)：移走 2F 开口与 1F 立柱；之后 1F (46,11) 不再被竖井占用，可以放平带
 	ok(inst.demolish_at(Vector2i(46, 11), 1), "demolish demo down belt on 2F")
 	ok(f2.get_node_or_null("VerticalBeltHole_2_46_11") == null, "2F down belt opening removed")
 	ok(f1.get_node_or_null("VerticalBeltDown_2_46_11") == null, "1F down belt shaft removed")
-	ok(f1.get_node_or_null("Belt_1_46_11") != null, "1F belt under the down shaft must stay")
-	eq(int(grid.get_kind(0, Vector2i(46, 11))), Protocol.TILE_BELT, "1F belt tile stays in the grid")
-	# 拆除 2F 上行带 (41,11) 的上行立柱：只移走 2F 的 VerticalBeltUp_2_41_11，不影响 1F 上行立柱
-	ok(inst.demolish_at(Vector2i(41, 11), 1), "demolish 2F cell that sits above the 1F up shaft")
-	ok(f2.get_node_or_null("VerticalBeltUp_2_41_11") == null, "2F up shaft node absent (never existed) — safe no-op")
-	ok(f1.get_node_or_null("VerticalBeltUp_1_41_11") != null, "1F up shaft must stay")
+	not_ok(grid.is_vertical_belt_only_cell(0, Vector2i(46, 11)), "1F (46,11) no longer restricted after the down belt is removed")
+	inst.select_tool("belt")
+	ok(inst.place_at(Vector2i(46, 11), 0), "flat belt can be placed at 1F (46,11) after removing the down belt")
+	ok(f1.get_node_or_null("Belt_1_46_11") != null, "Belt_1_46_11 spawned on Floor_1")
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(46, 11), 0), "demolish that belt again")
 	# 拆除普通带
 	ok(inst.demolish_at(Vector2i(41, 13), 1), "demolish the placed 2F belt")
 	ok(f2.get_node_or_null("Belt_2_41_13") == null, "Belt_2_41_13 removed from Floor_2")
@@ -579,8 +650,9 @@ func test_belt_preview_place_and_demolish() -> void:
 	ok(inst.demolish_at(Vector2i(42, 14), 1), "demolish the placed 2F merger")
 	ok(inst.demolish_at(Vector2i(41, 13), 2), "demolish the placed 3F up vertical belt")
 	ok(f3.get_node_or_null("VerticalBeltUp_3_41_13") == null, "VerticalBeltUp_3_41_13 removed from Floor_3")
-	# 净变化：+5 放置，-7 拆除（含 2F 的 2 个演示格：(46,11) 下行带与 (41,11) 平带）
-	eq(inst.get_tile_count(), count0 + 5 - 7, "tile count should reflect all places and demolishes")
+	ok(f4.get_node_or_null("VerticalBeltHole_3_41_13") == null, "up belt opening removed from Floor_4")
+	# 净变化：+7 放置（2F 带/分流/合流、3F 上行/下行、2F 上行续接、1F 补的平带），-8 拆除（含演示的 2F 下行带）
+	eq(inst.get_tile_count(), count0 + 7 - 8, "tile count should reflect all places and demolishes")
 	inst.free()
 
 func test_belt_preview_hover_preview() -> void:
@@ -644,6 +716,17 @@ func test_belt_preview_hover_preview() -> void:
 	ok(hd != null, "demolish preview node on occupied cell")
 	if hd != null:
 		eq(hd.scene_file_path, "res://src/prefabs/logistics/hover_demolish.tscn", "demolish hover uses hover_demolish prefab")
+	# 对应格（2F (41,11) 在 1F 上行带上方）只能放同向垂直带：平带悬停为红，上行垂直带悬停为绿
+	inst._mall._floor_index = 1
+	inst.select_tool("belt")
+	inst._set_hover(Vector2i(41, 11))
+	ok(not inst.is_hover_valid(), "flat belt hover on the corresponding cell shows invalid (red)")
+	inst.select_tool("vertical_belt")
+	inst._set_hover(Vector2i(41, 11))
+	ok(inst.is_hover_valid(), "up vertical belt hover on the corresponding cell shows valid (green)")
+	inst.rotate_tool()
+	inst._set_hover(Vector2i(41, 11))
+	ok(not inst.is_hover_valid(), "down vertical belt hover on the corresponding cell shows invalid (red)")
 	# 取消选中清空悬停
 	inst.select_tool("")
 	eq(inst.get_hover_cell(), Vector2i(-1, -1), "deselect clears hover")

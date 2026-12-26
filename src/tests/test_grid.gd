@@ -271,22 +271,81 @@ func test_vertical_belt_requires_adjacent_floor() -> void:
 	ok(g.place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
 	eq(g.get_kind(0, c), Protocol.TILE_VERTICAL_BELT)
 	eq(g.get_dir(0, c), Protocol.VERT_UP)
-	ok(g.can_place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)["ok"])
-	eq(g.can_place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP)["reason"], "no_adjacent_floor")
-	ok(g.place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
-	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
-	# 旋转：0F 切到 DOWN 缺下层 -> 失败且方向不变；1F 切到 UP 缺上层 -> 失败
+	# 另一列 c2：1F 可向下（通向 0F 空格），不可向上
+	var c2 := Vector2i(6, 5)
+	ok(g.can_place(1, c2, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)["ok"])
+	eq(g.can_place(1, c2, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP)["reason"], "no_adjacent_floor")
+	ok(g.place(1, c2, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
+	eq(g.get_dir(1, c2), Protocol.VERT_DOWN)
+	# 旋转：0F c 切到 DOWN 缺下层 -> 失败且方向不变；1F c2 切到 UP 缺上层 -> 失败
 	not_ok(g.rotate(0, c), "no lower floor")
 	eq(g.get_dir(0, c), Protocol.VERT_UP)
-	not_ok(g.rotate(1, c), "no upper floor")
-	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
-	# 加到 3 层后 1F 可切到 UP
+	not_ok(g.rotate(1, c2), "no upper floor")
+	eq(g.get_dir(1, c2), Protocol.VERT_DOWN)
+	# 加到 3 层后 1F c2 可切到 UP（0F c2 为空 → 可放；再切回 DOWN 也合法）
 	ok(g.add_floor())
 	eq(g.get_floor_count(), 3)
-	ok(g.rotate(1, c))
-	eq(g.get_dir(1, c), Protocol.VERT_UP)
-	ok(g.rotate(1, c))
-	eq(g.get_dir(1, c), Protocol.VERT_DOWN)
+	ok(g.rotate(1, c2))
+	eq(g.get_dir(1, c2), Protocol.VERT_UP)
+	ok(g.rotate(1, c2))
+	eq(g.get_dir(1, c2), Protocol.VERT_DOWN)
+
+func test_vertical_belt_corresponding_cell_only_vertical() -> void:
+	var w := _make_world(100000)
+	var g = _grid(w)
+	ok(g.add_floor())
+	ok(g.add_floor())
+	var c := Vector2i(3, 3)
+	# 0F c 放上行带：对应格 = 1F c（竖井上格）
+	ok(g.place(0, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
+	ok(g.is_vertical_belt_only_cell(1, c), "cell above an up belt is a vertical-belt-only cell")
+	not_ok(g.is_vertical_belt_only_cell(2, c), "two floors above is not restricted")
+	not_ok(g.is_vertical_belt_only_cell(0, c), "the belt's own cell is not a corresponding cell")
+	# 对应格只能放垂直带：平带/分流器/合流器/货架都被拒
+	for k in [Protocol.TILE_BELT, Protocol.TILE_SPLITTER, Protocol.TILE_MERGER, Protocol.TILE_SHELF]:
+		var chk: Dictionary = g.can_place(1, c, int(k), Protocol.DIR_EAST, {})
+		not_ok(bool(chk.get("ok", true)), "kind %d rejected on the corresponding cell" % int(k))
+		eq(String(chk.get("reason", "")), "vertical_belt_only", "reason for kind %d" % int(k))
+	not_ok(g.place(1, c, Protocol.TILE_BELT, Protocol.DIR_EAST), "flat belt cannot be placed above an up belt")
+	eq(g.get_kind(1, c), Protocol.TILE_EMPTY, "corresponding cell stays empty")
+	# 货架第二格落在对应格也不行；第二格不在对应格则正常
+	var sh: Dictionary = g.can_place(1, Vector2i(2, 3), Protocol.TILE_SHELF, Protocol.DIR_EAST, {})
+	not_ok(bool(sh.get("ok", true)), "shelf whose second cell is the corresponding cell is rejected")
+	eq(String(sh.get("reason", "")), "vertical_belt_only", "shelf second-cell reason")
+	ok(g.place(1, Vector2i(1, 3), Protocol.TILE_SHELF, Protocol.DIR_EAST), "shelf fully outside the corresponding cell is ok")
+	# 反向垂直带（1F DOWN 朝向 0F）与下方上行带冲突
+	var rev: Dictionary = g.can_place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN)
+	not_ok(bool(rev.get("ok", true)), "opposite-direction vertical belt in the same shaft is rejected")
+	eq(String(rev.get("reason", "")), "vertical_belt_only", "opposite direction reason")
+	# 同向垂直带可以续接竖井
+	ok(g.place(1, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "same-direction vertical belt continues the shaft")
+	ok(g.is_vertical_belt_only_cell(2, c), "cell above the 1F up belt is the new corresponding cell")
+	not_ok(g.place(2, c, Protocol.TILE_BELT, Protocol.DIR_EAST), "flat belt still rejected on the shaft top cell")
+	eq(String(g.can_place(2, c, Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN, {}).get("reason", "")), "vertical_belt_only", "down belt on top of an up shaft rejected")
+	# 1F c 是上行带对应格：旋转成 DOWN 被拒，方向不变
+	not_ok(g.rotate(1, c), "rotating the upper segment to DOWN conflicts with the lower UP segment")
+	eq(g.get_dir(1, c), Protocol.VERT_UP, "dir unchanged after rejected rotate")
+	# 下行带的对应格在下一层：2F (5,5) DOWN → 1F (5,5) 只能放同向垂直带
+	ok(g.place(2, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN), "place down belt on 2F")
+	ok(g.is_vertical_belt_only_cell(1, Vector2i(5, 5)), "cell below a down belt is a vertical-belt-only cell")
+	ok(g.place(1, Vector2i(4, 5), Protocol.TILE_SHELF, Protocol.DIR_NORTH), "shelf at 1F (4,5) facing north occupies (4,5)+(4,4)")
+	not_ok(g.rotate(1, Vector2i(4, 5)), "rotating shelf so its second cell lands on the corresponding cell (5,5) is rejected")
+	eq(g.get_dir(1, Vector2i(4, 5)), Protocol.DIR_NORTH, "shelf dir unchanged after rejected rotate")
+	eq(String(g.can_place(1, Vector2i(5, 5), Protocol.TILE_BELT, Protocol.DIR_EAST, {}).get("reason", "")), "vertical_belt_only", "flat belt rejected below a down belt")
+	eq(String(g.can_place(1, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP, {}).get("reason", "")), "vertical_belt_only", "opposite direction rejected below a down belt")
+	ok(g.place(1, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN), "same-direction down belt continues the shaft downward")
+	ok(g.is_vertical_belt_only_cell(0, Vector2i(5, 5)), "0F (5,5) becomes the corresponding cell of the down shaft")
+	not_ok(g.place(0, Vector2i(5, 5), Protocol.TILE_BELT, Protocol.DIR_EAST), "flat belt rejected at the bottom corresponding cell")
+	# 垂直带不能落在已有平带的下方/上方：1F DOWN 的对应格 0F (6,6) 已有平带 → 拒绝
+	ok(g.place(0, Vector2i(6, 6), Protocol.TILE_BELT, Protocol.DIR_EAST), "place flat belt at 0F (6,6)")
+	eq(String(g.can_place(1, Vector2i(6, 6), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN, {}).get("reason", "")), "vertical_belt_only", "down belt cannot land on a flat belt below")
+	eq(String(g.can_place(0, Vector2i(6, 6), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP, {}).get("reason", "")), "occupied", "occupied cell still reports occupied")
+	# 拆除竖井中段后对应格解除限制：拆掉 2F/1F (5,5) 的下行带后，0F (5,5) 可以放平带
+	ok(g.remove(2, Vector2i(5, 5)), "remove 2F down segment")
+	ok(g.is_vertical_belt_only_cell(1, Vector2i(5, 5)) == false, "1F (5,5) no longer restricted once the 2F down belt is gone")
+	ok(g.remove(1, Vector2i(5, 5)), "remove 1F down segment")
+	not_ok(g.is_vertical_belt_only_cell(0, Vector2i(5, 5)), "0F (5,5) restriction lifted after the down shaft is removed")
+	ok(g.place(0, Vector2i(5, 5), Protocol.TILE_BELT, Protocol.DIR_EAST), "flat belt allowed again at 0F (5,5)")
 
 func test_direction_and_tile_rules() -> void:
 	var w := _make_world(10000)
@@ -641,7 +700,7 @@ func test_save_roundtrip() -> void:
 	ok(g.place(0, Vector2i(4, 4), Protocol.TILE_BELT, Protocol.DIR_WEST))
 	ok(g.add_floor())
 	ok(g.place(0, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP))
-	ok(g.place(1, Vector2i(5, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
+	ok(g.place(1, Vector2i(8, 5), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN))
 	ok(g.place(1, Vector2i(0, 0), Protocol.TILE_ENTRANCE, Protocol.DIR_NONE))
 	ok(g.remove(0, Vector2i(4, 4)))
 	ok(g.expand_floor(0))  # 1F 16x12，2F 仍 12x8
@@ -670,8 +729,8 @@ func test_save_roundtrip() -> void:
 	eq(g2.get_kind(0, Vector2i(7, 7)), Protocol.TILE_VERTICAL_BELT)
 	eq(g2.get_dir(0, Vector2i(7, 7)), Protocol.VERT_UP)
 	eq(g2.get_kind(0, Vector2i(6, 6)), Protocol.TILE_EMPTY)
-	eq(g2.get_kind(1, Vector2i(5, 5)), Protocol.TILE_VERTICAL_BELT)
-	eq(g2.get_dir(1, Vector2i(5, 5)), Protocol.VERT_DOWN)
+	eq(g2.get_kind(1, Vector2i(8, 5)), Protocol.TILE_VERTICAL_BELT)
+	eq(g2.get_dir(1, Vector2i(8, 5)), Protocol.VERT_DOWN)
 	eq(g2.get_kind(1, Vector2i(0, 0)), Protocol.TILE_ENTRANCE)
 	eq(g2.get_meta(1, Vector2i(0, 0)), {})
 	eq(g2.get_expand_cost(0), 450, "expansions counter restored")
@@ -716,7 +775,8 @@ func test_reset_layout_rebuilds_floors() -> void:
 	# 新尺寸上可以正常放置（含跨层垂直带）
 	ok(g.place(0, Vector2i(70, 40), Protocol.TILE_BELT, Protocol.DIR_EAST), "place belt on new layout")
 	ok(g.place(0, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "vertical belt up on new layout")
-	ok(g.place(1, Vector2i(71, 40), Protocol.TILE_BELT, Protocol.DIR_EAST), "belt on 2F new layout")
+	ok(g.place(1, Vector2i(72, 40), Protocol.TILE_BELT, Protocol.DIR_EAST), "belt on 2F new layout")
+	eq(String(g.can_place(1, Vector2i(71, 40), Protocol.TILE_BELT, Protocol.DIR_EAST, {}).get("reason", "")), "vertical_belt_only", "2F cell above the up belt only accepts vertical belts")
 	ok(g.place(8, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "vertical belt on top-1 floor")
 	not_ok(g.place(9, Vector2i(71, 40), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP), "top floor cannot go up")
 	# 非法输入不改动现有状态

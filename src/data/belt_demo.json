@@ -1,6 +1,6 @@
 {
   "name": "传送带演示",
-  "description": "在新商场楼体（mall_map.json：80×48 格、10 层、层高 1.68）上跑一条跨层传送带闭环：1F 大厅（units 4,1 的 2×3 单元）里一圈传送带，在 (38,11) 的分流器分成两路——主路（正前方）继续向东，在 (41,11) 乘垂直带上到 2F，在 2F 向东走 5 格后从 (46,11) 的垂直带下行回到 1F；支路（分流器右侧 = 南侧）向南 2 格，在 (38,14) 的合流器并回主路。两路合流后沿底边（y=14）向西、左边（x=33）向北回到起点，形成永不停歇的循环。坐标与 mall_map.json 相同：cell [x, y]（0 起，y=0 在北），floor 0 = 1F；dir 取 north/east/south/west/up/down。",
+  "description": "在新商场楼体（mall_map.json：80×48 格、10 层、层高 1.68）上跑一条跨层传送带闭环：1F 大厅（units 4,1 的 2×3 单元）里一圈传送带，在 (38,11) 的分流器分成两路——主路（正前方）继续向东，在 (41,11) 乘垂直带上到 2F；垂直带的对应格（2F (41,11)）是竖井开口，只能放垂直带，物品出来交给旁边 (42,11) 向东的平面带，在 2F 走 4 格后从 (46,11) 的垂直带下行回到 1F；1F (46,11) 是下行带的对应格（竖井下格），物品出来交给旁边 (46,12) 向南的平面带。支路（分流器右侧 = 南侧）向南 2 格，在 (38,14) 的合流器并回主路。两路合流后沿底边（y=14）向西、左边（x=33）向北回到起点，形成永不停歇的循环。坐标与 mall_map.json 相同：cell [x, y]（0 起，y=0 在北），floor 0 = 1F；dir 取 north/east/south/west/up/down。",
   "seed": 7,
   "feeds": [
     {
@@ -22,7 +22,6 @@
     {"floor": 0, "cell": [41, 11], "kind": "vertical_belt", "dir": "up"},
     {"floor": 0, "cell": [38, 12], "kind": "belt", "dir": "south"},
     {"floor": 0, "cell": [38, 13], "kind": "belt", "dir": "south"},
-    {"floor": 0, "cell": [46, 11], "kind": "belt", "dir": "south"},
     {"floor": 0, "cell": [46, 12], "kind": "belt", "dir": "south"},
     {"floor": 0, "cell": [46, 13], "kind": "belt", "dir": "south"},
     {"floor": 0, "cell": [46, 14], "kind": "belt", "dir": "west"},
@@ -41,7 +40,6 @@
     {"floor": 0, "cell": [33, 14], "kind": "belt", "dir": "north"},
     {"floor": 0, "cell": [33, 13], "kind": "belt", "dir": "north"},
     {"floor": 0, "cell": [33, 12], "kind": "belt", "dir": "north"},
-    {"floor": 1, "cell": [41, 11], "kind": "belt", "dir": "east"},
     {"floor": 1, "cell": [42, 11], "kind": "belt", "dir": "east"},
     {"floor": 1, "cell": [43, 11], "kind": "belt", "dir": "east"},
     {"floor": 1, "cell": [44, 11], "kind": "belt", "dir": "east"},

@@ -24,6 +24,8 @@ extends "res://src/sim/system_base.gd"
 ##   4. S7_retail.try_accept(exit_floor, cell, item_id)    （货架）；
 ##   5. S5_recycle.try_accept(exit_floor, cell, item_id)   （回收设施）。
 ##   对方为 null、不是 Object、无该方法或返回 null/false 时安全跳过。
+##   出口格本身不是接收方（对应格：空或垂直带，只能放垂直带）时，再按 2–5 的顺序尝试出口层相邻四格
+##   （N/E/S/W），把物品接到竖井旁边的平面带 / 机器 / 货架 / 回收设施上。
 ##
 ## ItemPool：通过 world.get_system("S2_belt") 惰性获取，调用 create/get_item/destroy/transform 等由
 ##   其他系统完成；本模块仅调用 get_item 校验物品并回写物品的 floor/cell/pos_milli 位置字段。
@@ -511,8 +513,8 @@ func _deliver(rec: Dictionary, exit_floor: int, item_id: int) -> bool:
 			return true
 	return _handoff(exit_floor, cell, item_id)
 
-## 把物品交给 (floor, cell) 处的其它系统接收方；对方缺失/无方法/拒绝时返回 false。
-func _handoff(floor: int, cell: Vector2i, item_id: int) -> bool:
+## 把物品交给 (floor, cell) 处的接收方（按 DELIVERY 顺序）；对方缺失/无方法/拒绝时返回 false。
+func _handoff_at(floor: int, cell: Vector2i, item_id: int) -> bool:
 	for entry in DELIVERY:
 		var s = _sys(String(entry["id"]))
 		if s == null or not (s is Object):
@@ -522,6 +524,24 @@ func _handoff(floor: int, cell: Vector2i, item_id: int) -> bool:
 			continue
 		var r = s.call(m, floor, cell, item_id)
 		if r != null and bool(r):
+			return true
+	return false
+
+## 把物品交给 (floor, cell) 处的接收方：
+##   - 先按 DELIVERY 顺序尝试同格；
+##   - 同格不是接收方（竖井的对应格：空或垂直带，只能放垂直带）时，尝试出口层相邻四格（N/E/S/W 顺序），
+##     例如从竖井出来接到旁边的平面带上；
+##   - 同格是平面带/机器/货架等接收方但拒收（满了）时不外溢到邻格，保持出口回压。
+func _handoff(floor: int, cell: Vector2i, item_id: int) -> bool:
+	if _handoff_at(floor, cell, item_id):
+		return true
+	var g = _get_grid()
+	if g != null and g.has_method("get_kind"):
+		var k := int(g.get_kind(floor, cell))
+		if k != Protocol.TILE_EMPTY and k != Protocol.TILE_VERTICAL_BELT:
+			return false
+	for dv in Protocol.DIR_VECTORS:
+		if _handoff_at(floor, cell + dv, item_id):
 			return true
 	return false
 

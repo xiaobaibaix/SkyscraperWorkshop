@@ -1,57 +1,57 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_vhhmu"]
+[ext_resource type="Script" path="res://src/prefabs/logistics/vertical_belt_prefab.gd" id="1_vhhmu"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8c5tb"]
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2k7k3"]
+albedo_color = Color(0.36, 0.44, 0.56, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_8c5tb"]
+size = Vector3(0.84, 0.1, 0.84)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_icu0a"]
 albedo_color = Color(0.42, 0.45, 0.52, 1)
 roughness = 0.82
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_icu0a"]
-top_radius = 0.4
-bottom_radius = 0.4
-height = 0.012
-radial_segments = 24
-rings = 1
+[sub_resource type="BoxMesh" id="BoxMesh_8jrwx"]
+size = Vector3(0.56, 0.012, 0.56)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8jrwx"]
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_q66ve"]
 albedo_color = Color(0.04, 0.05, 0.07, 1)
 roughness = 0.82
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_q66ve"]
-top_radius = 0.33
-bottom_radius = 0.33
-height = 0.012
-radial_segments = 24
-rings = 1
+[sub_resource type="BoxMesh" id="BoxMesh_amomk"]
+size = Vector3(0.42, 0.012, 0.42)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_amomk"]
-albedo_color = Color(0.43, 0.74, 0.93, 1)
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_qgalp"]
+albedo_color = Color(0.5, 0.93, 0.65, 1)
 roughness = 0.82
 emission_enabled = true
-emission = Color(0.43, 0.74, 0.93, 1)
+emission = Color(0.5, 0.93, 0.65, 1)
 emission_energy_multiplier = 0.35
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_x5832"]
-top_radius = 0.0
-bottom_radius = 0.14
-height = 0.28
-radial_segments = 12
-rings = 1
+[sub_resource type="BoxMesh" id="BoxMesh_x5832"]
+size = Vector3(0.22, 0.012, 0.22)
 
-[node name="VerticalBeltHole" type="Node3D" unique_id=167476683]
+[node name="VerticalBeltHole" type="Node3D" unique_id=2133113686]
 script = ExtResource("1_vhhmu")
 
-[node name="Rim" type="MeshInstance3D" parent="." unique_id=1892923162]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.006, 0)
-material_override = SubResource("StandardMaterial3D_8c5tb")
-mesh = SubResource("CylinderMesh_icu0a")
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1614443455]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+material_override = SubResource("StandardMaterial3D_2k7k3")
+mesh = SubResource("BoxMesh_8c5tb")
 
-[node name="Hole" type="MeshInstance3D" parent="." unique_id=217533603]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.014, 0)
-material_override = SubResource("StandardMaterial3D_8jrwx")
-mesh = SubResource("CylinderMesh_q66ve")
+[node name="Rim" type="MeshInstance3D" parent="." unique_id=1093596308]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.106, 0)
+material_override = SubResource("StandardMaterial3D_icu0a")
+mesh = SubResource("BoxMesh_8jrwx")
 
-[node name="Arrow" type="MeshInstance3D" parent="." unique_id=556169291]
-transform = Transform3D(1, 0, 0, 0, -1, 8.742278e-08, 0, -8.742278e-08, -1, 0, 0.18, 0)
-material_override = SubResource("StandardMaterial3D_amomk")
-mesh = SubResource("CylinderMesh_x5832")
+[node name="Hole" type="MeshInstance3D" parent="." unique_id=1461937734]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.112, 0)
+material_override = SubResource("StandardMaterial3D_q66ve")
+mesh = SubResource("BoxMesh_amomk")
+
+[node name="Accent" type="MeshInstance3D" parent="." unique_id=1556201093]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.118, 0)
+material_override = SubResource("StandardMaterial3D_qgalp")
+mesh = SubResource("BoxMesh_x5832")

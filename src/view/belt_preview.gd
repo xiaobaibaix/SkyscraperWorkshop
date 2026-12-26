@@ -10,8 +10,10 @@ extends Node3D
 ## 楼层号 0 起（0 = 1F），尺寸与层高取自 mall_map.json（80×48、10 层、层高 1.68）。
 ##
 ## 垂直带的摆放约定（与模拟一致：格 (F, cell) 的 VERT_UP 连接 F 与 F+1，VERT_DOWN 连接 F 与 F-1）：
-##   - VERT_UP：立柱画在 F 层该格（从 F 楼面撑到上一层楼板底，高 1.56），箭头朝上；
-##   - VERT_DOWN：立柱画在 F-1 层该格（箭头朝下，物品由 F 楼面降到 F-1 楼面），F 层该格画楼板开口（vertical_belt_hole）。
+##   - 竖井下格（vertical_belt_tall）：传送带方格底板 + 中央方形传送柱（高 1.56，柱顶方形色块 上绿/下蓝）；
+##   - 竖井上格 / 对应格（vertical_belt_hole）：传送带方格底板 + 中央正方形开口（方框 + 深色方孔 + 方向色方块）；
+##   - VERT_UP 画在 F 层（下格）与 F+1 层同格（上格）；VERT_DOWN 画在 F-1 层同格（下格）与 F 层（上格）。
+##   - 对应格只能放同向垂直带（可继续叠成多层竖井）；物品从出口格出来交给出口层相邻的传送带/机器/货架。
 ##
 ## 操作（相机/楼层键由 MallMap 脚本处理）：F 鸟瞰/楼层俯视，Q/E 切层，滚轮缩放，拖拽平移/环绕；
 ## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  5/X 拆除  R 旋转（垂直带切换上/下）
@@ -290,6 +292,8 @@ func _current_floor() -> int:
 	return 0
 
 ## 移除某格（该层）的预制体节点；垂直带的立柱/开口名字带该格所在楼层号，一并处理。
+##   - 本层：平带/分流器/合流器、上行立柱（VerticalBeltUp_）、下行开口（VerticalBeltHole_）；
+##   - 下一层：下行立柱（VerticalBeltDown_）；上一层：上行带的开口（VerticalBeltHole_，同名不同层）。
 func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var f := floor_i + 1
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
@@ -306,6 +310,12 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 		if dn != null:
 			fr_down.remove_child(dn)
 			dn.queue_free()
+	if floor_i + 1 >= 0 and floor_i + 1 < _floor_roots.size():
+		var fr_up: Node3D = _floor_roots[floor_i + 1]
+		var hole_up := fr_up.get_node_or_null("VerticalBeltHole_" + suffix)
+		if hole_up != null:
+			fr_up.remove_child(hole_up)
+			hole_up.queue_free()
 
 # ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
 
@@ -603,28 +613,28 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			_spawn_arrow(PREFAB_MERGER, floor_i, local_pos, dir, "Merger_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
 		Protocol.TILE_VERTICAL_BELT:
 			if dir == Protocol.VERT_DOWN:
-				# 下行段：立柱画在下一层同坐标（F-1 层，从 F-1 楼面撑到 F 楼板底），本层画楼板开口。
+				# 下行段：竖井下格（传送带方格 + 方形立柱）画在下一层同坐标（F-1 层），本层（上格）画正方形开口。
 				if floor_i - 1 >= 0:
-					var shaft := PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
-					if shaft != null:
-						shaft.name = "VerticalBeltDown_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
-						shaft.position = local_pos
-						if shaft.has_method("configure"):
-							shaft.call("configure", Protocol.VERT_DOWN)
-						_floor_roots[floor_i - 1].add_child(shaft)
-				var hole := PREFAB_VERTICAL_BELT_HOLE.instantiate() as Node3D
-				if hole != null:
-					hole.name = "VerticalBeltHole_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
-					hole.position = local_pos
-					_floor_roots[floor_i].add_child(hole)
+					_spawn_vertical_part(PREFAB_VERTICAL_BELT_TALL, floor_i - 1, local_pos, Protocol.VERT_DOWN, "VerticalBeltDown_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+				_spawn_vertical_part(PREFAB_VERTICAL_BELT_HOLE, floor_i, local_pos, Protocol.VERT_DOWN, "VerticalBeltHole_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
 			else:
-				var shaft_up := PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
-				if shaft_up != null:
-					shaft_up.name = "VerticalBeltUp_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
-					shaft_up.position = local_pos
-					if shaft_up.has_method("configure"):
-						shaft_up.call("configure", Protocol.VERT_UP)
-					_floor_roots[floor_i].add_child(shaft_up)
+				# 上行段：竖井下格（传送带方格 + 方形立柱）画在本层，上一层同坐标（对应格）画正方形开口。
+				_spawn_vertical_part(PREFAB_VERTICAL_BELT_TALL, floor_i, local_pos, Protocol.VERT_UP, "VerticalBeltUp_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+				if floor_i + 1 < _floor_roots.size():
+					_spawn_vertical_part(PREFAB_VERTICAL_BELT_HOLE, floor_i + 1, local_pos, Protocol.VERT_UP, "VerticalBeltHole_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+
+## 垂直带的一个部件（竖井下格 tall / 上格 hole）挂到指定楼层节点上，并按方向配色（上行绿 / 下行蓝）。
+func _spawn_vertical_part(packed: PackedScene, floor_i: int, local_pos: Vector3, dir: int, node_name: String) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := packed.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = node_name
+	node.position = local_pos
+	if node.has_method("configure"):
+		node.call("configure", dir)
+	_floor_roots[floor_i].add_child(node)
 
 func _spawn_arrow(packed: PackedScene, floor_i: int, local_pos: Vector3, dir: int, node_name: String) -> void:
 	var node := packed.instantiate() as Node3D

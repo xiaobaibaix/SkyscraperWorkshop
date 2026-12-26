@@ -10,6 +10,8 @@ extends "res://src/sim/system_base.gd"
 ## - meta: 以锚点格线性索引为键的 Dictionary；货架的 meta 存放在锚点格，占用第二格通过 get_meta 也能取到
 ## - buildable: 每格 1 = 可建、0 = 不可建（默认全 1 = 整层可建）。按地图地板单元设置（reset_layout 第二参数 /
 ##   set_buildable_mask）；不可建格 can_place 返回 reason "not_buildable"，货架第二格与垂直带相邻层同格也须可建。
+## - 垂直带对应格：UP 的上格 / DOWN 的下格是竖井穿过本层的位置（is_vertical_belt_only_cell），只能放同向垂直带；
+##   放其它建筑（或反向垂直带）返回 reason "vertical_belt_only"。
 ##
 ## 货架（TILE_SHELF，1×2）：锚点 = 放置时传入的 cell，第二格 = cell + DIR_VECTORS[dir]（前格）。
 ## 事件约定：
@@ -106,6 +108,37 @@ func get_buildable_mask(floor: int) -> PackedByteArray:
 		return PackedByteArray()
 	var mask: PackedByteArray = floors[floor]["buildable"]
 	return mask.duplicate()
+
+## 该格是否是垂直带的「对应格」：下层有上行垂直带（UP 的上格），或上层有下行垂直带（DOWN 的下格）。
+## 对应格是竖井穿过本层的位置，只能放垂直带（同向续接竖井），不能放其它建筑。
+func is_vertical_belt_only_cell(floor: int, cell: Vector2i) -> bool:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return false
+	if _valid_floor(floor - 1):
+		if get_kind(floor - 1, cell) == Protocol.TILE_VERTICAL_BELT and get_dir(floor - 1, cell) == Protocol.VERT_UP:
+			return true
+	if _valid_floor(floor + 1):
+		if get_kind(floor + 1, cell) == Protocol.TILE_VERTICAL_BELT and get_dir(floor + 1, cell) == Protocol.VERT_DOWN:
+			return true
+	return false
+
+## 垂直带方向约束：返回 "" 表示可放/可转，否则返回拒绝原因 "vertical_belt_only"。
+## - 对应格（UP 的上格 / DOWN 的下格）只能是空格或同向垂直带（不能压着其它建筑，也不能反向）；
+## - 本格若已是下层上行带 / 上层下行带的对应格，方向必须与竖井一致。
+func _vertical_belt_conflict(floor: int, cell: Vector2i, dir: int) -> String:
+	var adj := floor + (1 if dir == Protocol.VERT_UP else -1)
+	var adj_kind := get_kind(adj, cell)
+	if adj_kind != Protocol.TILE_EMPTY:
+		if adj_kind != Protocol.TILE_VERTICAL_BELT or get_dir(adj, cell) != dir:
+			return "vertical_belt_only"
+	if _valid_floor(floor - 1):
+		if get_kind(floor - 1, cell) == Protocol.TILE_VERTICAL_BELT and get_dir(floor - 1, cell) == Protocol.VERT_UP and dir != Protocol.VERT_UP:
+			return "vertical_belt_only"
+	if _valid_floor(floor + 1):
+		if get_kind(floor + 1, cell) == Protocol.TILE_VERTICAL_BELT and get_dir(floor + 1, cell) == Protocol.VERT_DOWN and dir != Protocol.VERT_DOWN:
+			return "vertical_belt_only"
+	return ""
 
 func get_kind(floor: int, cell: Vector2i) -> int:
 	if not in_bounds(floor, cell):
@@ -247,6 +280,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 	# 动线格与物流格不能混放：所有非空格（无论哪类）都占用该格。
 	if get_kind(floor, cell) != Protocol.TILE_EMPTY:
 		return {"ok": false, "reason": "occupied"}
+	# 垂直带的对应格（竖井穿过本层的位置）只能放垂直带。
+	if kind != Protocol.TILE_VERTICAL_BELT and is_vertical_belt_only_cell(floor, cell):
+		return {"ok": false, "reason": "vertical_belt_only"}
 
 	if kind == Protocol.TILE_SHELF:
 		var second: Vector2i = cell + Protocol.DIR_VECTORS[dir]
@@ -256,6 +292,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "not_buildable"}
 		if get_kind(floor, second) != Protocol.TILE_EMPTY:
 			return {"ok": false, "reason": "occupied"}
+		if is_vertical_belt_only_cell(floor, second):
+			return {"ok": false, "reason": "vertical_belt_only"}
 	elif kind == Protocol.TILE_VERTICAL_BELT:
 		var adj := floor + (1 if dir == Protocol.VERT_UP else -1)
 		if not _valid_floor(adj):
@@ -264,6 +302,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "no_adjacent_floor"}
 		if not is_buildable(adj, cell):
 			return {"ok": false, "reason": "not_buildable"}
+		var vc := _vertical_belt_conflict(floor, cell, dir)
+		if vc != "":
+			return {"ok": false, "reason": vc}
 	elif kind == Protocol.TILE_MACHINE:
 		var mid := _machine_id_from_meta(meta)
 		if mid == "" or mid == "shelf":
@@ -651,6 +692,9 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 		var adj := floor + (1 if nd == Protocol.VERT_UP else -1)
 		if not _valid_floor(adj) or not in_bounds(adj, cell):
 			return "no_adjacent_floor"
+		var vc := _vertical_belt_conflict(floor, cell, nd)
+		if vc != "":
+			return vc
 		dir_p[cell.y * w + cell.x] = nd
 		f["dir"] = dir_p
 		_mark_dirty(floor)
@@ -674,6 +718,8 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			return "out_of_bounds"
 		if get_kind(floor, new_second) != Protocol.TILE_EMPTY:
 			return "occupied"
+		if is_vertical_belt_only_cell(floor, new_second):
+			return "vertical_belt_only"
 		var old_second: Vector2i = anchor + Protocol.DIR_VECTORS[cur2d]
 		var kind_p: PackedByteArray = f["kind"]
 		var occ_p: PackedInt32Array = f["occupant"]
