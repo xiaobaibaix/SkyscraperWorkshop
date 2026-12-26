@@ -1004,14 +1004,15 @@ func _stairs_dir(floor_i: int, cell: Vector2i, fallback: int) -> int:
 	return 0
 
 ## 楼梯间 / 开口预制体都是 2×3 几何（锚点在左上角格中心）：偶数朝向直接用；
-## 奇数朝向（3×2）绕 Y 顺时针转 90°（yaw=-90°）并沿 +Z 平移 1 格，使旋转后的 3×2 包围盒仍以锚点为左上角。
+## 奇数朝向（3×2）绕 Y 逆时针转 90°（yaw=+90°）并沿 +Z 平移 1 格：本地 +Z（3 格深）映射到世界 +X（3 格宽）、
+## 本地 +X（2 格宽）映射到世界 -Z 再 +1 格，使旋转后的 3×2 包围盒正好覆盖锚点右侧 3 格 × 下方 2 格，与网格 footprint 对齐。
 func _stairs_visual_transform(node: Node3D, anchor_local: Vector3, dir: int) -> void:
 	var d := dir
 	if d < 0 or d > 3:
 		d = 0
 	if d % 2 == 1:
 		node.position = anchor_local + Vector3(0.0, 0.0, 1.0)
-		node.rotation.y = -PI * 0.5
+		node.rotation.y = PI * 0.5
 	else:
 		node.position = anchor_local
 		node.rotation.y = 0.0

@@ -884,7 +884,7 @@ func test_belt_preview_stairs_rotation() -> void:
 	var hn := hr.get_node_or_null("Hover_stairs") as Node3D if hr != null else null
 	ok(hn != null, "Hover_stairs exists")
 	if hn != null:
-		ok(absf(hn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 stairs hover yaw -90°, got %.3f" % hn.rotation.y)
+		ok(absf(hn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 stairs hover yaw +90°, got %.3f" % hn.rotation.y)
 		ok(absf(hn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs hover shifted +1 z, got %.3f" % hn.position.z)
 	# 放置旋转后的 3×2 楼梯间：锚点 (60,30) → 占 x=60..62, y=30..31
 	ok(inst.place_at(Vector2i(60, 30)), "3x2 stairs place on 2F")
@@ -896,12 +896,21 @@ func test_belt_preview_stairs_rotation() -> void:
 	var sn := f2.get_node_or_null("Stairs_2_60_30") as Node3D
 	ok(sn != null, "Stairs_2_60_30 spawned")
 	if sn != null:
-		ok(absf(sn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 stairs node yaw -90°, got %.3f" % sn.rotation.y)
+		ok(absf(sn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 stairs node yaw +90°, got %.3f" % sn.rotation.y)
 		ok(absf(sn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs node shifted +1 z")
+		# 视觉 footprint 必须和网格 footprint 对齐：预制体 2×3 本地格中心经节点变换后正好落在 (60..62, 30..31)
+		var expected_local := {}
+		for cx in range(60, 63):
+			for cy in range(30, 32):
+				expected_local[Vector3(float(cx) - 40.0 + 0.5, 0.0, float(cy) - 24.0 + 0.5)] = true
+		for lx in [0, 1]:
+			for lz in [0, 1, 2]:
+				var wp: Vector3 = sn.transform * Vector3(float(lx), 0.0, float(lz))
+				ok(expected_local.has(wp), "3x2 stairs visual cell (%d,%d) aligns with footprint, got %s" % [lx, lz, str(wp)])
 	var opn := f3.get_node_or_null("StairsOpening_2_60_30") as Node3D
 	ok(opn != null, "rotated opening node on Floor_3")
 	if opn != null:
-		ok(absf(opn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 opening node yaw -90°")
+		ok(absf(opn.rotation.y - (PI * 0.5)) < 1e-4, "3x2 opening node yaw +90°")
 		ok(absf(opn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 opening node shifted +1 z")
 	for c in cells:
 		ok(grid.is_stairwell_opening(2, c), "floor above %s opened" % str(c))
