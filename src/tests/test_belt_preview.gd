@@ -400,3 +400,257 @@ func test_belt_preview_simulation_loop_and_pause() -> void:
 	# 不丢物品：在途数量不超过闭环容量（36 格 × 4 槽）
 	ok(int(belt.item_count()) <= 36 * 4, "item count should stay within loop capacity, got %d" % int(belt.item_count()))
 	inst.free()
+
+# ---------------------------------------------------------------------------
+# 建造交互：快捷键选工具 / 旋转 / 悬停预览 / 放置 / 拆除
+# ---------------------------------------------------------------------------
+
+func _key_event(code: int, echo: bool = false) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.pressed = true
+	ev.echo = echo
+	return ev
+
+func test_belt_preview_hotkey_tools() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	eq(inst.get_tool_id(), "", "no tool selected at start")
+	# 1-5 / X 选工具
+	var cases := [[KEY_1, "belt"], [KEY_2, "splitter"], [KEY_3, "merger"], [KEY_4, "vertical_belt"], [KEY_5, "demolish"], [KEY_X, "demolish"]]
+	for c in cases:
+		inst._input(_key_event(int(c[0])))
+		eq(inst.get_tool_id(), String(c[1]), "hotkey %s should select %s" % [OS.get_keycode_string(int(c[0])), String(c[1])])
+	# 旋转：传送带东→南→西→北→东
+	inst.select_tool("belt")
+	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "belt default dir east")
+	for expected in [Protocol.DIR_SOUTH, Protocol.DIR_WEST, Protocol.DIR_NORTH, Protocol.DIR_EAST]:
+		inst._input(_key_event(KEY_R))
+		eq(inst.get_tool_dir(), int(expected), "R should rotate clockwise")
+	# 垂直带：R 在上行/下行之间切换
+	inst._input(_key_event(KEY_4))
+	eq(inst.get_tool_dir(), Protocol.VERT_UP, "vertical belt default up")
+	inst._input(_key_event(KEY_R))
+	eq(inst.get_tool_dir(), Protocol.VERT_DOWN, "R toggles vertical belt to down")
+	inst._input(_key_event(KEY_R))
+	eq(inst.get_tool_dir(), Protocol.VERT_UP, "R toggles vertical belt back to up")
+	# 拆除不旋转
+	inst._input(_key_event(KEY_5))
+	var dem_dir: int = inst.get_tool_dir()
+	inst._input(_key_event(KEY_R))
+	eq(inst.get_tool_dir(), dem_dir, "demolish tool should not rotate")
+	# 取消选中：0 / Esc
+	inst._input(_key_event(KEY_0))
+	eq(inst.get_tool_id(), "", "0 deselects tool")
+	inst._input(_key_event(KEY_2))
+	inst._input(_key_event(KEY_ESCAPE))
+	eq(inst.get_tool_id(), "", "Esc deselects tool")
+	# 重新选工具时方向复位为默认
+	inst._input(_key_event(KEY_1))
+	inst._input(_key_event(KEY_R))
+	inst._input(_key_event(KEY_2))
+	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "selecting a tool resets its direction to default")
+	# echo 事件忽略
+	inst._input(_key_event(KEY_1, true))
+	eq(inst.get_tool_id(), "splitter", "key echo should be ignored")
+	# 空格暂停/继续
+	var paused_before: bool = inst.is_paused()
+	inst._input(_key_event(KEY_SPACE))
+	ne(inst.is_paused(), paused_before, "Space toggles pause")
+	inst._input(_key_event(KEY_SPACE))
+	eq(inst.is_paused(), paused_before, "Space toggles pause back")
+	# 未知键不影响工具
+	inst._input(_key_event(KEY_F))
+	eq(inst.get_tool_id(), "splitter", "unrelated keys leave the tool unchanged")
+	inst.free()
+
+func test_belt_preview_place_and_demolish() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	if grid == null or root3 == null:
+		fail("grid and belt root should exist")
+		inst.free()
+		return
+	var f1 := root3.get_node("Floor_1") as Node3D
+	var f2 := root3.get_node("Floor_2") as Node3D
+	var f3 := root3.get_node("Floor_3") as Node3D
+	var count0: int = inst.get_tile_count()
+	# 未选工具不能放置
+	not_ok(inst.place_at(Vector2i(41, 13), 1), "place without a tool should fail")
+	eq(inst.get_tile_count(), count0, "failed place should not change tile count")
+
+	# 选传送带，在 2F 空格 (41,13) 放置（朝东）
+	inst.select_tool("belt")
+	ok(inst.place_at(Vector2i(41, 13), 1), "belt should place on empty 2F cell")
+	eq(int(grid.get_kind(1, Vector2i(41, 13))), Protocol.TILE_BELT, "grid should record the new belt")
+	eq(int(grid.get_dir(1, Vector2i(41, 13))), Protocol.DIR_EAST, "grid should record the belt dir")
+	eq(inst.get_tile_count(), count0 + 1, "tile count should grow by 1")
+	var nb := f2.get_node_or_null("Belt_2_41_13") as Node3D
+	ok(nb != null, "Belt_2_41_13 prefab should be spawned on Floor_2")
+	if nb != null:
+		eq(nb.scene_file_path, "res://src/prefabs/logistics/belt.tscn", "placed belt uses belt prefab")
+		eq((nb.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_EAST), "placed belt arrow faces east")
+		ok(absf(nb.position.x - (41.0 - 40.0 + 0.5)) < 1e-4, "placed belt x at cell centre")
+		ok(absf(nb.position.z - (13.0 - 24.0 + 0.5)) < 1e-4, "placed belt z at cell centre")
+	# 已占用格不能再放
+	not_ok(inst.place_at(Vector2i(41, 13), 1), "placing on an occupied cell should fail")
+	not_ok(inst.place_at(Vector2i(33, 11), 0), "placing on a demo belt should fail")
+	eq(inst.get_tile_count(), count0 + 1, "failed place on occupied cell should not change tile count")
+	# 越界 / 非法楼层
+	not_ok(inst.place_at(Vector2i(-1, 5), 1), "out of bounds place should fail")
+	not_ok(inst.place_at(Vector2i(41, 14), 99), "invalid floor place should fail")
+
+	# 默认楼层取当前俯视楼层（MallMap.get_floor_index）
+	inst._mall._floor_index = 1
+	inst.select_tool("splitter")
+	ok(inst.place_at(Vector2i(41, 14)), "place_at without floor uses the current view floor (2F)")
+	eq(int(grid.get_kind(1, Vector2i(41, 14))), Protocol.TILE_SPLITTER, "splitter recorded on 2F")
+	ok(f2.get_node_or_null("Splitter_2_41_14") != null, "Splitter_2_41_14 prefab spawned on Floor_2")
+	inst.rotate_tool()
+	inst.rotate_tool()  # 东 → 南 → 西
+	eq(inst.get_tool_dir(), Protocol.DIR_WEST, "splitter rotated twice to west")
+	inst.select_tool("merger")
+	ok(inst.place_at(Vector2i(42, 14)), "merger should place on 2F")
+	ok(f2.get_node_or_null("Merger_2_42_14") != null, "Merger_2_42_14 prefab spawned on Floor_2")
+
+	# 垂直带：3F 上行 → 立柱在 Floor_3；3F 下行 → 开口在 Floor_3、立柱在 Floor_2
+	inst._mall._floor_index = 2
+	inst.select_tool("vertical_belt")
+	ok(inst.place_at(Vector2i(41, 13)), "vertical belt up should place on 3F")
+	eq(int(grid.get_kind(2, Vector2i(41, 13))), Protocol.TILE_VERTICAL_BELT, "vertical belt recorded on 3F")
+	eq(int(grid.get_dir(2, Vector2i(41, 13))), Protocol.VERT_UP, "vertical belt up dir recorded")
+	var up_node := f3.get_node_or_null("VerticalBeltUp_3_41_13") as Node3D
+	ok(up_node != null, "VerticalBeltUp_3_41_13 prefab spawned on Floor_3")
+	if up_node != null:
+		eq(up_node.scene_file_path, TALL_PREFAB, "up vertical belt uses vertical_belt_tall prefab")
+		eq((up_node.get_node("Arrow") as Node3D).rotation, Vector3.ZERO, "up vertical belt arrow points up")
+	inst.rotate_tool()
+	eq(inst.get_tool_dir(), Protocol.VERT_DOWN, "vertical belt toggled to down")
+	ok(inst.place_at(Vector2i(43, 13)), "vertical belt down should place on 3F")
+	eq(int(grid.get_dir(2, Vector2i(43, 13))), Protocol.VERT_DOWN, "vertical belt down dir recorded")
+	var down_hole := f3.get_node_or_null("VerticalBeltHole_3_43_13") as Node3D
+	var down_shaft := f2.get_node_or_null("VerticalBeltDown_3_43_13") as Node3D
+	ok(down_hole != null, "down belt floor opening VerticalBeltHole_3_43_13 on Floor_3")
+	ok(down_shaft != null, "down belt shaft VerticalBeltDown_3_43_13 drawn on Floor_2")
+	if down_shaft != null:
+		eq((down_shaft.get_node("Arrow") as Node3D).rotation, Vector3(PI, 0.0, 0.0), "down shaft arrow flipped")
+	# 顶层不能上行、底层不能下行
+	inst.rotate_tool()  # 回到 VERT_UP
+	not_ok(inst.place_at(Vector2i(44, 13), 9), "vertical belt up on the top floor should fail")
+	inst.rotate_tool()  # VERT_DOWN
+	not_ok(inst.place_at(Vector2i(44, 13), 0), "vertical belt down on the ground floor should fail")
+	not_ok(inst.place_at(Vector2i(44, 13), 0), "vertical belt down on the ground floor should fail (2)")
+
+	# 拆除：先拆 3F 的下行带 → Floor_3 的开口与 Floor_2 的立柱都移除
+	var before_dem: int = inst.get_tile_count()
+	inst.select_tool("demolish")
+	not_ok(inst.place_at(Vector2i(45, 13), 2), "demolish tool cannot place")
+	ok(inst.demolish_at(Vector2i(43, 13), 2), "demolish down vertical belt on 3F")
+	eq(int(grid.get_kind(2, Vector2i(43, 13))), Protocol.TILE_EMPTY, "grid cell cleared after demolish")
+	eq(inst.get_tile_count(), before_dem - 1, "tile count should shrink by 1")
+	ok(f3.get_node_or_null("VerticalBeltHole_3_43_13") == null, "down belt opening removed from Floor_3")
+	ok(f2.get_node_or_null("VerticalBeltDown_3_43_13") == null, "down belt shaft removed from Floor_2")
+	not_ok(inst.demolish_at(Vector2i(43, 13), 2), "demolishing an empty cell should fail")
+	# 拆除 2F 的下行带 (46,11)：只移走 2F 开口与 1F 立柱，不误删 1F 同坐标的平带
+	ok(inst.demolish_at(Vector2i(46, 11), 1), "demolish demo down belt on 2F")
+	ok(f2.get_node_or_null("VerticalBeltHole_2_46_11") == null, "2F down belt opening removed")
+	ok(f1.get_node_or_null("VerticalBeltDown_2_46_11") == null, "1F down belt shaft removed")
+	ok(f1.get_node_or_null("Belt_1_46_11") != null, "1F belt under the down shaft must stay")
+	eq(int(grid.get_kind(0, Vector2i(46, 11))), Protocol.TILE_BELT, "1F belt tile stays in the grid")
+	# 拆除 2F 上行带 (41,11) 的上行立柱：只移走 2F 的 VerticalBeltUp_2_41_11，不影响 1F 上行立柱
+	ok(inst.demolish_at(Vector2i(41, 11), 1), "demolish 2F cell that sits above the 1F up shaft")
+	ok(f2.get_node_or_null("VerticalBeltUp_2_41_11") == null, "2F up shaft node absent (never existed) — safe no-op")
+	ok(f1.get_node_or_null("VerticalBeltUp_1_41_11") != null, "1F up shaft must stay")
+	# 拆除普通带
+	ok(inst.demolish_at(Vector2i(41, 13), 1), "demolish the placed 2F belt")
+	ok(f2.get_node_or_null("Belt_2_41_13") == null, "Belt_2_41_13 removed from Floor_2")
+	ok(inst.demolish_at(Vector2i(41, 14), 1), "demolish the placed 2F splitter")
+	ok(inst.demolish_at(Vector2i(42, 14), 1), "demolish the placed 2F merger")
+	ok(inst.demolish_at(Vector2i(41, 13), 2), "demolish the placed 3F up vertical belt")
+	ok(f3.get_node_or_null("VerticalBeltUp_3_41_13") == null, "VerticalBeltUp_3_41_13 removed from Floor_3")
+	# 净变化：+5 放置，-7 拆除（含 2F 的 2 个演示格：(46,11) 下行带与 (41,11) 平带）
+	eq(inst.get_tile_count(), count0 + 5 - 7, "tile count should reflect all places and demolishes")
+	inst.free()
+
+func test_belt_preview_hover_preview() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	# 未选工具：无悬停
+	inst._set_hover(Vector2i(41, 13))
+	eq(inst.get_hover_cell(), Vector2i(-1, -1), "no hover without a tool")
+	# 选传送带，悬停 2F 空格 → 绿（可放），生成 belt 预制体预览
+	inst._mall._floor_index = 1
+	inst.select_tool("belt")
+	inst._set_hover(Vector2i(41, 13))
+	eq(inst.get_hover_cell(), Vector2i(41, 13), "hover cell set")
+	ok(inst.is_hover_valid(), "empty cell is valid for belt")
+	var hr := inst.get_node_or_null("HoverPreview") as Node3D
+	ok(hr != null, "HoverPreview root should exist")
+	var hn := hr.get_node_or_null("Hover_belt") as Node3D if hr != null else null
+	ok(hn != null, "Hover_belt preview node should exist")
+	if hn != null:
+		eq(hn.scene_file_path, "res://src/prefabs/logistics/belt.tscn", "hover uses the belt prefab")
+		ok(absf(hn.position.y - 1.68) < 1e-4, "hover preview sits on the current floor (2F y=1.68), got %.3f" % hn.position.y)
+		ok(absf(hn.position.x - 1.5) < 1e-4, "hover preview x at cell centre")
+		var body := hn.get_node("Body") as MeshInstance3D if hn.get_node_or_null("Body") != null else null
+		if body != null and body.material_override is StandardMaterial3D:
+			var c: Color = (body.material_override as StandardMaterial3D).albedo_color
+			ok(c.g > c.r, "valid hover body material should be green-ish")
+	# 悬停已占用格 → 红（不可放），签名变化重建
+	inst._set_hover(Vector2i(33, 11))
+	inst._mall._floor_index = 0
+	inst._set_hover(Vector2i(33, 11))
+	ok(not inst.is_hover_valid(), "occupied cell is invalid for belt")
+	eq(inst.get_hover_cell(), Vector2i(33, 11), "hover follows the occupied cell")
+	# 旋转后签名变化，预览重建
+	inst._set_hover(Vector2i(41, 13))
+	var before_node = hr.get_node_or_null("Hover_belt") if hr != null else null
+	inst.rotate_tool()
+	inst._set_hover(Vector2i(41, 13))
+	var after_node = hr.get_node_or_null("Hover_belt") if hr != null else null
+	ok(after_node != null and after_node != before_node, "hover preview should rebuild after rotate")
+	# 垂直带下行悬停用开口预制体
+	inst.select_tool("vertical_belt")
+	inst.rotate_tool()
+	inst._set_hover(Vector2i(41, 13))
+	var hv := hr.get_node_or_null("Hover_vertical_belt") as Node3D if hr != null else null
+	ok(hv != null, "Hover_vertical_belt should exist")
+	if hv != null:
+		eq(hv.scene_file_path, HOLE_PREFAB, "down vertical belt hover uses the floor opening prefab")
+	# 拆除工具：空格无预览，有格显示红色方块
+	inst.select_tool("demolish")
+	inst._set_hover(Vector2i(41, 13))
+	not_ok(inst.is_hover_valid(), "demolish hover on empty cell is invalid")
+	ok(hr.get_node_or_null("Hover_demolish") == null, "no demolish preview on empty cell")
+	inst._set_hover(Vector2i(33, 11))
+	ok(inst.is_hover_valid(), "demolish hover on occupied cell is valid")
+	var hd := hr.get_node_or_null("Hover_demolish") as Node3D
+	ok(hd != null, "demolish preview node on occupied cell")
+	if hd != null:
+		eq(hd.scene_file_path, "res://src/prefabs/logistics/hover_demolish.tscn", "demolish hover uses hover_demolish prefab")
+	# 取消选中清空悬停
+	inst.select_tool("")
+	eq(inst.get_hover_cell(), Vector2i(-1, -1), "deselect clears hover")
+	ok(hr.get_node_or_null("Hover_demolish") == null, "deselect removes hover node")
+	# 越界格无悬停
+	inst.select_tool("belt")
+	inst._set_hover(Vector2i(-5, 0))
+	eq(inst.get_hover_cell(), Vector2i(-1, -1), "out-of-bounds hover cleared")
+	inst.free()

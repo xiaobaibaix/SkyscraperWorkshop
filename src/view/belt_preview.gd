@@ -14,7 +14,9 @@ extends Node3D
 ##   - VERT_DOWN：立柱画在 F-1 层该格（箭头朝下，物品由 F 楼面降到 F-1 楼面），F 层该格画楼板开口（vertical_belt_hole）。
 ##
 ## 操作（相机/楼层键由 MallMap 脚本处理）：F 鸟瞰/楼层俯视，Q/E 切层，滚轮缩放，拖拽平移/环绕；
-## 本脚本另加：空格 暂停/继续模拟。
+## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  5/X 拆除  R 旋转（垂直带切换上/下）
+##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
+##   在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
 ## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
 
 const Protocol = preload("res://src/core/protocol.gd")
@@ -30,6 +32,18 @@ const PREFAB_MERGER: PackedScene = preload("res://src/prefabs/logistics/merger.t
 const PREFAB_VERTICAL_BELT_TALL: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_tall.tscn")
 const PREFAB_VERTICAL_BELT_HOLE: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_hole.tscn")
 const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/logistics/item.tscn")
+const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/logistics/hover_demolish.tscn")
+
+## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
+const CLICK_DRAG_TOLERANCE := 6.0
+## 快捷键可选工具（1-5）：kind=-1 为拆除。
+const TOOLS := {
+	"belt": {"name": "传送带", "kind": Protocol.TILE_BELT, "dir": Protocol.DIR_EAST},
+	"splitter": {"name": "分流器", "kind": Protocol.TILE_SPLITTER, "dir": Protocol.DIR_EAST},
+	"merger": {"name": "合流器", "kind": Protocol.TILE_MERGER, "dir": Protocol.DIR_EAST},
+	"vertical_belt": {"name": "垂直带", "kind": Protocol.TILE_VERTICAL_BELT, "dir": Protocol.VERT_UP},
+	"demolish": {"name": "拆除", "kind": -1, "dir": Protocol.DIR_NONE},
+}
 
 const TICKS_PER_SECOND := 10.0
 ## 每帧最多补跑多少 tick（掉帧时避免雪崩）。
@@ -92,6 +106,21 @@ var _paused: bool = false
 var _built: bool = false
 var _place_failures: int = 0
 
+# ---- 建造交互（快捷键选工具 + 悬停预览 + 左键点击放置/拆除） ----
+var _current_tool: String = ""
+var _tool_dir: int = Protocol.DIR_EAST
+var _mouse_pos: Vector2 = Vector2.ZERO
+var _press_pos: Vector2 = Vector2.ZERO
+var _press_active: bool = false
+var _hover_root: Node3D = null
+var _hover_node: Node3D = null
+var _hover_sig: String = ""
+var _hover_cell: Vector2i = Vector2i(-1, -1)
+var _hover_valid: bool = false
+var _hover_mats: Dictionary = {}
+var _last_view_floor: int = -1
+var _last_view_mode: String = ""
+
 func _ready() -> void:
 	_mall = get_node_or_null("MallMap")
 	_build()
@@ -129,6 +158,279 @@ func is_paused() -> bool:
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
+
+# ============================================================================
+# 建造交互：快捷键选工具 → 悬停预览 → 左键单击放置 / 拆除
+# ============================================================================
+
+## 选中工具（"belt" / "splitter" / "merger" / "vertical_belt" / "demolish"；"" 取消）。
+## 鸟瞰下选中工具会自动切到楼层俯视（鸟瞰不能拾取格子）。
+func select_tool(tool_id: String) -> void:
+	if tool_id != "" and not TOOLS.has(tool_id):
+		return
+	_current_tool = tool_id
+	if tool_id != "":
+		_tool_dir = int((TOOLS[tool_id] as Dictionary).get("dir", Protocol.DIR_EAST))
+		if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_view_mode") and _mall.has_method("set_view_mode"):
+			if String(_mall.call("get_view_mode")) != "floor":
+				_mall.call("set_view_mode", "floor")
+		print("[belt_preview] 选中工具：%s（%s）；左键单击放置  R 旋转  Esc 取消" % [get_tool_name(), get_tool_dir_name()])
+	else:
+		print("[belt_preview] 取消选中工具")
+	_clear_hover()
+	_update_hover_from_mouse()
+
+func get_tool_id() -> String:
+	return _current_tool
+
+func get_tool_name() -> String:
+	if _current_tool == "" or not TOOLS.has(_current_tool):
+		return ""
+	return String((TOOLS[_current_tool] as Dictionary).get("name", ""))
+
+func get_tool_dir() -> int:
+	return _tool_dir
+
+func get_tool_dir_name() -> String:
+	if _current_tool == "":
+		return "—"
+	if int((TOOLS[_current_tool] as Dictionary).get("kind", -1)) == Protocol.TILE_VERTICAL_BELT:
+		return "下" if _tool_dir == Protocol.VERT_DOWN else "上"
+	match _tool_dir:
+		Protocol.DIR_NORTH:
+			return "↑"
+		Protocol.DIR_EAST:
+			return "→"
+		Protocol.DIR_SOUTH:
+			return "↓"
+		Protocol.DIR_WEST:
+			return "←"
+	return "—"
+
+## 旋转当前工具方向：2D 方向顺时针转 90°；垂直带在上行/下行之间切换；拆除不旋转。
+func rotate_tool() -> void:
+	if _current_tool == "":
+		return
+	var kind: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
+	if kind == Protocol.TILE_VERTICAL_BELT:
+		_tool_dir = Protocol.VERT_DOWN if _tool_dir == Protocol.VERT_UP else Protocol.VERT_UP
+	elif kind >= 0 and _tool_dir >= Protocol.DIR_NORTH and _tool_dir <= Protocol.DIR_WEST:
+		_tool_dir = (_tool_dir + 1) % 4
+	else:
+		return
+	print("[belt_preview] 方向：%s" % get_tool_dir_name())
+	_update_hover_from_mouse()
+
+## 最近一次悬停的格子；无悬停返回 (-1, -1)。
+func get_hover_cell() -> Vector2i:
+	return _hover_cell
+
+## 悬停格当前是否可以放置（绿=可放 / 红=不可放）。
+func is_hover_valid() -> bool:
+	return _hover_valid
+
+## 当前工具在目标格放置（floor<0 用当前俯视楼层）。预检 can_place → 入队命令 → 立即推进 1 tick 生效 → 生成预制体。
+func place_at(cell: Vector2i, floor: int = -1) -> bool:
+	if not _built or _grid == null or _current_tool == "" or _current_tool == "demolish":
+		return false
+	var kind: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
+	if kind < 0:
+		return false
+	var f: int = floor if floor >= 0 else _current_floor()
+	if f < 0 or f >= _floors:
+		return false
+	var chk = _grid.can_place(f, cell, kind, _tool_dir, {})
+	if not (chk is Dictionary) or not bool((chk as Dictionary).get("ok", false)):
+		return false
+	_world.queue_command(Protocol.CMD_PLACE_TILE, {
+		"floor": f,
+		"cell": cell,
+		"kind": kind,
+		"dir": _tool_dir,
+		"meta": {},
+	})
+	_step_sim()
+	if int(_grid.get_kind(f, cell)) != kind:
+		# 被 S1 拒绝（例如现金不足）
+		return false
+	var t := {"floor": f, "cell": cell, "kind": kind, "dir": _tool_dir}
+	_tiles.append(t)
+	_spawn_tile_visual(t)
+	_update_items()
+	return true
+
+## 拆除目标格（floor<0 用当前俯视楼层）：非空格才拆。入队命令 → 推进 1 tick → 移除预制体。
+func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
+	if not _built or _grid == null:
+		return false
+	var f: int = floor if floor >= 0 else _current_floor()
+	if f < 0 or f >= _floors:
+		return false
+	if int(_grid.get_kind(f, cell)) == Protocol.TILE_EMPTY:
+		return false
+	_world.queue_command(Protocol.CMD_REMOVE_TILE, {"floor": f, "cell": cell})
+	_step_sim()
+	if int(_grid.get_kind(f, cell)) != Protocol.TILE_EMPTY:
+		return false
+	_remove_tile_visual(f, cell)
+	for i in range(_tiles.size() - 1, -1, -1):
+		var ti: Dictionary = _tiles[i]
+		if int(ti["floor"]) == f and ti["cell"] == cell:
+			_tiles.remove_at(i)
+			break
+	_update_items()
+	return true
+
+func _current_floor() -> int:
+	if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_floor_index"):
+		return clampi(int(_mall.call("get_floor_index")), 0, maxi(0, _floors - 1))
+	return 0
+
+## 移除某格（该层）的预制体节点；垂直带的立柱/开口名字带该格所在楼层号，一并处理。
+func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
+	var f := floor_i + 1
+	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
+	if floor_i >= 0 and floor_i < _floor_roots.size():
+		var fr: Node3D = _floor_roots[floor_i]
+		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_"]:
+			var n := fr.get_node_or_null(prefix + suffix)
+			if n != null:
+				fr.remove_child(n)
+				n.queue_free()
+	if floor_i - 1 >= 0 and floor_i - 1 < _floor_roots.size():
+		var fr_down: Node3D = _floor_roots[floor_i - 1]
+		var dn := fr_down.get_node_or_null("VerticalBeltDown_" + suffix)
+		if dn != null:
+			fr_down.remove_child(dn)
+			dn.queue_free()
+
+# ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
+
+func _ensure_hover_root() -> void:
+	if _hover_root != null and is_instance_valid(_hover_root):
+		return
+	_hover_root = Node3D.new()
+	_hover_root.name = "HoverPreview"
+	add_child(_hover_root)
+
+func _hover_mat(valid: bool, accent: bool) -> StandardMaterial3D:
+	var key := "%s:%s" % [valid, accent]
+	if _hover_mats.has(key):
+		return _hover_mats[key]
+	var col: Color = Color(0.22, 0.95, 0.42) if valid else Color(1.0, 0.24, 0.22)
+	col.a = 0.94 if accent else 0.52
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.render_priority = 1
+	_hover_mats[key] = m
+	return m
+
+func _clear_hover() -> void:
+	if _hover_node != null and is_instance_valid(_hover_node):
+		var parent := _hover_node.get_parent()
+		if parent != null:
+			parent.remove_child(_hover_node)
+		_hover_node.queue_free()
+	_hover_node = null
+	_hover_sig = ""
+	_hover_cell = Vector2i(-1, -1)
+	_hover_valid = false
+
+## 屏幕坐标 → 当前俯视楼层上的格子（只在楼层俯视下有效；鸟瞰/越界返回 (-1, -1)）。
+func _pick_cell(screen_pos: Vector2) -> Vector2i:
+	if _mall == null or not is_instance_valid(_mall) or not _mall.has_method("get_view_mode"):
+		return Vector2i(-1, -1)
+	if String(_mall.call("get_view_mode")) != "floor":
+		return Vector2i(-1, -1)
+	var vp := get_viewport()
+	if vp == null:
+		return Vector2i(-1, -1)
+	var cam := vp.get_camera_3d()
+	if cam == null:
+		return Vector2i(-1, -1)
+	var f := _current_floor()
+	var plane := Plane(Vector3.UP, float(f) * _story)
+	var origin: Vector3 = cam.project_ray_origin(screen_pos)
+	var normal: Vector3 = cam.project_ray_normal(screen_pos)
+	var hit = plane.intersects_ray(origin, normal)
+	if not (hit is Vector3):
+		return Vector2i(-1, -1)
+	var p: Vector3 = hit
+	var cx := int(round(p.x + float(_w) / 2.0 - 0.5))
+	var cy := int(round(p.z + float(_h) / 2.0 - 0.5))
+	if cx < 0 or cx >= _w or cy < 0 or cy >= _h:
+		return Vector2i(-1, -1)
+	return Vector2i(cx, cy)
+
+func _update_hover_from_mouse() -> void:
+	if not _built or _current_tool == "":
+		_clear_hover()
+		return
+	_set_hover(_pick_cell(_mouse_pos))
+
+## 设置悬停格并按 (楼层, 格, 工具, 方向, 是否可放) 的签名重建预览节点（签名不变则不动）。
+func _set_hover(cell: Vector2i) -> void:
+	if not _built or _current_tool == "" or _grid == null or cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		_clear_hover()
+		return
+	var f := _current_floor()
+	var kind: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
+	var dir: int = _tool_dir
+	var valid := false
+	if kind < 0:
+		valid = int(_grid.get_kind(f, cell)) != Protocol.TILE_EMPTY
+	else:
+		var chk = _grid.can_place(f, cell, kind, dir, {})
+		valid = chk is Dictionary and bool((chk as Dictionary).get("ok", false))
+	var sig := "%d:%d:%d:%s:%d:%d" % [f, cell.x, cell.y, _current_tool, dir, 1 if valid else 0]
+	_hover_cell = cell
+	_hover_valid = valid
+	if sig == _hover_sig:
+		return
+	_clear_hover()
+	_hover_cell = cell
+	_hover_valid = valid
+	_hover_sig = sig
+	if kind < 0 and not valid:
+		return
+	var node := _make_hover_node(kind, dir, valid)
+	if node == null:
+		return
+	node.name = "Hover_" + _current_tool
+	var local := _cell_local(cell)
+	node.position = Vector3(local.x, float(f) * _story, local.z)
+	_ensure_hover_root()
+	_hover_root.add_child(node)
+	_hover_node = node
+
+## 悬停预览节点：实例化真正的预制体（与放置后外观一致），套绿/红高亮材质。
+func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
+	var node: Node3D = null
+	if kind < 0:
+		node = PREFAB_HOVER_DEMOLISH.instantiate() as Node3D
+	elif kind == Protocol.TILE_BELT:
+		node = PREFAB_BELT.instantiate() as Node3D
+	elif kind == Protocol.TILE_SPLITTER:
+		node = PREFAB_SPLITTER.instantiate() as Node3D
+	elif kind == Protocol.TILE_MERGER:
+		node = PREFAB_MERGER.instantiate() as Node3D
+	elif kind == Protocol.TILE_VERTICAL_BELT:
+		if dir == Protocol.VERT_DOWN:
+			node = PREFAB_VERTICAL_BELT_HOLE.instantiate() as Node3D
+		else:
+			node = PREFAB_VERTICAL_BELT_TALL.instantiate() as Node3D
+	if node == null:
+		return null
+	if kind == Protocol.TILE_VERTICAL_BELT and node.has_method("configure"):
+		node.call("configure", dir)
+	elif kind >= 0 and node.has_method("set_arrow_dir"):
+		node.call("set_arrow_dir", dir)
+	if node.has_method("apply_hover_materials"):
+		node.call("apply_hover_materials", _hover_mat(valid, false), _hover_mat(valid, true))
+	return node
 
 # ============================================================================
 # 构建：模拟世界 + 预制体实例化
@@ -244,7 +546,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个传送带格（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个传送带格（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 5/X 拆除 R 旋转 0/Esc 取消，左键单击放置" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -336,6 +638,15 @@ func _cell_local(cell: Vector2i) -> Vector3:
 func _process(delta: float) -> void:
 	if not _built or _world == null:
 		return
+	# 楼层 / 视角变化时刷新悬停预览（拾取平面随楼层改变，鸟瞰下无悬停）
+	if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_view_mode") and _mall.has_method("get_floor_index"):
+		var vm := String(_mall.call("get_view_mode"))
+		var fi := int(_mall.call("get_floor_index"))
+		if vm != _last_view_mode or fi != _last_view_floor:
+			_last_view_mode = vm
+			_last_view_floor = fi
+			_clear_hover()
+			_update_hover_from_mouse()
 	var stepped := false
 	if not _paused:
 		_tick_acc += delta * TICKS_PER_SECOND
@@ -448,14 +759,78 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 			return base + Vector3(float(dv.x) * off, BELT_ITEM_Y, float(dv.y) * off)
 	return base + Vector3(0.0, BELT_ITEM_Y, 0.0)
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if (event as InputEventKey).keycode == KEY_SPACE:
-			_paused = not _paused
-			print("[belt_preview] %s" % ("暂停" if _paused else "继续"))
-			var vp := get_viewport()
-			if vp != null:
-				vp.set_input_as_handled()
+## 输入用 _input（先于 MallMap 的 _unhandled_input）：
+## - 键：1-5 / X 选工具，R 旋转，0/Esc 取消，空格暂停——这些标记为已处理；
+## - 鼠标：左键按下→抬起移动 ≤ CLICK_DRAG_TOLERANCE 像素算「单击放置/拆除」；
+##   不消费鼠标事件，MallMap 照常收到按下/抬起做平移、环绕。
+func _input(event: InputEvent) -> void:
+	if not _built:
+		return
+	if event is InputEventKey:
+		var ke: InputEventKey = event
+		if not ke.pressed or ke.echo:
+			return
+		match ke.keycode:
+			KEY_1:
+				select_tool("belt")
+				_mark_handled()
+			KEY_2:
+				select_tool("splitter")
+				_mark_handled()
+			KEY_3:
+				select_tool("merger")
+				_mark_handled()
+			KEY_4:
+				select_tool("vertical_belt")
+				_mark_handled()
+			KEY_5, KEY_X:
+				select_tool("demolish")
+				_mark_handled()
+			KEY_R:
+				rotate_tool()
+				_mark_handled()
+			KEY_0, KEY_ESCAPE:
+				if _current_tool != "":
+					select_tool("")
+					_mark_handled()
+			KEY_SPACE:
+				_paused = not _paused
+				print("[belt_preview] %s" % ("暂停" if _paused else "继续"))
+				_mark_handled()
+	elif event is InputEventMouseMotion:
+		_mouse_pos = (event as InputEventMouseMotion).position
+		_update_hover_from_mouse()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_press_active = true
+			_press_pos = mb.position
+		elif _press_active:
+			_press_active = false
+			_mouse_pos = mb.position
+			if mb.position.distance_to(_press_pos) <= CLICK_DRAG_TOLERANCE:
+				_on_left_click(mb.position)
+			_update_hover_from_mouse()
+
+func _on_left_click(screen_pos: Vector2) -> void:
+	if _current_tool == "":
+		return
+	var cell := _pick_cell(screen_pos)
+	if cell.x < 0:
+		return
+	if _current_tool == "demolish":
+		if demolish_at(cell):
+			print("[belt_preview] 拆除 %dF (%d,%d)" % [_current_floor() + 1, cell.x, cell.y])
+	else:
+		if place_at(cell):
+			print("[belt_preview] 放置 %s %dF (%d,%d) %s" % [get_tool_name(), _current_floor() + 1, cell.x, cell.y, get_tool_dir_name()])
+
+func _mark_handled() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 func _read_json(path: String):
 	if not FileAccess.file_exists(path):
