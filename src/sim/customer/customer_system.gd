@@ -15,6 +15,7 @@ extends "res://src/sim/system_base.gd"
 ##   边 = 同层 4 邻接 + 竖向边：
 ##     - ESCALATOR / STAIRS：与上下相邻层同坐标可走格相连（任一侧是扶梯/楼梯即可）；
 ##     - ELEVATOR：与上下相邻层同坐标可走格相连；另外同坐标所有 ELEVATOR 楼层之间直接相连（电梯井快线）。
+##   另外 S1.is_stairwell_opening 标记的楼梯间开口格（下层楼梯间去掉楼板处）也视为可走格（上楼落脚点）。
 ##   购物：紧邻 SHELF（货架）或 SHOP（店铺，经 S7 try_sell_shop / 回退 try_sell）的可走格可购买。
 ##   流场：以所有 EXIT 为多源 BFS（无出口时以 ENTRANCE 为源），按楼层缓存在 _dist；
 ##   布局变化（S1 脏标记 / 楼层几何变化）标脏，下次 step 或查询时懒重算。
@@ -1146,7 +1147,11 @@ func _rebuild_flow() -> void:
 					k = 0
 				var gi := off + y * w + x
 				_kinds[gi] = k
-				_walkable[gi] = 1 if _is_walk_kind(k) else 0
+				var open_cell := false
+				if s1.has_method("is_stairwell_opening"):
+					var op = s1.is_stairwell_opening(f, Vector2i(x, y))
+					open_cell = bool(op) if op != null else false
+				_walkable[gi] = 1 if (_is_walk_kind(k) or open_cell) else 0
 				_node_floor[gi] = f
 	_last_kinds_sig = _compute_kinds_sig(s1)
 

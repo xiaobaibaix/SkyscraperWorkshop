@@ -19,11 +19,17 @@ extends "res://src/sim/system_base.gd"
 ##   锚点与落地格两格同一 occupant；被跨越的格保持可放平面带（传送带 / 分流器 / 合流器），只能放平面带家族（is_under_bridge）。
 ## 步行街与商铺 / NPC 竖向交通：
 ##   - TILE_NPC_FLOOR：NPC 步行街地板，无方向，可单独铺设；
-##   - TILE_SHOP：1×1 店铺，dir 为店面朝向；要求前方 1 格（cell + DIR_VECTORS[dir]）是 NPC 步行街地板
-##     （can_place reason "needs_walkway"）；meta {"shop": "<shop_id>"} 指定店铺类型（machines.json category=="shop"，
-##     未知返回 "unknown_shop"）；旋转后同样要求新朝向临步行街；
-##   - TILE_STAIRS / TILE_ELEVATOR：NPC 楼梯间 / 电梯，无方向；要求至少有一个相邻楼层（floor±1）存在且同格可建
-##     （否则 "no_adjacent_floor"），供 S8 顾客流场做竖向连接。
+##   - TILE_SHOP：多格店铺（machines.json category=="shop" 的 footprint 定义形状），锚点 = 放置时传入的 cell
+##     （店面最前排的一角），dir 为店面朝向；footprint 用局部坐标 [side, depth] 表示：side 沿朝向的右手方向、
+##     depth 沿朝向的反方向（depth 0 是紧邻步行街的前排）。所有「临街」格（depth 方向前方不在 footprint 内的格）
+##     的前方 1 格必须是 NPC 步行街地板（can_place reason "needs_walkway"）；meta {"shop": "<shop_id>"} 指定店铺类型
+##     （未知返回 "unknown_shop"）；旋转时整店绕锚点旋转并重新校验新 footprint 与临街面；
+##   - TILE_STAIRS：2×3 楼梯间（固定 footprint：anchor + (0..1, 0..2)），无方向；要求至少有一个相邻楼层（floor±1）
+##     的同 footprint 全部可建（否则 "no_adjacent_floor"）；放置后会把上一层同 footprint 的楼板去掉（openings 掩码
+##     = 1，is_stairwell_opening 查询；上层若有非楼梯建筑则拒绝 "occupied_above"）；openings 格不能放其它建筑
+##     （reason "stairwell_opening"），但允许放楼梯间续接竖井；拆除楼梯间时清除上一层对应 openings；
+##   - TILE_ELEVATOR：1×1 电梯，无方向；要求至少有一个相邻楼层存在且同格可建（否则 "no_adjacent_floor"），
+##     供 S8 顾客流场做竖向连接。
 ## 事件约定：
 ##   EVT_TILE_PLACED   每次放置/旋转发一次，cell 为锚点格
 ##   EVT_TILE_REMOVED  每个被释放的格各发一次（货架两格都发）
@@ -40,6 +46,16 @@ const EXPAND_BORDER := 2
 const SAVE_VERSION := 1
 ## 跨带最多跨越多少格（meta.span 的范围 1..MAX_BRIDGE_SPAN）。
 const MAX_BRIDGE_SPAN := 12
+## 楼梯间固定 2×3 footprint（相对锚点格的格偏移：宽 2（x）× 深 3（y））。
+const STAIRS_FOOTPRINT: Array[Vector2i] = [
+	Vector2i(0, 0), Vector2i(1, 0),
+	Vector2i(0, 1), Vector2i(1, 1),
+	Vector2i(0, 2), Vector2i(1, 2),
+]
+## 店铺 footprint 缺失时的兜底（单格）。
+const DEFAULT_SHOP_FOOTPRINT: Array[Vector2i] = [Vector2i(0, 0)]
+## 查找店铺锚点时的最大搜索半径（格）。
+const MAX_SHOP_EXTENT := 4
 
 var floors: Array = []
 var _world = null
@@ -120,6 +136,45 @@ func get_buildable_mask(floor: int) -> PackedByteArray:
 		return PackedByteArray()
 	var mask: PackedByteArray = floors[floor]["buildable"]
 	return mask.duplicate()
+
+## 该格楼板是否已被下层楼梯间去掉（楼梯间开口 / 楼板洞）。越界/非法楼层返回 false。
+func is_stairwell_opening(floor: int, cell: Vector2i) -> bool:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return false
+	var f: Dictionary = floors[floor]
+	var op: PackedByteArray = f.get("openings", PackedByteArray())
+	if op.is_empty():
+		return false
+	return int(op[_index(floor, cell)]) != 0
+
+## is_stairwell_opening 的别名（语义更直观：楼板已去掉）。
+func is_floor_opening(floor: int, cell: Vector2i) -> bool:
+	return is_stairwell_opening(floor, cell)
+
+## is_stairwell_opening 的别名：该格楼板已被下层楼梯间去掉。
+func is_floor_removed(floor: int, cell: Vector2i) -> bool:
+	return is_stairwell_opening(floor, cell)
+
+## 某店铺锚点格对应的全部占用格（世界坐标；非法/非店铺返回空数组）。cell 可传任意店铺占用格。
+func get_shop_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
+	if not in_bounds(floor, cell):
+		return []
+	if get_kind(floor, cell) != Protocol.TILE_SHOP:
+		return []
+	var anchor := get_anchor(floor, cell)
+	var sid := _shop_id_from_meta(_stored_meta(floor, anchor))
+	var d := get_dir(floor, anchor)
+	return _shop_cells_at(anchor, d, sid)
+
+## 某楼梯间锚点格对应的全部占用格（2×3 世界坐标；非法/非楼梯返回空数组）。cell 可传任意占用格。
+func get_stairs_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
+	if not in_bounds(floor, cell):
+		return []
+	if get_kind(floor, cell) != Protocol.TILE_STAIRS:
+		return []
+	var anchor := get_anchor(floor, cell)
+	return _stairs_cells_at(anchor)
 
 ## 该格是否是垂直带的「对应格」：下层有上行垂直带（UP 的上格），或上层有下行垂直带（DOWN 的下格）。
 ## 对应格是竖井穿过本层的位置，只能放垂直带（同向续接竖井），不能放其它建筑。
@@ -251,7 +306,7 @@ func _get_meta_impl(floor: int, cell: Vector2i) -> Dictionary:
 	var anchor := get_anchor(floor, cell)
 	return _stored_meta(floor, anchor).duplicate(true)
 
-## 锚点格（货架 / 跨带；其它格子与空格返回 cell 本身）。
+## 锚点格（货架 / 跨带 / 多格店铺 / 2×3 楼梯间；其它格子与空格返回 cell 本身）。
 func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 	if not in_bounds(floor, cell):
 		return cell
@@ -282,15 +337,77 @@ func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 				if dist == sp + 1:
 					return a
 		return cell
+	if k == Protocol.TILE_SHOP:
+		var sd := get_dir(floor, cell)
+		if sd < 0 or sd > 3:
+			return cell
+		var socc := get_occupant(floor, cell)
+		if socc <= 0:
+			return cell
+		for dx in range(-MAX_SHOP_EXTENT, MAX_SHOP_EXTENT + 1):
+			for dy in range(-MAX_SHOP_EXTENT, MAX_SHOP_EXTENT + 1):
+				var a2: Vector2i = cell + Vector2i(dx, dy)
+				if not in_bounds(floor, a2):
+					continue
+				if get_kind(floor, a2) != Protocol.TILE_SHOP:
+					continue
+				if get_dir(floor, a2) != sd or get_occupant(floor, a2) != socc:
+					continue
+				var sid := _shop_id_from_meta(_stored_meta(floor, a2))
+				if sid == "":
+					continue
+				var scells := _shop_cells_at(a2, sd, sid)
+				if scells.has(cell):
+					return a2
+		return cell
+	if k == Protocol.TILE_STAIRS:
+		var tocc := get_occupant(floor, cell)
+		if tocc <= 0:
+			return cell
+		for off in STAIRS_FOOTPRINT:
+			var ta: Vector2i = cell - off
+			if not in_bounds(floor, ta):
+				continue
+			if get_kind(floor, ta) != Protocol.TILE_STAIRS or get_occupant(floor, ta) != tocc:
+				continue
+			# 锚点是 2×3 的左上角：左侧与上侧没有同 occupant 的楼梯格
+			var left: Vector2i = ta + Vector2i(-1, 0)
+			if in_bounds(floor, left) and get_kind(floor, left) == Protocol.TILE_STAIRS and get_occupant(floor, left) == tocc:
+				continue
+			var up: Vector2i = ta + Vector2i(0, -1)
+			if in_bounds(floor, up) and get_kind(floor, up) == Protocol.TILE_STAIRS and get_occupant(floor, up) == tocc:
+				continue
+			return ta
+		return cell
 	return cell
 
-## 该格所属放置对象占用的全部格（货架两格，其余一格）。
+## 该格所属放置对象占用的全部格（货架两格、跨带两段、多格店铺、2×3 楼梯间；其它一格）。
 func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if not in_bounds(floor, cell):
 		return out
 	var k := get_kind(floor, cell)
 	if k == Protocol.TILE_EMPTY:
+		return out
+	if k == Protocol.TILE_SHOP:
+		var s_anchor := get_anchor(floor, cell)
+		var s_occ := get_occupant(floor, cell)
+		var s_dir := get_dir(floor, s_anchor)
+		var s_sid := _shop_id_from_meta(_stored_meta(floor, s_anchor))
+		for c in _shop_cells_at(s_anchor, s_dir, s_sid):
+			if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_SHOP and get_occupant(floor, c) == s_occ:
+				out.append(c)
+		if out.is_empty():
+			out.append(cell)
+		return out
+	if k == Protocol.TILE_STAIRS:
+		var t_anchor := get_anchor(floor, cell)
+		var t_occ := get_occupant(floor, cell)
+		for c in _stairs_cells_at(t_anchor):
+			if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_STAIRS and get_occupant(floor, c) == t_occ:
+				out.append(c)
+		if out.is_empty():
+			out.append(cell)
 		return out
 	var anchor := get_anchor(floor, cell)
 	out.append(anchor)
@@ -384,6 +501,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 	# 跨带跨越段下方只能放平面带家族（传送带 / 分流器 / 合流器）。
 	if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER and is_under_bridge(floor, cell):
 		return {"ok": false, "reason": "blocked"}
+	# 下层楼梯间已去掉本格楼板（开口）时，只能续接楼梯间。
+	if kind != Protocol.TILE_STAIRS and is_stairwell_opening(floor, cell):
+		return {"ok": false, "reason": "stairwell_opening"}
 
 	if kind == Protocol.TILE_SHELF:
 		var second: Vector2i = cell + Protocol.DIR_VECTORS[dir]
@@ -397,6 +517,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "vertical_belt_only"}
 		if is_under_bridge(floor, second):
 			return {"ok": false, "reason": "blocked"}
+		if is_stairwell_opening(floor, second):
+			return {"ok": false, "reason": "stairwell_opening"}
 	elif kind == Protocol.TILE_BRIDGE_BELT:
 		var span_n := _bridge_span_from_meta(meta)
 		if span_n < 1:
@@ -411,6 +533,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "occupied"}
 		if is_vertical_belt_only_cell(floor, landing) or is_under_bridge(floor, landing):
 			return {"ok": false, "reason": "blocked"}
+		if is_stairwell_opening(floor, landing):
+			return {"ok": false, "reason": "stairwell_opening"}
 		# 跨越段（1..span 格）：只能是空、或平面带家族（另一条带从桥下穿过）；竖井对应格 / 另一条跨带下方都不能叠
 		for i in range(1, span_n + 1):
 			var sc: Vector2i = cell + dv * i
@@ -420,6 +544,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 				return {"ok": false, "reason": "not_buildable"}
 			if is_under_bridge(floor, sc):
 				return {"ok": false, "reason": "blocked"}
+			if is_stairwell_opening(floor, sc):
+				return {"ok": false, "reason": "stairwell_opening"}
 			var sk := get_kind(floor, sc)
 			if sk != Protocol.TILE_EMPTY and sk != Protocol.TILE_BELT \
 					and sk != Protocol.TILE_SPLITTER and sk != Protocol.TILE_MERGER:
@@ -434,6 +560,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "no_adjacent_floor"}
 		if not is_buildable(adj, cell):
 			return {"ok": false, "reason": "not_buildable"}
+		if is_stairwell_opening(adj, cell):
+			return {"ok": false, "reason": "stairwell_opening"}
 		var vc := _vertical_belt_conflict(floor, cell, dir)
 		if vc != "":
 			return {"ok": false, "reason": vc}
@@ -441,11 +569,39 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 		var sid := _shop_id_from_meta(meta)
 		if not _is_shop_id(sid):
 			return {"ok": false, "reason": "unknown_shop"}
-		var front: Vector2i = cell + Protocol.DIR_VECTORS[dir]
-		if not in_bounds(floor, front) or get_kind(floor, front) != Protocol.TILE_NPC_FLOOR:
-			return {"ok": false, "reason": "needs_walkway"}
-	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
-		# NPC 竖向交通：至少有一个相邻楼层存在且同格可建（楼层由 reset_layout / add_floor 提供）
+		var scells := _shop_cells_at(cell, dir, sid)
+		var swhy := _check_footprint_cells(floor, scells, kind)
+		if swhy != "":
+			return {"ok": false, "reason": swhy}
+		# 所有临街格（footprint 前排）的正前方都必须是 NPC 步行街地板
+		for fc in _shop_frontage_at(cell, dir, sid):
+			if not in_bounds(floor, fc) or get_kind(floor, fc) != Protocol.TILE_NPC_FLOOR:
+				return {"ok": false, "reason": "needs_walkway"}
+	elif kind == Protocol.TILE_STAIRS:
+		# 2×3 楼梯间：本层 footprint 全部可放；至少一个相邻楼层可承接；上层若存在则需能去掉楼板且没有非楼梯建筑
+		var tcells := _stairs_cells_at(cell)
+		var twhy := _check_footprint_cells(floor, tcells, kind)
+		if twhy != "":
+			return {"ok": false, "reason": twhy}
+		var has_adj := false
+		for df in [-1, 1]:
+			var af: int = floor + int(df)
+			if _valid_floor(af) and _cells_all_buildable(af, tcells):
+				has_adj = true
+				break
+		if not has_adj:
+			return {"ok": false, "reason": "no_adjacent_floor"}
+		if _valid_floor(floor + 1):
+			if not _cells_all_in_bounds(floor + 1, tcells):
+				return {"ok": false, "reason": "out_of_bounds"}
+			if not _cells_all_buildable(floor + 1, tcells):
+				return {"ok": false, "reason": "not_buildable"}
+			for uc in tcells:
+				var uk := get_kind(floor + 1, uc)
+				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS:
+					return {"ok": false, "reason": "occupied_above"}
+	elif kind == Protocol.TILE_ELEVATOR:
+		# 1×1 电梯：至少有一个相邻楼层存在且同格可建（楼层由 reset_layout / add_floor 提供）
 		var has_adj := false
 		for df in [-1, 1]:
 			var af: int = floor + int(df)
@@ -637,6 +793,20 @@ func to_dict() -> Dictionary:
 			for i in n:
 				mask_arr[i] = int(mask_p[i])
 			floor_out["buildable"] = mask_arr
+		# 没有楼梯间开口时不写 openings，保持旧存档格式不变
+		var open_p: PackedByteArray = f.get("openings", PackedByteArray())
+		if open_p.size() == n:
+			var any_open := false
+			for i in n:
+				if open_p[i] != 0:
+					any_open = true
+					break
+			if any_open:
+				var open_arr: Array = []
+				open_arr.resize(n)
+				for i in n:
+					open_arr[i] = int(open_p[i])
+				floor_out["openings"] = open_arr
 		out_floors.append(floor_out)
 	return {
 		"version": SAVE_VERSION,
@@ -724,6 +894,17 @@ func from_dict(d: Dictionary) -> bool:
 				if bv < 0 or bv > 255:
 					return false
 				mask_out[i] = bv
+		var open_out := PackedByteArray()
+		open_out.resize(n)
+		if fd.has("openings"):
+			var o_list = _to_int_list(fd["openings"])
+			if o_list == null or (o_list as Array).size() != n:
+				return false
+			for i in n:
+				var ov := int(o_list[i])
+				if ov != 0 and ov != 1:
+					return false
+				open_out[i] = ov
 		parsed_floors.append({
 			"w": w,
 			"h": h,
@@ -733,6 +914,7 @@ func from_dict(d: Dictionary) -> bool:
 			"meta": meta_out,
 			"expansions": exp,
 			"buildable": mask_out,
+			"openings": open_out,
 		})
 	var next_occ := int(d.get("next_occupant", max_occ + 1))
 	if next_occ <= max_occ:
@@ -776,6 +958,10 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 		if sp < 1:
 			sp = 1
 		cells.append(cell + Protocol.DIR_VECTORS[stored_dir] * (sp + 1))
+	elif kind == Protocol.TILE_SHOP:
+		cells = _shop_cells_at(cell, stored_dir, _shop_id_from_meta(meta))
+	elif kind == Protocol.TILE_STAIRS:
+		cells = _stairs_cells_at(cell)
 	for c in cells:
 		var i := c.y * w + c.x
 		kind_p[i] = kind
@@ -787,6 +973,10 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 	if not meta.is_empty():
 		meta_dict[_index(floor, cell)] = meta.duplicate(true)
 	_mark_dirty(floor)
+	# 楼梯间放置后去掉上一层对应 footprint 的楼板（openings 掩码）
+	if kind == Protocol.TILE_STAIRS and _valid_floor(floor + 1):
+		_set_openings(floor + 1, cells, 1)
+		_mark_dirty(floor + 1)
 	_emit(Protocol.EVT_TILE_PLACED, {
 		"floor": floor,
 		"cell": cell,
@@ -822,6 +1012,10 @@ func _remove_checked(floor: int, cell: Vector2i) -> String:
 	f["occupant"] = occ_p
 	meta_dict.erase(anchor.y * w + anchor.x)
 	_mark_dirty(floor)
+	# 拆除楼梯间时恢复上一层对应 footprint 的楼板
+	if k == Protocol.TILE_STAIRS and _valid_floor(floor + 1):
+		_set_openings(floor + 1, cells, 0)
+		_mark_dirty(floor + 1)
 	for c in cells:
 		_emit(Protocol.EVT_TILE_REMOVED, {"floor": floor, "cell": c, "kind": k})
 	return ""
@@ -861,14 +1055,53 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			"meta": _stored_meta(floor, anchor).duplicate(true),
 		})
 		return ""
+	if k == Protocol.TILE_SHOP:
+		# 多格店铺：整店绕锚点顺时针转 90°，重新校验新 footprint 与全部临街格
+		var s_anchor := get_anchor(floor, cell)
+		var s_dir := get_dir(floor, s_anchor)
+		if s_dir < 0 or s_dir > 3:
+			s_dir = Protocol.DIR_NORTH
+		var s_nd := (s_dir + 1) % 4
+		var s_sid := _shop_id_from_meta(_stored_meta(floor, s_anchor))
+		var s_occ := get_occupant(floor, s_anchor)
+		var s_old := _shop_cells_at(s_anchor, s_dir, s_sid)
+		var s_new := _shop_cells_at(s_anchor, s_nd, s_sid)
+		var s_why := _check_footprint_cells(floor, s_new, k, s_occ)
+		if s_why != "":
+			return s_why
+		for fc in _shop_frontage_at(s_anchor, s_nd, s_sid):
+			if not in_bounds(floor, fc) or get_kind(floor, fc) != Protocol.TILE_NPC_FLOOR:
+				return "needs_walkway"
+		var s_kind_p: PackedByteArray = f["kind"]
+		var s_occ_p: PackedInt32Array = f["occupant"]
+		for oc in s_old:
+			if in_bounds(floor, oc):
+				var oi: int = oc.y * w + oc.x
+				if s_kind_p[oi] == Protocol.TILE_SHOP and s_occ_p[oi] == s_occ:
+					s_kind_p[oi] = Protocol.TILE_EMPTY
+					dir_p[oi] = 0
+					s_occ_p[oi] = 0
+		for nc in s_new:
+			var ni: int = nc.y * w + nc.x
+			s_kind_p[ni] = Protocol.TILE_SHOP
+			dir_p[ni] = s_nd
+			s_occ_p[ni] = s_occ
+		f["kind"] = s_kind_p
+		f["dir"] = dir_p
+		f["occupant"] = s_occ_p
+		_mark_dirty(floor)
+		_emit(Protocol.EVT_TILE_PLACED, {
+			"floor": floor,
+			"cell": s_anchor,
+			"kind": k,
+			"dir": s_nd,
+			"meta": _stored_meta(floor, s_anchor).duplicate(true),
+		})
+		return ""
 	var cur2d := get_dir(floor, cell)
 	if cur2d < 0:
 		cur2d = Protocol.DIR_NORTH
 	var nd2d := (cur2d + 1) % 4
-	if k == Protocol.TILE_SHOP:
-		var new_front: Vector2i = cell + Protocol.DIR_VECTORS[nd2d]
-		if not in_bounds(floor, new_front) or get_kind(floor, new_front) != Protocol.TILE_NPC_FLOOR:
-			return "needs_walkway"
 	if k == Protocol.TILE_BRIDGE_BELT:
 		var b_anchor := get_anchor(floor, cell)
 		var b_cur := get_dir(floor, b_anchor)
@@ -1055,6 +1288,15 @@ func _expand_floor_checked(floor: int) -> String:
 			for x in ow:
 				nmask[(y + EXPAND_BORDER) * nw + (x + EXPAND_BORDER)] = old_mask[y * ow + x]
 	nf["buildable"] = nmask
+	# 楼梯间开口掩码随楼层内容一起平移，新边为 0
+	var old_open: PackedByteArray = old.get("openings", PackedByteArray())
+	var nopen := PackedByteArray()
+	nopen.resize(nw * nh)
+	if old_open.size() == ow * oh:
+		for y in oh:
+			for x in ow:
+				nopen[(y + EXPAND_BORDER) * nw + (x + EXPAND_BORDER)] = old_open[y * ow + x]
+	nf["openings"] = nopen
 	nf["expansions"] = int(old.get("expansions", 0)) + 1
 	floors[floor] = nf
 	_mark_dirty(floor)
@@ -1087,6 +1329,8 @@ func _make_floor(w: int, h: int) -> Dictionary:
 	var b := PackedByteArray()
 	b.resize(n)
 	b.fill(1)
+	var op := PackedByteArray()
+	op.resize(n)
 	return {
 		"w": w,
 		"h": h,
@@ -1096,6 +1340,7 @@ func _make_floor(w: int, h: int) -> Dictionary:
 		"meta": {},
 		"expansions": 0,
 		"buildable": b,
+		"openings": op,
 	}
 
 ## 解析可建掩码：null / 空数组 = 整层可建；PackedByteArray / Array（int/bool/float 0|1）长度必须为 n。
@@ -1252,6 +1497,131 @@ func _is_shop_id(id: String) -> bool:
 	if not (m is Dictionary) or (m as Dictionary).is_empty():
 		return false
 	return String((m as Dictionary).get("category", "")) == "shop"
+
+## 设置/清除某层若干格的楼梯间开口标记（1 = 楼板已去掉）。
+func _set_openings(floor: int, cells: Array[Vector2i], value: int) -> void:
+	if not _valid_floor(floor):
+		return
+	var f: Dictionary = floors[floor]
+	var w := int(f["w"])
+	var h := int(f["h"])
+	var op: PackedByteArray = f.get("openings", PackedByteArray())
+	if op.size() != w * h:
+		op = PackedByteArray()
+		op.resize(w * h)
+	for c in cells:
+		if c.x < 0 or c.y < 0 or c.x >= w or c.y >= h:
+			continue
+		op[c.y * w + c.x] = 1 if value != 0 else 0
+	f["openings"] = op
+
+## 店铺 footprint（局部坐标 [side, depth]，排序后 (0,0) 一定在首位；缺失/非法时退回单格）。
+func _shop_footprint(shop_id: String) -> Array:
+	var out: Array = []
+	var data = _data()
+	if data != null:
+		var m = data.get_machine(shop_id)
+		if m is Dictionary and not (m as Dictionary).is_empty():
+			var raw = (m as Dictionary).get("footprint", null)
+			if raw is Array:
+				var seen: Dictionary = {}
+				for e in raw:
+					if not (e is Array) or (e as Array).size() < 2:
+						continue
+					var ex := int(e[0])
+					var ey := int(e[1])
+					if ex < 0 or ey < 0:
+						continue
+					var p := Vector2i(ex, ey)
+					if seen.has(p):
+						continue
+					seen[p] = true
+					out.append(p)
+	if out.is_empty():
+		return DEFAULT_SHOP_FOOTPRINT.duplicate()
+	if not out.has(Vector2i(0, 0)):
+		out.push_front(Vector2i(0, 0))
+	out.sort_custom(_cell_xy_less)
+	return out
+
+func _cell_xy_less(a: Vector2i, b: Vector2i) -> bool:
+	if a.y != b.y:
+		return a.y < b.y
+	return a.x < b.x
+
+## 局部 footprint（side 沿朝向右手方向、depth 沿朝向反方向）→ 世界格坐标。
+func _footprint_world(anchor: Vector2i, dir: int, local_cells: Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST:
+		return out
+	var fwd: Vector2i = Protocol.DIR_VECTORS[dir]
+	var right: Vector2i = Protocol.DIR_VECTORS[(dir + 1) % 4]
+	var back: Vector2i = -fwd
+	for p in local_cells:
+		var pv: Vector2i = p
+		out.append(anchor + right * pv.x + back * pv.y)
+	return out
+
+func _shop_cells_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vector2i]:
+	return _footprint_world(anchor, dir, _shop_footprint(shop_id))
+
+## 店铺所有临街格（footprint 中前方没有相邻 footprint 格的格，其正前方一格）。
+func _shop_frontage_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vector2i]:
+	var fp := _shop_footprint(shop_id)
+	var member: Dictionary = {}
+	for p in fp:
+		member[p] = true
+	var front_local: Array = []
+	var seen: Dictionary = {}
+	for p in fp:
+		var pv: Vector2i = p
+		var q := Vector2i(pv.x, pv.y - 1)
+		if member.has(q) or seen.has(q):
+			continue
+		seen[q] = true
+		front_local.append(q)
+	return _footprint_world(anchor, dir, front_local)
+
+func _stairs_cells_at(anchor: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for off in STAIRS_FOOTPRINT:
+		out.append(anchor + off)
+	return out
+
+## 多格放置的逐格校验：越界 / 不可建 / 已占用（ignore_occ 同 occupant 的旧格可忽略，用于旋转）/
+## 垂直带对应格 / 跨带下方 / 楼梯间开口（楼梯间自身除外）。返回 "" 表示通过。
+func _check_footprint_cells(floor: int, cells: Array[Vector2i], kind: int, ignore_occ: int = 0) -> String:
+	for c in cells:
+		if not in_bounds(floor, c):
+			return "out_of_bounds"
+		if not is_buildable(floor, c):
+			return "not_buildable"
+		var same_ignored := ignore_occ > 0 and get_occupant(floor, c) == ignore_occ and get_kind(floor, c) != Protocol.TILE_EMPTY
+		if not same_ignored and get_kind(floor, c) != Protocol.TILE_EMPTY:
+			return "occupied"
+		if kind != Protocol.TILE_VERTICAL_BELT and is_vertical_belt_only_cell(floor, c):
+			return "vertical_belt_only"
+		if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER and is_under_bridge(floor, c):
+			return "blocked"
+		if kind != Protocol.TILE_STAIRS and is_stairwell_opening(floor, c):
+			return "stairwell_opening"
+	return ""
+
+func _cells_all_in_bounds(floor: int, cells: Array[Vector2i]) -> bool:
+	if not _valid_floor(floor):
+		return false
+	for c in cells:
+		if not in_bounds(floor, c):
+			return false
+	return true
+
+func _cells_all_buildable(floor: int, cells: Array[Vector2i]) -> bool:
+	if not _valid_floor(floor):
+		return false
+	for c in cells:
+		if not in_bounds(floor, c) or not is_buildable(floor, c):
+			return false
+	return true
 
 func _is_valid_tile_kind(kind: int) -> bool:
 	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_ELEVATOR

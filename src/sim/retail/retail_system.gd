@@ -354,7 +354,7 @@ func get_shop_state(floor: int, cell: Vector2i) -> Dictionary:
 	var sells: Array = rec["sells"]
 	return {
 		"floor": floor,
-		"cell": cell,
+		"cell": rec["cell"],
 		"dir": int(rec["dir"]),
 		"shop_id": String(rec["shop_id"]),
 		"sells": sells.duplicate(),
@@ -399,7 +399,7 @@ func try_sell_shop(floor: int, cell: Vector2i, item_type: String, near_expiry: b
 			econ.record_sale(item_type, price)
 	_emit(Protocol.EVT_SALE_MADE, {
 		"floor": floor,
-		"cell": cell,
+		"cell": rec["cell"],
 		"shop": String(rec["shop_id"]),
 		"item": item_id,
 		"item_type": item_type,
@@ -796,14 +796,18 @@ func _on_tile_placed(p: Dictionary) -> void:
 	elif kind == Protocol.TILE_SHOP:
 		if dir < 0 or dir > 3:
 			dir = _grid_dir(floor, cell, Protocol.DIR_EAST)
+		var grid0 = _get_grid()
+		var anchor_cell: Vector2i = cell
+		if grid0 != null and grid0.has_method("get_anchor"):
+			var ga = grid0.get_anchor(floor, cell)
+			if ga is Vector2i:
+				anchor_cell = ga
 		var meta_raw = p.get("meta", {})
 		var meta_d: Dictionary = meta_raw if meta_raw is Dictionary else {}
 		var sid := _shop_id_from_meta(meta_d)
-		if sid == "":
-			var grid0 = _get_grid()
-			if grid0 != null and grid0.has_method("get_shop_id"):
-				sid = String(grid0.get_shop_id(floor, cell))
-		_register_shop(floor, cell, sid, dir)
+		if sid == "" and grid0 != null and grid0.has_method("get_shop_id"):
+			sid = String(grid0.get_shop_id(floor, anchor_cell))
+		_register_shop(floor, anchor_cell, sid, dir)
 
 func _on_tile_removed(p: Dictionary) -> void:
 	if not p.has("floor") or not p.has("cell"):
@@ -888,21 +892,30 @@ func _resolve_shop_key(floor: int, cell: Vector2i):
 	var grid = _get_grid()
 	if grid != null and grid.has_method("get_kind"):
 		if int(grid.get_kind(floor, cell)) == Protocol.TILE_SHOP:
+			# 多格店铺：任意占用格先归一到锚点格
+			var anchor_cell := cell
+			if grid.has_method("get_anchor"):
+				var ga = grid.get_anchor(floor, cell)
+				if ga is Vector2i:
+					anchor_cell = ga
+			var ak := _key(floor, anchor_cell)
+			if _shops.has(ak):
+				return ak
 			var d := Protocol.DIR_EAST
 			if grid.has_method("get_dir"):
-				var gd := int(grid.get_dir(floor, cell))
+				var gd := int(grid.get_dir(floor, anchor_cell))
 				if gd >= 0 and gd <= 3:
 					d = gd
 			var sid := ""
 			if grid.has_method("get_shop_id"):
-				sid = String(grid.get_shop_id(floor, cell))
+				sid = String(grid.get_shop_id(floor, anchor_cell))
 			if sid == "" and grid.has_method("get_meta"):
-				var m = grid.get_meta(floor, cell)
+				var m = grid.get_meta(floor, anchor_cell)
 				if m is Dictionary:
 					sid = _shop_id_from_meta(m)
-			_register_shop(floor, cell, sid, d)
-			if _shops.has(k):
-				return k
+			_register_shop(floor, anchor_cell, sid, d)
+			if _shops.has(ak):
+				return ak
 	return null
 
 func _get_shop_rec(floor: int, cell: Vector2i):

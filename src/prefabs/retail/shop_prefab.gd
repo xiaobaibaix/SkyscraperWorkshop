@@ -50,16 +50,23 @@ func _apply_shop() -> void:
 	var style: Dictionary = SHOP_STYLES.get(shop_id, DEFAULT_STYLE)
 	var body: Color = style.get("body", Color(0.46, 0.48, 0.56))
 	var accent: Color = style.get("accent", Color(0.84, 0.86, 0.92))
-	set_node_color("Body", body, 0.0)
-	set_node_color("SideWall_N", body.darkened(0.08), 0.0)
-	set_node_color("SideWall_S", body.darkened(0.08), 0.0)
-	set_node_color("AccentCounter", accent.darkened(0.12), 0.0)
-	set_node_color("AccentAwning", accent, 0.06)
-	set_node_color("AccentSign", accent.lightened(0.18), 0.12)
+	_apply_prefix_color("Body", body, 0.0)
+	_apply_prefix_color("SideWall", body.darkened(0.08), 0.0)
+	_apply_prefix_color("AccentCounter", accent.darkened(0.12), 0.0)
+	_apply_prefix_color("AccentAwning", accent, 0.06)
+	_apply_prefix_color("AccentSign", accent.lightened(0.18), 0.12)
 	var sells: Array = style.get("sells", [])
-	var bread := get_node_or_null("Product_Bread") as Node3D
-	if bread != null:
-		bread.visible = sells.has("bread")
-	var cake := get_node_or_null("Product_Cake") as Node3D
-	if cake != null:
-		cake.visible = sells.has("cake")
+	for c in get_children():
+		if not (c is MeshInstance3D):
+			continue
+		var nm := String(c.name)
+		if nm.begins_with("Product_Bread"):
+			(c as MeshInstance3D).visible = sells.has("bread")
+		elif nm.begins_with("Product_Cake"):
+			(c as MeshInstance3D).visible = sells.has("cake")
+
+## 给所有名字以 prefix 开头的子节点套用共享材质（多格店铺每格各有一份柜台 / 遮阳棚 / 墙体等）。
+func _apply_prefix_color(prefix: String, color: Color, emission: float = 0.0) -> void:
+	for c in get_children():
+		if c is MeshInstance3D and String(c.name).begins_with(prefix):
+			(c as MeshInstance3D).material_override = shared_mat(color, emission)

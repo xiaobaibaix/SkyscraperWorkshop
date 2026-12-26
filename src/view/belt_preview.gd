@@ -20,8 +20,10 @@ extends Node3D
 ##   7 步行街地板  8 店铺（面包店；T 切换店铺类型：面包店→蛋糕店→甜品屋→吐司小铺）  9 楼梯间  L 电梯
 ##   跨带可用 [ / ]（或 - / =）调整跨越格数 1..12（跨过几条带都行，桥下每格都能走平面带）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
-##   店铺必须面朝步行街地板（dir 方向的前一格是步行街地板）才能放置，旋转也要求新朝向仍临步行街；
-##   楼梯间 / 电梯要求有相邻楼层且同格可建。在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
+##   店铺为多格建筑（不同店铺面积/形状不同：面包店 2×2、吐司小铺 1×2、蛋糕店 L 形、甜品屋 3×2），
+##   所有临街格正前方必须是步行街地板才能放置，旋转也要求新朝向仍临步行街；
+##   楼梯间为 2×3 建筑，放置后会把上一层同 footprint 的楼板去掉（开口），电梯 1×1；
+##   楼梯间 / 电梯要求有相邻楼层可承接。在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
 ## 命令行可加 `--street-demo`：在 1F 大厅南侧额外搭一条示例步行街（步行街地板 + 两排店铺 + 传送带进货 + 楼梯间/电梯），
 ##   默认关闭（不影响演示布局与测试）。
 ## 可建区域：当前预览不施加建造范围限制（reset_layout 不传 buildable 掩码），每层 80×48 网格内所有格都可建造，
@@ -47,7 +49,11 @@ const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/logistics/item.tscn"
 const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/logistics/hover_demolish.tscn")
 const PREFAB_NPC_WALKWAY: PackedScene = preload("res://src/prefabs/retail/npc_walkway.tscn")
 const PREFAB_SHOP: PackedScene = preload("res://src/prefabs/retail/shop.tscn")
+const PREFAB_SHOP_TOAST: PackedScene = preload("res://src/prefabs/retail/shop_toast.tscn")
+const PREFAB_SHOP_CAKE: PackedScene = preload("res://src/prefabs/retail/shop_cake.tscn")
+const PREFAB_SHOP_DESSERT: PackedScene = preload("res://src/prefabs/retail/shop_dessert.tscn")
 const PREFAB_STAIRS: PackedScene = preload("res://src/prefabs/retail/stairs.tscn")
+const PREFAB_STAIRS_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_opening.tscn")
 const PREFAB_ELEVATOR: PackedScene = preload("res://src/prefabs/retail/elevator.tscn")
 
 ## 左键按下到抬起移动不超过这么多像素才算「单击放置」，否则算拖拽平移相机。
@@ -378,6 +384,8 @@ func place_at(cell: Vector2i, floor: int = -1) -> bool:
 		t["shop"] = _current_shop_id()
 	_tiles.append(t)
 	_spawn_tile_visual(t)
+	if kind == Protocol.TILE_STAIRS:
+		_refresh_stair_openings()
 	_update_items()
 	return true
 
@@ -411,6 +419,8 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		_remove_bridge_visual(f, anchor, int(entry["dir"]), int(entry.get("span", 1)))
 	else:
 		_remove_tile_visual(f, anchor)
+	if not entry.is_empty() and int(entry["kind"]) == Protocol.TILE_STAIRS:
+		_refresh_stair_openings()
 	_update_items()
 	return true
 
@@ -444,6 +454,62 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 		if hole_up != null:
 			fr_up.remove_child(hole_up)
 			hole_up.queue_free()
+		var opening_up := fr_up.get_node_or_null("StairsOpening_" + suffix)
+		if opening_up != null:
+			fr_up.remove_child(opening_up)
+			opening_up.queue_free()
+
+## 刷新楼梯间在上一层的楼板开口视觉：每个楼梯间锚点在其上一层同坐标放 2×3 开口预制体；
+## 若上一层同 footprint 已全部被续接的楼梯间占据，则不显示开口（楼梯预制体本身盖住）。
+func _refresh_stair_openings() -> void:
+	if _grid == null or _floor_roots.is_empty():
+		return
+	var wanted: Dictionary = {}
+	for t in _tiles:
+		if int(t.get("kind", -1)) != Protocol.TILE_STAIRS:
+			continue
+		var f: int = int(t["floor"])
+		var anchor: Vector2i = t["cell"]
+		if f + 1 < 0 or f + 1 >= _floor_roots.size():
+			continue
+		var cells: Array = []
+		if _grid.has_method("get_cells"):
+			var raw = _grid.get_cells(f, anchor)
+			if raw is Array:
+				cells = raw
+		var covered := not cells.is_empty()
+		if covered:
+			for c in cells:
+				if int(_grid.get_kind(f + 1, c)) != Protocol.TILE_STAIRS:
+					covered = false
+					break
+		if covered:
+			continue
+		var nm := "StairsOpening_%d_%d_%d" % [f + 1, anchor.x, anchor.y]
+		wanted[nm] = [f + 1, anchor]
+	for fi in _floor_roots.size():
+		var fr := _floor_roots[fi]
+		var kids := fr.get_children()
+		for ch in kids:
+			var cnm := String(ch.name)
+			if not cnm.begins_with("StairsOpening_"):
+				continue
+			if not wanted.has(cnm) or int((wanted[cnm] as Array)[0]) != fi:
+				fr.remove_child(ch)
+				ch.queue_free()
+	for nm in wanted.keys():
+		var info: Array = wanted[nm]
+		var fa: int = int(info[0])
+		var anchor2: Vector2i = info[1]
+		var fr2 := _floor_roots[fa]
+		if fr2.get_node_or_null(String(nm)) != null:
+			continue
+		var node := PREFAB_STAIRS_OPENING.instantiate() as Node3D
+		if node == null:
+			continue
+		node.name = String(nm)
+		node.position = _cell_local(anchor2)
+		fr2.add_child(node)
 
 # ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
 
@@ -591,7 +657,7 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 	elif kind == Protocol.TILE_NPC_FLOOR:
 		node = PREFAB_NPC_WALKWAY.instantiate() as Node3D
 	elif kind == Protocol.TILE_SHOP:
-		node = PREFAB_SHOP.instantiate() as Node3D
+		node = _shop_prefab(_current_shop_id()).instantiate() as Node3D
 		if node != null:
 			if node.has_method("configure"):
 				node.call("configure", _current_shop_id())
@@ -772,6 +838,7 @@ func _build_visuals() -> void:
 		_floor_roots.append(fr)
 	for t in _tiles:
 		_spawn_tile_visual(t)
+	_refresh_stair_openings()
 	_item_mat_default = PrefabBase.shared_mat(ITEM_DEFAULT_COLOR, 0.20)
 	for k in ITEM_COLORS.keys():
 		_item_mats[k] = PrefabBase.shared_mat(ITEM_COLORS[k], 0.24)
@@ -902,10 +969,20 @@ func _spawn_plain(packed: PackedScene, floor_i: int, local_pos: Vector3, node_na
 	_floor_roots[floor_i].add_child(node)
 
 ## 店铺预制体：按店铺类型 configure（配色 / 陈列商品），根节点绕 Y 旋转到 dir 朝向（本地 +X = 店门方向）。
+func _shop_prefab(shop_id: String) -> PackedScene:
+	match shop_id:
+		"toast_shop":
+			return PREFAB_SHOP_TOAST
+		"cake_shop":
+			return PREFAB_SHOP_CAKE
+		"dessert_shop":
+			return PREFAB_SHOP_DESSERT
+	return PREFAB_SHOP
+
 func _spawn_shop(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int, shop_id: String) -> void:
 	if floor_i < 0 or floor_i >= _floor_roots.size():
 		return
-	var node := PREFAB_SHOP.instantiate() as Node3D
+	var node := _shop_prefab(shop_id).instantiate() as Node3D
 	if node == null:
 		return
 	node.name = "Shop_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
@@ -1216,35 +1293,46 @@ func _has_user_arg(flag: String) -> bool:
 	return false
 
 ## 把示例步行街的格子入队并记入 _tiles（与普通演示格同一套放置/视觉流程）。
+## 步行街 y=21, x=30..52；北排店铺朝南（锚点 y=20，footprint 向北/西展开），南排店铺朝北（锚点 y=22，向南/东展开）；
+## 店后各一条进货传送带指向店铺；x=47..48 放 2×3 楼梯间（上一层自动去掉 2×3 楼板），x=50 放电梯。
 func _street_demo_tiles() -> void:
-	# 1F 步行街地板 y=21, x=34..43 与 x=46；x=44 楼梯间、x=45 电梯。
-	for x in range(34, 47):
-		if x == 44 or x == 45:
+	for x in range(30, 53):
+		if x == 47 or x == 48 or x == 50:
 			continue
 		_queue_street_tile(0, Vector2i(x, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
-	_queue_street_tile(0, Vector2i(44, 21), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}, {})
-	_queue_street_tile(0, Vector2i(45, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
-	# 2F 到达层：楼梯间 (44,21) + 电梯 (45,21) + 步行街地板 (46,21)，与 1F 竖向连通。
-	_queue_street_tile(1, Vector2i(44, 21), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}, {})
-	_queue_street_tile(1, Vector2i(45, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
-	_queue_street_tile(1, Vector2i(46, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
-	# 两排店铺：北排 y=20 朝南（dir=SOUTH），南排 y=22 朝北（dir=NORTH），店面都朝向 y=21 步行街。
+	# 北排：[店铺锚点 x, 店铺类型, 进货带 x, 进货带 y]（朝南）
 	var north_shops := [
-		[35, "bakery"], [37, "cake_shop"], [39, "dessert_shop"], [41, "toast_shop"], [43, "bakery"],
+		[31, "toast_shop", 31, 18],
+		[34, "bakery", 34, 18],
+		[37, "cake_shop", 36, 19],
+		[41, "dessert_shop", 40, 18],
+		[45, "bakery", 45, 18],
 	]
 	for e in north_shops:
-		var sx := int(e[0])
+		var ax := int(e[0])
 		var sid := String(e[1])
-		_queue_street_tile(0, Vector2i(sx, 20), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": sid}, {"shop": sid})
-		_queue_street_tile(0, Vector2i(sx, 19), Protocol.TILE_BELT, Protocol.DIR_SOUTH, {}, {})
+		_queue_street_tile(0, Vector2i(ax, 20), Protocol.TILE_SHOP, Protocol.DIR_SOUTH, {"shop": sid}, {"shop": sid})
+		_queue_street_tile(0, Vector2i(int(e[2]), int(e[3])), Protocol.TILE_BELT, Protocol.DIR_SOUTH, {}, {})
+	# 南排：[店铺锚点 x, 店铺类型, 进货带 x, 进货带 y]（朝北）
 	var south_shops := [
-		[35, "cake_shop"], [37, "bakery"], [39, "toast_shop"], [41, "dessert_shop"], [43, "cake_shop"],
+		[31, "toast_shop", 31, 24],
+		[33, "bakery", 34, 24],
+		[36, "cake_shop", 37, 23],
+		[39, "dessert_shop", 40, 24],
+		[43, "bakery", 44, 24],
 	]
 	for e in south_shops:
-		var sx2 := int(e[0])
+		var ax2 := int(e[0])
 		var sid2 := String(e[1])
-		_queue_street_tile(0, Vector2i(sx2, 22), Protocol.TILE_SHOP, Protocol.DIR_NORTH, {"shop": sid2}, {"shop": sid2})
-		_queue_street_tile(0, Vector2i(sx2, 23), Protocol.TILE_BELT, Protocol.DIR_NORTH, {}, {})
+		_queue_street_tile(0, Vector2i(ax2, 22), Protocol.TILE_SHOP, Protocol.DIR_NORTH, {"shop": sid2}, {"shop": sid2})
+		_queue_street_tile(0, Vector2i(int(e[2]), int(e[3])), Protocol.TILE_BELT, Protocol.DIR_NORTH, {}, {})
+	# 楼梯间 2×3（锚点 (47,20) → 覆盖 x=47..48, y=20..22）与电梯 (50,21)
+	_queue_street_tile(0, Vector2i(47, 20), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(0, Vector2i(50, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
+	# 2F：1F 楼梯间自动去掉 (47..48, 20..22) 楼板；在开口两侧铺步行街地板接住，并在同坐标放电梯
+	_queue_street_tile(1, Vector2i(46, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(1, Vector2i(49, 21), Protocol.TILE_NPC_FLOOR, Protocol.DIR_NONE, {}, {})
+	_queue_street_tile(1, Vector2i(50, 21), Protocol.TILE_ELEVATOR, Protocol.DIR_NONE, {}, {})
 
 func _queue_street_tile(floor_i: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary, extra: Dictionary) -> void:
 	var entry := {"floor": floor_i, "cell": cell, "kind": kind, "dir": dir}
@@ -1263,10 +1351,10 @@ func _queue_street_tile(floor_i: int, cell: Vector2i, kind: int, dir: int, meta:
 func _street_demo_feeds() -> void:
 	var defs := [
 		# [x, y, items, interval]
-		[35, 19, ["bread"], 12], [37, 19, ["cake"], 14], [39, 19, ["bread", "cake"], 10],
-		[41, 19, ["bread"], 16], [43, 19, ["bread"], 12],
-		[35, 23, ["cake"], 14], [37, 23, ["bread"], 12], [39, 23, ["bread"], 16],
-		[41, 23, ["bread", "cake"], 10], [43, 23, ["cake"], 14],
+		[31, 18, ["bread"], 14], [34, 18, ["bread"], 12], [36, 19, ["cake"], 14],
+		[40, 18, ["bread", "cake"], 10], [45, 18, ["bread"], 12],
+		[31, 24, ["bread"], 14], [34, 24, ["bread"], 12], [37, 23, ["cake"], 14],
+		[40, 24, ["bread", "cake"], 10], [44, 24, ["bread"], 12],
 	]
 	for d in defs:
 		_feeds.append({

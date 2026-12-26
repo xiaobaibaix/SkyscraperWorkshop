@@ -133,6 +133,7 @@ func _initialize() -> void:
 	_gen_npc_walkway()
 	_gen_shop()
 	_gen_stairs()
+	_gen_stairs_opening()
 	_gen_elevator()
 	_gen_hover_demolish()
 	_gen_item()
@@ -545,41 +546,144 @@ func _gen_npc_walkway() -> void:
 	_box(r, "Accent", Vector3(0.0, 0.05, 0.0), Vector3(0.18, 0.008, 0.18), COL_NPC_FLOOR_ACCENT)
 	_save(r, "retail/npc_walkway.tscn")
 
-# 商场店铺（retail/shop.tscn）：本地 +X 为店面正门（朝步行街），-X 为后侧进货口。
-# 后墙 + 两侧矮墙 + 柜台（AccentCounter）+ 遮阳棚（AccentAwning）+ 店招（AccentSign）+ 后侧进货口（InputPort）
-# + 柜台上的商品陈列（Product_Bread / Product_Cake，按 shop_id 显隐与配色，由 shop_prefab.gd configure 控制）。
+# 商场店铺（4 种面积 / 形状，预制体文件名与 footprint 一一对应）：
+#   - retail/shop.tscn          面包店 bakery      2×2 方块（4 格）
+#   - retail/shop_toast.tscn    吐司小铺 toast_shop 1×2 窄长条（2 格）
+#   - retail/shop_cake.tscn     蛋糕店 cake_shop    L 形（4 格，2 宽 3 深缺两角）
+#   - retail/shop_dessert.tscn  甜品屋 dessert_shop 3×2 大店（6 格）
+# 本地 +X 为店面正门（朝步行街），+Z 为朝向的右手方向；footprint 局部坐标 [side, depth]：
+# 格子中心 = (-depth, 0, side)，depth 0 是紧邻步行街的前排，depth 越大越靠后（-X）。
+# 生成规则：每格铺一块地板（Base*），footprint 外沿非临街边立墙（Body*），临街边放柜台（AccentCounter*）、
+# 遮阳棚（AccentAwning*）、店招（AccentSign*）和商品陈列（Product_Bread* / Product_Cake*），
+# 后侧外墙放一个进货口（InputPort）。配色 / 商品显隐由 shop_prefab.gd 的 configure(shop_id) 控制。
 func _gen_shop() -> void:
-	var r := _root("Shop", SHOP_PREFAB)
-	r.set_meta("kind", "shop")
-	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.92, 0.05, 0.92), COL_SHOP_FLOOR)
-	_box(r, "Body", Vector3(-0.38, 0.42, 0.0), Vector3(0.12, 0.84, 0.86), COL_SHOP_BODY)
-	_box(r, "SideWall_N", Vector3(0.0, 0.32, -0.41), Vector3(0.72, 0.56, 0.08), COL_SHOP_BODY.darkened(0.08))
-	_box(r, "SideWall_S", Vector3(0.0, 0.32, 0.41), Vector3(0.72, 0.56, 0.08), COL_SHOP_BODY.darkened(0.08))
-	_box(r, "AccentCounter", Vector3(0.16, 0.20, 0.0), Vector3(0.30, 0.40, 0.68), COL_SHOP_ACCENT.darkened(0.12))
-	_box(r, "CounterTop", Vector3(0.16, 0.405, 0.0), Vector3(0.36, 0.03, 0.72), COL_SHOP_ACCENT.lightened(0.16))
-	_box(r, "DisplayTray", Vector3(0.12, 0.43, 0.0), Vector3(0.32, 0.02, 0.60), COL_SHOP_ACCENT.darkened(0.22))
-	_box(r, "AccentAwning", Vector3(0.40, 0.86, 0.0), Vector3(0.18, 0.14, 0.90), COL_SHOP_ACCENT, 0.06)
-	_box(r, "AccentSign", Vector3(0.43, 0.62, 0.0), Vector3(0.06, 0.22, 0.72), COL_SHOP_ACCENT.lightened(0.18), 0.12)
-	_box(r, "InputPort", Vector3(-0.44, 0.18, 0.0), Vector3(0.10, 0.30, 0.36), COL_SHOP_DARK)
-	_box(r, "Product_Bread", Vector3(0.12, 0.48, 0.18), Vector3(0.16, 0.10, 0.16), COL_BREAD)
-	_box(r, "Product_Cake", Vector3(0.12, 0.49, -0.18), Vector3(0.16, 0.12, 0.16), COL_CAKE)
-	_save(r, "retail/shop.tscn")
+	var defs: Array = [
+		{"file": "retail/shop.tscn", "root": "Shop", "shop_id": "bakery",
+			"fp": [[0, 0], [1, 0], [0, 1], [1, 1]]},
+		{"file": "retail/shop_toast.tscn", "root": "ShopToast", "shop_id": "toast_shop",
+			"fp": [[0, 0], [0, 1]]},
+		{"file": "retail/shop_cake.tscn", "root": "ShopCake", "shop_id": "cake_shop",
+			"fp": [[0, 0], [1, 0], [0, 1], [0, 2]]},
+		{"file": "retail/shop_dessert.tscn", "root": "ShopDessert", "shop_id": "dessert_shop",
+			"fp": [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]},
+	]
+	for d in defs:
+		_gen_shop_prefab(String(d["root"]), String(d["file"]), String(d["shop_id"]), d["fp"])
 
-# 楼梯间（retail/stairs.tscn）：1×1 楼梯建筑，五级台阶从 -Z 向 +Z 升高（顶面 0.50）+ 两侧扶手墙 + 顶部平台。
+func _gen_shop_prefab(root_name: String, file_name: String, shop_id: String, fp_raw: Array) -> void:
+	var r := _root(root_name, SHOP_PREFAB)
+	r.set_meta("kind", "shop")
+	r.set_meta("shop_id", shop_id)
+	r.set("shop_id", shop_id)
+	var fp: Array = []
+	var member: Dictionary = {}
+	for e in fp_raw:
+		var p := Vector2i(int(e[0]), int(e[1]))
+		fp.append(p)
+		member[p] = true
+	# 1) 每格地板
+	var base_i := 0
+	for p in fp:
+		var pv: Vector2i = p
+		var bname := "Base" if base_i == 0 else "Base_%d" % base_i
+		_box(r, bname, Vector3(-float(pv.y), 0.025, float(pv.x)), Vector3(0.96, 0.05, 0.96), COL_SHOP_FLOOR)
+		base_i += 1
+	# 2) 外沿墙体（非临街边）；临街边记入 fronts
+	var wall_i := 0
+	var fronts: Array = []
+	for p in fp:
+		var pv2: Vector2i = p
+		var cx := -float(pv2.y)
+		var cz := float(pv2.x)
+		# 后墙（depth+1 不在 footprint）
+		if not member.has(Vector2i(pv2.x, pv2.y + 1)):
+			var wname := "Body" if wall_i == 0 else "Body_%d" % wall_i
+			_box(r, wname, Vector3(cx - 0.45, 0.42, cz), Vector3(0.10, 0.84, 0.92), COL_SHOP_BODY)
+			wall_i += 1
+		# 右侧墙（side+1 不在 footprint）
+		if not member.has(Vector2i(pv2.x + 1, pv2.y)):
+			var rname := "Body" if wall_i == 0 else "Body_%d" % wall_i
+			_box(r, rname, Vector3(cx, 0.42, cz + 0.45), Vector3(0.92, 0.84, 0.10), COL_SHOP_BODY)
+			wall_i += 1
+		# 左侧墙（side-1 不在 footprint）
+		if not member.has(Vector2i(pv2.x - 1, pv2.y)):
+			var lname := "Body" if wall_i == 0 else "Body_%d" % wall_i
+			_box(r, lname, Vector3(cx, 0.42, cz - 0.45), Vector3(0.92, 0.84, 0.10), COL_SHOP_BODY)
+			wall_i += 1
+		# 临街格（前方 depth-1 不在 footprint）
+		if not member.has(Vector2i(pv2.x, pv2.y - 1)):
+			fronts.append(pv2)
+	fronts.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.y != b.y:
+			return a.y < b.y
+		return a.x < b.x
+	)
+	# 3) 临街柜台 / 遮阳棚 / 店招 / 商品陈列
+	var fi := 0
+	for p in fronts:
+		var pv3: Vector2i = p
+		var fx := -float(pv3.y)
+		var fz := float(pv3.x)
+		var suf := "" if fi == 0 else "_%d" % fi
+		_box(r, "AccentCounter" + suf, Vector3(fx + 0.16, 0.20, fz), Vector3(0.30, 0.40, 0.68), COL_SHOP_ACCENT.darkened(0.12))
+		_box(r, "CounterTop" + suf, Vector3(fx + 0.16, 0.405, fz), Vector3(0.36, 0.03, 0.72), COL_SHOP_ACCENT.lightened(0.16))
+		_box(r, "DisplayTray" + suf, Vector3(fx + 0.12, 0.43, fz), Vector3(0.32, 0.02, 0.60), COL_SHOP_ACCENT.darkened(0.22))
+		_box(r, "AccentAwning" + suf, Vector3(fx + 0.40, 0.86, fz), Vector3(0.18, 0.14, 0.90), COL_SHOP_ACCENT, 0.06)
+		_box(r, "AccentSign" + suf, Vector3(fx + 0.43, 0.62, fz), Vector3(0.06, 0.22, 0.72), COL_SHOP_ACCENT.lightened(0.18), 0.12)
+		_box(r, "Product_Bread" + suf, Vector3(fx + 0.12, 0.48, fz + 0.18), Vector3(0.16, 0.10, 0.16), COL_BREAD)
+		_box(r, "Product_Cake" + suf, Vector3(fx + 0.12, 0.49, fz - 0.18), Vector3(0.16, 0.12, 0.16), COL_CAKE)
+		fi += 1
+	# 4) 后侧一个进货口（选最靠后、side 居中的格子）
+	var backs: Array = []
+	for p in fp:
+		var pv4: Vector2i = p
+		if not member.has(Vector2i(pv4.x, pv4.y + 1)):
+			backs.append(pv4)
+	backs.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if a.y != b.y:
+			return a.y > b.y
+		return a.x < b.x
+	)
+	if not backs.is_empty():
+		var max_depth: int = (backs[0] as Vector2i).y
+		var deepest: Array = []
+		for b in backs:
+			if (b as Vector2i).y == max_depth:
+				deepest.append(b)
+		var pick: Vector2i = deepest[deepest.size() / 2]
+		_box(r, "InputPort", Vector3(-float(pick.y) - 0.44, 0.18, float(pick.x)), Vector3(0.10, 0.30, 0.36), COL_SHOP_DARK)
+	_save(r, file_name)
+
+# 楼梯间（retail/stairs.tscn）：2×3 楼梯建筑（锚点为左上角格，footprint 向 +X 宽 2 格、向 +Z 深 3 格），
+# 八级台阶从 -Z 向 +Z 升高（顶面约 0.93）+ 两侧扶手墙 + 顶部平台 + 顶部方向色块。
 func _gen_stairs() -> void:
 	var r := _root("Stairs")
 	r.set_meta("kind", "stairs")
-	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.90, 0.05, 0.90), COL_STAIRS_FRAME)
-	for i in 5:
-		var z := -0.32 + float(i) * 0.16
-		var y := float(i) * 0.10 + 0.05
+	r.set_meta("footprint", "2x3")
+	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
+	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_STAIRS_FRAME)
+	for i in 8:
+		var z := -0.36 + float(i) * 0.31
+		var y := float(i) * 0.11 + 0.055
 		var col: Color = COL_STAIRS_STEP if i % 2 == 0 else COL_STAIRS_STEP_ALT
-		_box(r, "Step_%d" % i, Vector3(0.0, y, z), Vector3(0.64, 0.10, 0.16), col)
-	_box(r, "Landing", Vector3(0.0, 0.52, 0.39), Vector3(0.64, 0.04, 0.10), COL_STAIRS_STEP.lightened(0.12))
-	_box(r, "Rail_L", Vector3(-0.35, 0.30, 0.0), Vector3(0.06, 0.60, 0.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "Rail_R", Vector3(0.35, 0.30, 0.0), Vector3(0.06, 0.60, 0.88), COL_STAIRS_FRAME.lightened(0.12))
-	_box(r, "AccentPost", Vector3(0.0, 0.66, 0.36), Vector3(0.16, 0.24, 0.10), COL_STAIRS_ACCENT, 0.12)
+		_box(r, "Step_%d" % i, Vector3(0.5, y, z), Vector3(1.78, 0.11, 0.31), col)
+	_box(r, "Landing", Vector3(0.5, 0.905, 2.36), Vector3(1.78, 0.05, 0.24), COL_STAIRS_STEP.lightened(0.12))
+	_box(r, "Rail_L", Vector3(-0.47, 0.32, 1.0), Vector3(0.06, 0.64, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "Rail_R", Vector3(1.47, 0.32, 1.0), Vector3(0.06, 0.64, 2.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "AccentPost", Vector3(0.5, 1.02, 2.36), Vector3(0.42, 0.14, 0.10), COL_STAIRS_ACCENT, 0.12)
 	_save(r, "retail/stairs.tscn")
+
+# 楼梯间在上一层的楼板开口（retail/stairs_opening.tscn）：2×3 深色开口 + 外框 + 前沿警示条，
+# 放在楼梯间锚点上一层的同坐标，视觉上表示这一块楼板已被去掉。
+func _gen_stairs_opening() -> void:
+	var r := _root("StairsOpening")
+	r.set_meta("kind", "stairs_opening")
+	r.set_meta("footprint", "2x3")
+	_box(r, "Rim", Vector3(0.5, 0.02, 1.0), Vector3(1.94, 0.04, 2.94), COL_STAIRS_FRAME.lightened(0.08))
+	_box(r, "Hole", Vector3(0.5, 0.026, 1.0), Vector3(1.70, 0.044, 2.70), COL_HOLE_DARK)
+	_box(r, "AccentStrip", Vector3(0.5, 0.05, -0.42), Vector3(1.70, 0.02, 0.10), COL_STAIRS_ACCENT, 0.12)
+	_box(r, "Rail_N", Vector3(0.5, 0.11, -0.44), Vector3(1.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
+	_save(r, "retail/stairs_opening.tscn")
 
 # 电梯（retail/elevator.tscn）：1×1 电梯井，四角立柱 + 中央轿厢 + 四面门板 + 顶部指示灯，总高 1.44（低于层高 1.56）。
 func _gen_elevator() -> void:
