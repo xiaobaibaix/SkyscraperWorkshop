@@ -280,7 +280,8 @@ func ride_elevator(delta_floor: int) -> bool:
 	var target := f + delta_floor
 	if target < 0 or target >= _floors:
 		return false
-	if not _near_elevator(f):
+	var anchor := _nearest_elevator_anchor(f)
+	if anchor.x < 0:
 		return false
 	var target_base := float(target) * _story
 	var sup := _support_at(_feet.x, _feet.z, target_base + 0.12)
@@ -289,6 +290,9 @@ func ride_elevator(delta_floor: int) -> bool:
 	_feet.y = sup
 	_visual_y = _feet.y
 	_update_camera(0.0, true)
+	# 让电梯井里唯一的轿厢也移动到目标层（平滑升降）
+	if _controller != null and _controller.has_method("request_elevator_car_move"):
+		_controller.call("request_elevator_car_move", anchor, target)
 	print("[debug_walker] 电梯 %dF -> %dF" % [f + 1, target + 1])
 	return true
 
@@ -510,9 +514,12 @@ func _floor_level_index() -> int:
 			return f
 	return -1
 
-func _near_elevator(floor_i: int) -> bool:
+## 返回脚下附近（电梯井门口 0.9m 内）最近电梯的锚点格；不在电梯旁返回 (-1, -1)。
+func _nearest_elevator_anchor(floor_i: int) -> Vector2i:
 	var cell := _cell_from_world(_feet.x, _feet.z)
 	var seen: Dictionary = {}
+	var best := Vector2i(-1, -1)
+	var best_d2 := 0.9 * 0.9
 	for dy in range(-3, 4):
 		for dx in range(-3, 4):
 			var c := cell + Vector2i(dx, dy)
@@ -531,9 +538,11 @@ func _near_elevator(floor_i: int) -> bool:
 				var cz := float(cv.y) - float(_h) * 0.5 + 0.5
 				var dxw := maxf(0.0, absf(_feet.x - cx) - 0.5)
 				var dzw := maxf(0.0, absf(_feet.z - cz) - 0.5)
-				if dxw * dxw + dzw * dzw <= 0.9 * 0.9:
-					return true
-	return false
+				var d2 := dxw * dxw + dzw * dzw
+				if d2 <= best_d2:
+					best_d2 = d2
+					best = a
+	return best
 
 # ============================================================================
 # 小人模式楼层可见性：只保留当前层与上下相邻层
@@ -577,6 +586,7 @@ func _update_floor_visibility() -> void:
 		show_all = true
 	elif cur + 1 < _floors and not _in_floor_footprint(cur + 1, _feet.x, _feet.z):
 		show_all = true
+	_update_car_visibility(cur, show_all)
 	if cur == _last_vis_floor and show_all == _last_vis_all:
 		return
 	_last_vis_floor = cur
@@ -587,9 +597,27 @@ func _update_floor_visibility() -> void:
 		if is_instance_valid(n):
 			n.visible = show_all or (fi >= cur - 1 and fi <= cur + 2)
 
+## 电梯轿厢在 ElevatorCars 根下（不属于某个楼层节点），按当前所在层套用同样的可见性规则。
+func _update_car_visibility(cur: int, show_all: bool) -> void:
+	if _controller == null or not (_controller is Node):
+		return
+	var cars_root = (_controller as Node).get_node_or_null("ElevatorCars")
+	if cars_root == null:
+		return
+	for ch in cars_root.get_children():
+		if ch is Node3D:
+			var cf := int(ch.get_meta("floor", 0))
+			(ch as Node3D).visible = show_all or (cf >= cur - 1 and cf <= cur + 2)
+
 func _restore_floor_visibility() -> void:
 	_last_vis_floor = -99
 	_last_vis_all = false
+	if _controller != null and _controller is Node:
+		var cars_root = (_controller as Node).get_node_or_null("ElevatorCars")
+		if cars_root != null:
+			for ch in cars_root.get_children():
+				if ch is Node3D:
+					(ch as Node3D).visible = true
 	if not _floor_nodes_collected:
 		return
 	for entry in _floor_nodes:

@@ -21,7 +21,8 @@ const SHOP_DESSERT_PREFAB := "res://src/prefabs/retail/shop_dessert.tscn"
 const NPC_FLOOR_PREFAB := "res://src/prefabs/retail/npc_walkway.tscn"
 const STAIRS_PREFAB := "res://src/prefabs/retail/stairs.tscn"
 const STAIRS_OPENING_PREFAB := "res://src/prefabs/retail/stairs_opening.tscn"
-const ELEVATOR_PREFAB := "res://src/prefabs/retail/elevator.tscn"
+const ELEVATOR_SHAFT_PREFAB := "res://src/prefabs/retail/elevator_shaft.tscn"
+const ELEVATOR_CAR_PREFAB := "res://src/prefabs/retail/elevator_car.tscn"
 const DEBUG_WALKER_PREFAB := "res://src/prefabs/retail/debug_walker.tscn"
 const PREVIEW_SCENE := "res://src/scenes/belt_preview.tscn"
 
@@ -163,7 +164,7 @@ func test_shop_data_and_prefabs() -> void:
 	ok(int(reg.get_route_tile("elevator")["cost"]) > 0, "elevator cost")
 	ok(int(reg.get_route_tile("stairs_double")["cost"]) > 0, "double stairs cost")
 
-	for path in [SHOP_PREFAB, SHOP_TOAST_PREFAB, SHOP_CAKE_PREFAB, SHOP_DESSERT_PREFAB, NPC_FLOOR_PREFAB, STAIRS_PREFAB, STAIRS_OPENING_PREFAB, ELEVATOR_PREFAB]:
+	for path in [SHOP_PREFAB, SHOP_TOAST_PREFAB, SHOP_CAKE_PREFAB, SHOP_DESSERT_PREFAB, NPC_FLOOR_PREFAB, STAIRS_PREFAB, STAIRS_OPENING_PREFAB, ELEVATOR_SHAFT_PREFAB, ELEVATOR_CAR_PREFAB]:
 		var packed = load(String(path))
 		ok(packed is PackedScene, "%s should load" % String(path))
 		if packed is PackedScene:
@@ -343,20 +344,43 @@ func test_shop_data_and_prefabs() -> void:
 					var sm: BoxMesh = sk.mesh
 					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "%s closes the 0.12 slab thickness" % sn)
 			opening.free()
-	var el = load(ELEVATOR_PREFAB)
-	if el is PackedScene:
-		var elev = (el as PackedScene).instantiate() as Node3D
-		ok(elev != null and elev.get_node_or_null("Body") is MeshInstance3D and elev.get_node_or_null("AccentLamp") is MeshInstance3D, "elevator has car and lamp")
-		if elev != null:
-			eq(String(elev.get_meta("footprint", "")), "2x3", "elevator prefab is 2x3 footprint")
-			var elev_top := 0.0
-			for part in ["Base", "Wall_W", "Wall_E", "Wall_S", "Post_NW", "AccentDoorN", "AccentTop"]:
-				var pm := elev.get_node_or_null(part) as MeshInstance3D
-				ok(pm is MeshInstance3D, "elevator has %s" % part)
+	# 电梯拆成两个预制体：井道（每层一段，2×3，无轿厢）+ 轿厢（每个井道只有一个，单独上下移动）
+	var sh = load(ELEVATOR_SHAFT_PREFAB)
+	if sh is PackedScene:
+		var shaft = (sh as PackedScene).instantiate() as Node3D
+		ok(shaft != null, "elevator_shaft instantiate")
+		if shaft != null:
+			eq(String(shaft.get_meta("footprint", "")), "2x3", "elevator shaft prefab is 2x3 footprint")
+			ok(shaft.get_node_or_null("Body") == null and shaft.get_node_or_null("AccentLamp") == null, "elevator shaft prefab has no car body/lamp (car is a separate prefab)")
+			var shaft_top := 0.0
+			for part in ["Wall_W", "Wall_E", "Wall_S", "Post_NW", "Post_SW", "Post_NE", "Post_SE", "Lintel_N", "Base_N", "Base_S", "Base_W", "Base_E", "Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var pm := shaft.get_node_or_null(part) as MeshInstance3D
+				ok(pm is MeshInstance3D, "elevator shaft has %s" % part)
 				if pm != null and pm.mesh is BoxMesh:
-					elev_top = maxf(elev_top, pm.position.y + (pm.mesh as BoxMesh).size.y * 0.5)
-			ok(absf(elev_top - 1.56) < 0.02, "elevator shaft walls reach column height 1.56 so floors stack seamlessly, got %.3f" % elev_top)
-			elev.free()
+					shaft_top = maxf(shaft_top, pm.position.y + (pm.mesh as BoxMesh).size.y * 0.5)
+			ok(absf(shaft_top - 1.56) < 0.02, "elevator shaft walls/lintel reach column height 1.56 so floors stack seamlessly, got %.3f" % shaft_top)
+			# 井道底座不能铺满 2×3 洞口（上层楼板在井道 footprint 处挖洞形成连续竖井）
+			ok(shaft.get_node_or_null("Base") == null, "elevator shaft has no full-footprint Base plate")
+			for sn in ["Skirt_W", "Skirt_E", "Skirt_N", "Skirt_S"]:
+				var sk := shaft.get_node_or_null(sn) as MeshInstance3D
+				if sk != null and sk.mesh is BoxMesh:
+					var sm: BoxMesh = sk.mesh
+					ok(sk.position.y - sm.size.y * 0.5 <= -0.11 and sk.position.y + sm.size.y * 0.5 >= -0.01, "elevator %s closes the 0.12 slab thickness" % sn)
+			shaft.free()
+	var ca = load(ELEVATOR_CAR_PREFAB)
+	if ca is PackedScene:
+		var car = (ca as PackedScene).instantiate() as Node3D
+		ok(car != null, "elevator_car instantiate")
+		if car != null:
+			eq(String(car.get_meta("footprint", "")), "2x3", "elevator car prefab is 2x3 footprint")
+			var car_top := 0.0
+			for part in ["Body", "AccentTop", "AccentLamp", "AccentDoorN", "DoorSeam"]:
+				var cm := car.get_node_or_null(part) as MeshInstance3D
+				ok(cm is MeshInstance3D, "elevator car has %s" % part)
+				if cm != null and cm.mesh is BoxMesh:
+					car_top = maxf(car_top, cm.position.y + (cm.mesh as BoxMesh).size.y * 0.5)
+			ok(car_top < 1.32, "elevator car fits under the shaft door lintel (top %.3f < 1.32)" % car_top)
+			car.free()
 
 # ---------------------------------------------------------------------------
 # S1 放置规则
@@ -905,13 +929,30 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 		for ec in [Vector2i(60, 26), Vector2i(61, 28)]:
 			eq(int(grid.get_kind(fi, ec)), Protocol.TILE_ELEVATOR, "elevator shaft cell %s on floor %d" % [str(ec), fi])
 	var el_node := f2.get_node_or_null("Elevator_2_60_26") as Node3D
-	ok(el_node != null and el_node.scene_file_path == ELEVATOR_PREFAB, "Elevator_2_60_26 uses elevator prefab")
+	ok(el_node != null and el_node.scene_file_path == ELEVATOR_SHAFT_PREFAB, "Elevator_2_60_26 uses elevator shaft prefab")
 	var el_f1 := root3.get_node("Floor_1").get_node_or_null("Elevator_1_60_26") as Node3D
 	var el_f3 := f3.get_node_or_null("Elevator_3_60_26") as Node3D
 	var f10 := root3.get_node("Floor_10") as Node3D
 	ok(el_f1 != null, "elevator shaft visual spawned on Floor_1")
 	ok(el_f3 != null, "elevator shaft visual spawned on Floor_3")
 	ok(f10.get_node_or_null("Elevator_10_60_26") != null, "elevator shaft visual reaches Floor_10")
+	# 整个竖井只有一个轿厢（ElevatorCars/ElevatorCar_60_26），初始停靠在放置层 2F
+	var cars_root := inst.get_node_or_null("ElevatorCars") as Node3D
+	ok(cars_root != null, "ElevatorCars root exists (sibling of BeltLayer)")
+	var car_60 := inst.get_elevator_car(Vector2i(60, 26)) as Node3D
+	ok(car_60 != null and car_60.scene_file_path == ELEVATOR_CAR_PREFAB, "elevator shaft has exactly one car prefab")
+	if car_60 != null:
+		ok(absf(car_60.position.y - 1.68) < 0.01, "car starts at placement floor 2F (y=1.68), got %.2f" % car_60.position.y)
+		var car_same_name := 0
+		for ch in cars_root.get_children():
+			if String(ch.name) == "ElevatorCar_60_26":
+				car_same_name += 1
+		eq(car_same_name, 1, "exactly one car node for shaft (60,26)")
+	# 电梯井 2F 及以上楼板去掉（openings），1F 保留井底楼板
+	for ec in [Vector2i(60, 26), Vector2i(61, 28)]:
+		ok(not grid.is_stairwell_opening(0, ec), "1F slab kept as shaft pit floor at %s" % str(ec))
+		for fi_o in range(1, 10):
+			ok(grid.is_stairwell_opening(fi_o, ec), "elevator shaft opens floor %d slab at %s" % [fi_o + 1, str(ec)])
 	# 店铺 2 + 步行街 4 + 楼梯间 1 + 电梯 1 = +8（电梯竖井按 1 个逻辑对象计）
 	eq(inst.get_tile_count(), count0 + 8, "tile count +8 (4 walkways, 2 shops, stairs, elevator)")
 
@@ -933,8 +974,12 @@ func test_belt_preview_shop_tools_and_placement() -> void:
 	ok(root3.get_node("Floor_1").get_node_or_null("Elevator_1_60_26") == null, "elevator node removed on 1F")
 	ok(f3.get_node_or_null("Elevator_3_60_26") == null, "elevator node removed on 3F")
 	ok(f10.get_node_or_null("Elevator_10_60_26") == null, "elevator node removed on 10F")
+	ok(inst.get_elevator_car(Vector2i(60, 26)) == null, "elevator car node removed with shaft")
+	ok(cars_root.get_node_or_null("ElevatorCar_60_26") == null, "no orphan ElevatorCar_60_26 after demolish")
 	eq(int(grid.get_kind(0, Vector2i(60, 26))), Protocol.TILE_EMPTY, "elevator shaft cleared on floor 0")
 	eq(int(grid.get_kind(9, Vector2i(61, 28))), Protocol.TILE_EMPTY, "elevator shaft cleared on floor 9")
+	for fi_o in range(1, 10):
+		ok(not grid.is_stairwell_opening(fi_o, Vector2i(60, 26)), "elevator shaft opening cleared on floor %d after demolish" % (fi_o + 1))
 	for wc in [Vector2i(37, 26), Vector2i(38, 26), Vector2i(42, 26), Vector2i(43, 26)]:
 		ok(inst.demolish_at(wc, 1), "demolish walkway %s" % str(wc))
 	ok(f2.get_node_or_null("NpcFloor_2_38_26") == null, "npc floor node removed")
@@ -1081,10 +1126,10 @@ func test_belt_preview_stairs_rotation() -> void:
 		ok(fm73.material_override is ShaderMaterial, "floor above uses hole-cutting shader material")
 		if fm73.material_override is ShaderMaterial:
 			var hole_mat: ShaderMaterial = fm73.material_override
-			# 默认初始布局在 3F 已有左右两个楼梯洞口（来自 2F 左右楼梯），加上测试楼梯 = 3 个
-			eq(int(hole_mat.get_shader_parameter("hole_count")), 3, "three hole rectangles on floor above (2 default + test stairs)")
+			# 默认初始布局在 3F 已有左右两个楼梯洞口 + 4 个电梯井洞口，加上测试楼梯 = 7 个
+			eq(int(hole_mat.get_shader_parameter("hole_count")), 7, "seven hole rectangles on floor above (2 default stairs + 4 elevators + test stairs)")
 			var hr_arr = hole_mat.get_shader_parameter("holes")
-			ok(hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 3, "holes array has three rects")
+			ok(hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 7, "holes array has seven rects")
 			var found_rect := false
 			if hr_arr is PackedVector4Array:
 				for h in hr_arr:
@@ -1104,7 +1149,7 @@ func test_belt_preview_stairs_rotation() -> void:
 		ok(fm73.material_override is ShaderMaterial, "floor above keeps shader material for default stairs holes")
 		if fm73.material_override is ShaderMaterial:
 			var hm2: ShaderMaterial = fm73.material_override
-			eq(int(hm2.get_shader_parameter("hole_count")), 2, "test stairs hole removed, 2 default holes remain on 3F")
+			eq(int(hm2.get_shader_parameter("hole_count")), 6, "test stairs hole removed, 2 default stairs + 4 elevator holes remain on 3F")
 			var hr2 = hm2.get_shader_parameter("holes")
 			var still_test := false
 			if hr2 is PackedVector4Array:
@@ -1642,7 +1687,17 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 			for c in ecells:
 				eq(int(grid.get_kind(fi, c)), Protocol.TILE_ELEVATOR, "elevator %s cell %s on floor %d" % [str(ea), str(c), fi])
 			var en := root3.get_node("Floor_%d" % (fi + 1)).get_node_or_null("Elevator_%d_%d_%d" % [fi + 1, ea.x, ea.y]) as Node3D
-			ok(en != null and en.scene_file_path == ELEVATOR_PREFAB, "elevator %s prefab on Floor_%d" % [str(ea), fi + 1])
+			ok(en != null and en.scene_file_path == ELEVATOR_SHAFT_PREFAB, "elevator shaft prefab on Floor_%d for %s" % [fi + 1, str(ea)])
+			for c in ecells:
+				if fi >= 1:
+					ok(grid.is_stairwell_opening(fi, c), "elevator %s opens floor %d slab at %s" % [str(ea), fi + 1, str(c)])
+				else:
+					ok(not grid.is_stairwell_opening(0, c), "1F slab kept at elevator %s cell %s" % [str(ea), str(c)])
+		var dcar := inst.get_elevator_car(ea) as Node3D
+		ok(dcar != null and dcar.scene_file_path == ELEVATOR_CAR_PREFAB, "default elevator %s has one car prefab" % str(ea))
+		if dcar != null:
+			ok(absf(dcar.position.y) < 0.01, "default elevator %s car starts at 1F" % str(ea))
+	eq(inst.get_elevator_car_count(), 4, "4 default elevator shafts have 4 cars total (not one per floor)")
 	# 两侧：下排电梯底部 (row 21) 紧邻双跑楼梯顶部 (row 22)
 	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "right 2F double stairs opening row adjacent to elevator shaft row")
 	ok(grid.is_stairwell_opening(1, Vector2i(26, 22)) and int(grid.get_kind(1, Vector2i(26, 21))) == Protocol.TILE_ELEVATOR, "left 2F double stairs opening row adjacent to elevator shaft row")
@@ -1989,8 +2044,19 @@ func test_debug_walker_prefab_and_controller() -> void:
 	ok(absf(walker.get_feet_position().y - 1.68) < 0.06, "E rides elevator up to 2F, y=%.3f" % walker.get_feet_position().y)
 	eq(walker.get_current_floor(), 1, "elevator up switches floor to 2F")
 	ok(absf(walker.get_feet_position().x - pe0.x) < 0.01 and absf(walker.get_feet_position().z - pe0.z) < 0.01, "elevator keeps XZ position")
+	# 乘梯会请求该井道的唯一轿厢移动到目标层（平滑升降）
+	eq(inst.get_elevator_car_target_floor(Vector2i(51, 18)), 1, "riding elevator requests the single car to move to 2F")
+	var el_car := inst.get_elevator_car(Vector2i(51, 18)) as Node3D
+	ok(el_car != null, "elevator car node exists for right shaft")
+	inst._update_elevator_cars(1.0)
+	if el_car != null:
+		ok(absf(el_car.position.y - 1.68) < 0.02, "elevator car arrives at 2F (y=%.2f)" % el_car.position.y)
 	inst._input(_key_event(KEY_Q))
 	eq(walker.get_current_floor(), 0, "Q rides elevator back down to 1F")
+	eq(inst.get_elevator_car_target_floor(Vector2i(51, 18)), 0, "riding down requests the car back to 1F")
+	inst._update_elevator_cars(1.0)
+	if el_car != null:
+		ok(absf(el_car.position.y) < 0.02, "elevator car returns to 1F (y=%.2f)" % el_car.position.y)
 	# 连续上到 10F 并确认 10F 也能站
 	for _i in 9:
 		ok(walker.ride_elevator(1), "elevator up from %dF" % (walker.get_current_floor() + 1))

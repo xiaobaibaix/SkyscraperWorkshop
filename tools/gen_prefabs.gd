@@ -144,7 +144,8 @@ func _initialize() -> void:
 	_gen_stairs_opening()
 	_gen_stairs_double()
 	_gen_stairs_double_opening()
-	_gen_elevator()
+	_gen_elevator_shaft()
+	_gen_elevator_car()
 	_gen_hover_demolish()
 	_gen_item()
 	_gen_customer()
@@ -811,17 +812,17 @@ func _gen_stairs_double_opening() -> void:
 	_box(r, "Skirt_S", Vector3(1.5, -0.06, 2.44), Vector3(4.0, 0.12, 0.12), COL_STAIRS_FRAME)
 	_save(r, "retail/stairs_double_opening.tscn")
 
-# 电梯竖井（retail/elevator.tscn）：2×3 建筑（锚点左上角格，footprint x∈[-0.5,1.5], z∈[-0.5,2.5]），
-# 井道四壁/角柱高 1.56（= 墙/柱高，上下层无缝叠成贯穿所有楼层的竖井）；内部是青色电梯轿厢，
-# 北侧（本地 -Z）为发光双开门 + 门楣，顶部有指示灯。dir 与楼梯间一致（偶数 2 宽×3 深，奇数 3 宽×2 深）。
-func _gen_elevator() -> void:
-	var r := _root("Elevator")
-	r.set_meta("kind", "elevator")
+# 电梯井（retail/elevator_shaft.tscn）：2×3 竖井每层的一段（锚点左上角格，footprint x∈[-0.5,1.5], z∈[-0.5,2.5]）。
+# 井道三面壁（西/东/南）+ 四角柱 + 北侧门楣，高 1.56 与商场墙柱齐平；底座只留四周细边框（不铺满洞口，
+# 2F 及以上楼板在井道 footprint 处挖洞形成连续竖井）；Skirt_* 封住 0.12 厚楼板挖洞后的切口侧面。
+# 电梯轿厢是单独的预制体 retail/elevator_car.tscn（每个井道只有一个，由 belt_preview 控制上下移动）。
+func _gen_elevator_shaft() -> void:
+	var r := _root("ElevatorShaft")
+	r.set_meta("kind", "elevator_shaft")
 	r.set_meta("footprint", "2x3")
 	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
-	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_ELEVATOR_DARK)
-	# 井道三面壁（西/东/南）+ 四角柱，高度 1.56 与商场墙柱齐平 → 每层同位置叠起来就是竖贯全楼的井道
 	var wall_col := COL_ELEVATOR_FRAME.darkened(0.12)
+	# 井道三面壁（西/东/南）+ 四角柱，高度 1.56 与商场墙柱齐平 → 每层同位置叠起来就是竖贯全楼的井道
 	_box(r, "Wall_W", Vector3(-0.46, 0.78, 1.0), Vector3(0.08, 1.56, 2.80), wall_col)
 	_box(r, "Wall_E", Vector3(1.46, 0.78, 1.0), Vector3(0.08, 1.56, 2.80), wall_col)
 	_box(r, "Wall_S", Vector3(0.5, 0.78, 2.46), Vector3(1.84, 1.56, 0.08), wall_col)
@@ -829,15 +830,33 @@ func _gen_elevator() -> void:
 		for sz in [-1.0, 1.0]:
 			var nm := "Post_%s%s" % ["N" if sz < 0.0 else "S", "W" if sx < 0.0 else "E"]
 			_box(r, nm, Vector3(0.5 + sx * 0.94, 0.78, 1.0 + sz * 1.44), Vector3(0.12, 1.56, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
-	# 电梯轿厢（青色）+ 顶盖 + 顶部指示灯
-	_box(r, "Body", Vector3(0.5, 0.60, 1.0), Vector3(1.24, 1.16, 2.12), COL_ELEVATOR_BODY)
-	_box(r, "AccentTop", Vector3(0.5, 1.21, 1.0), Vector3(1.36, 0.06, 2.24), COL_ELEVATOR_ACCENT, 0.10)
-	_box(r, "AccentLamp", Vector3(0.5, 1.30, 1.0), Vector3(0.30, 0.08, 0.30), COL_ELEVATOR_ACCENT.lightened(0.2), 0.30)
-	# 北侧（本地 -Z）双开门：发光门板 + 中缝 + 门楣
-	_box(r, "AccentDoorN", Vector3(0.5, 0.64, -0.44), Vector3(1.20, 1.18, 0.06), COL_ELEVATOR_ACCENT, 0.08)
-	_box(r, "DoorSeam", Vector3(0.5, 0.64, -0.475), Vector3(0.04, 1.18, 0.02), COL_ELEVATOR_DARK)
-	_box(r, "Lintel_N", Vector3(0.5, 1.42, -0.44), Vector3(1.52, 0.20, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
-	_save(r, "retail/elevator.tscn")
+	# 北侧（本地 -Z）门洞上方门楣，顶到墙顶 1.56（与上一层井道/楼板底无缝衔接）
+	_box(r, "Lintel_N", Vector3(0.5, 1.44, -0.44), Vector3(1.52, 0.24, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
+	# 底座只留四周细边框（不铺满 2×3 footprint，避免上层井道封住楼板洞口）
+	_box(r, "Base_N", Vector3(0.5, 0.025, -0.44), Vector3(1.84, 0.05, 0.12), COL_ELEVATOR_DARK)
+	_box(r, "Base_S", Vector3(0.5, 0.025, 2.32), Vector3(1.84, 0.05, 0.12), COL_ELEVATOR_DARK)
+	_box(r, "Base_W", Vector3(-0.36, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_ELEVATOR_DARK)
+	_box(r, "Base_E", Vector3(1.36, 0.025, 0.94), Vector3(0.12, 0.05, 2.64), COL_ELEVATOR_DARK)
+	# 楼板厚度封边（y -0.12..0）：封住被挖洞楼板缺失的切口侧面
+	_box(r, "Skirt_W", Vector3(-0.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_E", Vector3(1.44, -0.06, 1.0), Vector3(0.12, 0.12, 3.0), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_N", Vector3(0.5, -0.06, -0.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
+	_box(r, "Skirt_S", Vector3(0.5, -0.06, 2.44), Vector3(2.0, 0.12, 0.12), COL_ELEVATOR_FRAME.darkened(0.12))
+	_save(r, "retail/elevator_shaft.tscn")
+
+# 电梯轿厢（retail/elevator_car.tscn）：单个轿厢（青色箱体 + 顶盖 + 顶部指示灯 + 北侧发光双开门 + 门缝）。
+# 坐标与竖井一致（本地 footprint x∈[-0.5,1.5], z∈[-0.5,2.5]），由 belt_preview 每个井道只生成一个并上下移动。
+func _gen_elevator_car() -> void:
+	var r := _root("ElevatorCar")
+	r.set_meta("kind", "elevator_car")
+	r.set_meta("footprint", "2x3")
+	_box(r, "Body", Vector3(0.5, 0.58, 1.0), Vector3(1.24, 1.12, 2.12), COL_ELEVATOR_BODY)
+	_box(r, "AccentTop", Vector3(0.5, 1.17, 1.0), Vector3(1.36, 0.06, 2.24), COL_ELEVATOR_ACCENT, 0.10)
+	_box(r, "AccentLamp", Vector3(0.5, 1.25, 1.0), Vector3(0.30, 0.08, 0.30), COL_ELEVATOR_ACCENT.lightened(0.2), 0.30)
+	# 北侧（本地 -Z）双开门：发光门板 + 中缝
+	_box(r, "AccentDoorN", Vector3(0.5, 0.62, -0.44), Vector3(1.20, 1.16, 0.06), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "DoorSeam", Vector3(0.5, 0.62, -0.475), Vector3(0.04, 1.16, 0.02), COL_ELEVATOR_DARK)
+	_save(r, "retail/elevator_car.tscn")
 
 # 调试小人（retail/debug_walker.tscn）：第一人称调试预制体（进入模式时模型隐藏，镜头放在眼睛高度）。
 # 根节点挂 src/view/debug_walker.gd；子节点 Model 是分件角色网格（可保留作第三人称/预览），WalkCamera 为相机（top_level）。

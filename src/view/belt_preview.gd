@@ -68,7 +68,8 @@ const PREFAB_STAIRS_OPENING: PackedScene = preload("res://src/prefabs/retail/sta
 const PREFAB_STAIRS_DOUBLE: PackedScene = preload("res://src/prefabs/retail/stairs_double.tscn")
 const PREFAB_STAIRS_DOUBLE_OPENING: PackedScene = preload("res://src/prefabs/retail/stairs_double_opening.tscn")
 const FLOOR_HOLES_MAT: ShaderMaterial = preload("res://src/prefabs/mall/floor_with_holes.tres")
-const PREFAB_ELEVATOR: PackedScene = preload("res://src/prefabs/retail/elevator.tscn")
+const PREFAB_ELEVATOR_SHAFT: PackedScene = preload("res://src/prefabs/retail/elevator_shaft.tscn")
+const PREFAB_ELEVATOR_CAR: PackedScene = preload("res://src/prefabs/retail/elevator_car.tscn")
 const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
 const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wall_2.tscn")
 const PREFAB_MALL_WALL_4: PackedScene = preload("res://src/prefabs/mall/mall_wall_4.tscn")
@@ -164,6 +165,8 @@ const MAX_TICKS_PER_FRAME := 4
 ## 开场预热 tick 数：场景一打开闭环上就已有物品在流动（约 12 秒，物品正好走到分流器/2F 一带）。
 const WARMUP_TICKS := 120
 const MAX_ITEMS := 256
+## 电梯轿厢上下行速度（层/秒）；2.4 层/秒 ≈ 4 m/s，跨一层约 0.42 秒。
+const ELEVATOR_CAR_FLOORS_PER_SECOND := 2.4
 ## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：从带面顶（0.36）上方起，上行由下到上、下行由上到下。
 const VERT_ITEM_BOTTOM := 0.46
 const VERT_ITEM_RISE := 1.0
@@ -217,6 +220,10 @@ var _vertical = null
 var _mall: Node = null
 var _belt_root: Node3D = null
 var _item_root: Node3D = null
+## 电梯轿厢根节点（挂在 BeltPreview 根下，不随楼层隐藏；每个电梯井只有一个轿厢，上下移动）。
+var _elevator_cars_root: Node3D = null
+## 电梯锚点 Vector2i -> {node, base_pos, dir, floor_y, target_floor}
+var _elevator_cars: Dictionary = {}
 var _floor_roots: Array[Node3D] = []
 ## 商场楼体每层 Room 单元的 Floor 网格（用于给楼梯间开口所在的上一层楼板套挖洞材质）。
 var _floor_meshes: Dictionary = {}
@@ -659,7 +666,7 @@ func place_at(cell: Vector2i, floor: int = -1) -> bool:
 		t["shop"] = _current_shop_id()
 	_tiles.append(t)
 	_spawn_tile_visual(t)
-	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE:
+	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE or kind == Protocol.TILE_ELEVATOR:
 		_refresh_stair_openings()
 	_update_items()
 	return true
@@ -699,7 +706,7 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		_remove_bridge_visual(f, anchor, int(entry["dir"]), int(entry.get("span", 1)))
 	else:
 		_remove_tile_visual(f, anchor)
-	if not entry.is_empty() and (int(entry["kind"]) == Protocol.TILE_STAIRS or int(entry["kind"]) == Protocol.TILE_STAIRS_DOUBLE):
+	if not entry.is_empty() and (int(entry["kind"]) == Protocol.TILE_STAIRS or int(entry["kind"]) == Protocol.TILE_STAIRS_DOUBLE or int(entry["kind"]) == Protocol.TILE_ELEVATOR):
 		_refresh_stair_openings()
 	_update_items()
 	return true
@@ -729,6 +736,14 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 		if en != null:
 			fr_e.remove_child(en)
 			en.queue_free()
+	# 电梯轿厢（每个井道一个）：随竖井一起移除
+	var car_name := "ElevatorCar_%d_%d" % [cell.x, cell.y]
+	if _elevator_cars_root != null and is_instance_valid(_elevator_cars_root):
+		var ecar := _elevator_cars_root.get_node_or_null(car_name)
+		if ecar != null:
+			_elevator_cars_root.remove_child(ecar)
+			ecar.queue_free()
+	_elevator_cars.erase(cell)
 	if floor_i - 1 >= 0 and floor_i - 1 < _floor_roots.size():
 		var fr_down: Node3D = _floor_roots[floor_i - 1]
 		var dn := fr_down.get_node_or_null("VerticalBeltDown_" + suffix)
@@ -839,13 +854,28 @@ func _refresh_floor_holes() -> void:
 	var holes_by_floor: Dictionary = {}
 	for t in _tiles:
 		var hk_st := int(t.get("kind", -1))
+		var anchor: Vector2i = t["cell"]
+		var f: int = int(t["floor"])
+		if hk_st == Protocol.TILE_ELEVATOR:
+			# 电梯井：贯穿所有楼层，2F 及以上同 footprint 楼板全部去掉（1F 保留楼板作井底）
+			var ecells: Array = []
+			if _grid.has_method("get_cells"):
+				var eraw = _grid.get_cells(f, anchor)
+				if eraw is Array:
+					ecells = eraw
+			if ecells.is_empty():
+				continue
+			var erect := _cells_hole_rect(ecells)
+			for above_e in range(1, _floors):
+				if not holes_by_floor.has(above_e):
+					holes_by_floor[above_e] = []
+				(holes_by_floor[above_e] as Array).append(erect)
+			continue
 		if hk_st != Protocol.TILE_STAIRS and hk_st != Protocol.TILE_STAIRS_DOUBLE:
 			continue
-		var f: int = int(t["floor"])
 		var above := f + 1
 		if above < 0 or above >= _floors:
 			continue
-		var anchor: Vector2i = t["cell"]
 		var cells: Array = []
 		if _grid.has_method("get_cells"):
 			var raw = _grid.get_cells(f, anchor)
@@ -853,23 +883,7 @@ func _refresh_floor_holes() -> void:
 				cells = raw
 		if cells.is_empty():
 			continue
-		var minx := 1.0e9
-		var maxx := -1.0e9
-		var miny := 1.0e9
-		var maxy := -1.0e9
-		for c in cells:
-			var cv: Vector2i = c
-			minx = minf(minx, float(cv.x))
-			maxx = maxf(maxx, float(cv.x))
-			miny = minf(miny, float(cv.y))
-			maxy = maxf(maxy, float(cv.y))
-		# 格子 (x,y) 中心 = (x - w/2 + 0.5, y - h/2 + 0.5)，每格边长 1 → 矩形边界如下
-		var rect := Vector4(
-			minx - float(_w) * 0.5,
-			miny - float(_h) * 0.5,
-			maxx + 1.0 - float(_w) * 0.5,
-			maxy + 1.0 - float(_h) * 0.5
-		)
+		var rect := _cells_hole_rect(cells)
 		if not holes_by_floor.has(above):
 			holes_by_floor[above] = []
 		(holes_by_floor[above] as Array).append(rect)
@@ -910,6 +924,26 @@ func _refresh_floor_holes() -> void:
 				var mm2: MeshInstance3D = e2[0]
 				if is_instance_valid(mm2):
 					mm2.material_override = mat
+
+## 一组格子在世界 XZ 平面的外接矩形（供楼板挖洞 shader 使用：x0, z0, x1, z1）。
+func _cells_hole_rect(cells: Array) -> Vector4:
+	var minx := 1.0e9
+	var maxx := -1.0e9
+	var miny := 1.0e9
+	var maxy := -1.0e9
+	for c in cells:
+		var cv: Vector2i = c
+		minx = minf(minx, float(cv.x))
+		maxx = maxf(maxx, float(cv.x))
+		miny = minf(miny, float(cv.y))
+		maxy = maxf(maxy, float(cv.y))
+	# 格子 (x,y) 中心 = (x - w/2 + 0.5, y - h/2 + 0.5)，每格边长 1 → 矩形边界如下
+	return Vector4(
+		minx - float(_w) * 0.5,
+		miny - float(_h) * 0.5,
+		maxx + 1.0 - float(_w) * 0.5,
+		maxy + 1.0 - float(_h) * 0.5
+	)
 
 # ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
 
@@ -1074,7 +1108,12 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 	elif kind == Protocol.TILE_STAIRS_DOUBLE:
 		node = PREFAB_STAIRS_DOUBLE.instantiate() as Node3D
 	elif kind == Protocol.TILE_ELEVATOR:
-		node = PREFAB_ELEVATOR.instantiate() as Node3D
+		node = PREFAB_ELEVATOR_SHAFT.instantiate() as Node3D
+		if node != null:
+			var hcar := PREFAB_ELEVATOR_CAR.instantiate() as Node3D
+			if hcar != null:
+				hcar.name = "Car"
+				node.add_child(hcar)
 	elif kind == Protocol.TILE_WALL:
 		node = PREFAB_MALL_WALL_1.instantiate() as Node3D
 	elif kind == Protocol.TILE_WALL_2:
@@ -1255,6 +1294,14 @@ func _build_visuals() -> void:
 	_item_root = Node3D.new()
 	_item_root.name = "ItemPool"
 	add_child(_item_root)
+	# 电梯轿厢根节点：挂在 BeltPreview 根下（不混进楼层节点，不随小人模式的楼层隐藏而消失）
+	if _elevator_cars_root != null and is_instance_valid(_elevator_cars_root):
+		remove_child(_elevator_cars_root)
+		_elevator_cars_root.queue_free()
+	_elevator_cars_root = Node3D.new()
+	_elevator_cars_root.name = "ElevatorCars"
+	add_child(_elevator_cars_root)
+	_elevator_cars.clear()
 	_item_nodes.clear()
 	_item_visible = 0
 	_floor_roots.clear()
@@ -1303,7 +1350,7 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			var sd_dir := _stairs_dir(floor_i, cell, dir)
 			_spawn_stairs_double(floor_i, cell, local_pos, sd_dir)
 		Protocol.TILE_ELEVATOR:
-			_spawn_elevator_shaft(cell, dir)
+			_spawn_elevator_shaft(cell, dir, floor_i)
 		Protocol.TILE_WALL, Protocol.TILE_WALL_2, Protocol.TILE_WALL_4, Protocol.TILE_DOOR, Protocol.TILE_COLUMN:
 			_spawn_wall(floor_i, cell, local_pos, kind, dir)
 		Protocol.TILE_VERTICAL_BELT:
@@ -1483,14 +1530,84 @@ func _spawn_stairs_double(floor_i: int, cell: Vector2i, local_pos: Vector3, dir:
 	_floor_roots[floor_i].add_child(node)
 
 ## 电梯竖井：贯穿所有楼层，每层同锚点 / 朝向生成一个 2×3 / 3×2 井道预制体（锚点为左上角格，视觉变换与楼梯间一致）。
-func _spawn_elevator_shaft(cell: Vector2i, dir: int) -> void:
+## 电梯井：每层放一段井道预制体（Elevator_%d_%d_%d），整个竖井只在 ElevatorCars 下生成一个轿厢
+## （ElevatorCar_x_y，可上下移动）；start_floor 是轿厢初始停靠层。
+func _spawn_elevator_shaft(cell: Vector2i, dir: int, start_floor: int = 0) -> void:
 	for fi in _floor_roots.size():
-		var node := PREFAB_ELEVATOR.instantiate() as Node3D
+		var node := PREFAB_ELEVATOR_SHAFT.instantiate() as Node3D
 		if node == null:
 			continue
 		node.name = "Elevator_%d_%d_%d" % [fi + 1, cell.x, cell.y]
 		_stairs_visual_transform(node, _cell_local(cell), dir)
 		_floor_roots[fi].add_child(node)
+	if _elevator_cars_root == null or not is_instance_valid(_elevator_cars_root):
+		return
+	var car_name := "ElevatorCar_%d_%d" % [cell.x, cell.y]
+	var old_car := _elevator_cars_root.get_node_or_null(car_name)
+	if old_car != null:
+		_elevator_cars_root.remove_child(old_car)
+		old_car.queue_free()
+	var car := PREFAB_ELEVATOR_CAR.instantiate() as Node3D
+	if car == null:
+		return
+	car.name = car_name
+	_stairs_visual_transform(car, _cell_local(cell), dir)
+	var base_pos := car.position
+	var f0 := clampi(start_floor, 0, maxi(0, _floors - 1))
+	car.position = base_pos + Vector3(0.0, float(f0) * _story, 0.0)
+	car.set_meta("floor", f0)
+	_elevator_cars_root.add_child(car)
+	_elevator_cars[cell] = {
+		"node": car,
+		"base_pos": base_pos,
+		"dir": dir,
+		"floor_y": float(f0),
+		"target_floor": f0,
+	}
+
+## 请求某个电梯井的轿厢移动到目标层（调试小人乘电梯时调用；轿厢会沿竖井平滑升降）。
+func request_elevator_car_move(anchor: Vector2i, target_floor: int) -> bool:
+	if not _elevator_cars.has(anchor):
+		return false
+	var info: Dictionary = _elevator_cars[anchor]
+	info["target_floor"] = clampi(target_floor, 0, maxi(0, _floors - 1))
+	return true
+
+func get_elevator_car(anchor: Vector2i) -> Node3D:
+	if not _elevator_cars.has(anchor):
+		return null
+	var n = (_elevator_cars[anchor] as Dictionary).get("node", null)
+	return n as Node3D if n != null and is_instance_valid(n) else null
+
+func get_elevator_car_target_floor(anchor: Vector2i) -> int:
+	if not _elevator_cars.has(anchor):
+		return -1
+	return int((_elevator_cars[anchor] as Dictionary).get("target_floor", 0))
+
+func get_elevator_car_count() -> int:
+	return _elevator_cars.size()
+
+## 每帧推进所有电梯轿厢向目标层移动（层/秒）。
+func _update_elevator_cars(delta: float) -> void:
+	if _elevator_cars.is_empty():
+		return
+	for anchor in _elevator_cars.keys():
+		var info: Dictionary = _elevator_cars[anchor]
+		var node: Node3D = info.get("node", null)
+		if node == null or not is_instance_valid(node):
+			continue
+		var cur_y: float = float(info.get("floor_y", 0.0))
+		var target_y: float = float(int(info.get("target_floor", 0)))
+		if absf(cur_y - target_y) > 0.0001:
+			var step := ELEVATOR_CAR_FLOORS_PER_SECOND * delta
+			if cur_y < target_y:
+				cur_y = minf(target_y, cur_y + step)
+			else:
+				cur_y = maxf(target_y, cur_y - step)
+			info["floor_y"] = cur_y
+			var base_pos: Vector3 = info.get("base_pos", Vector3.ZERO)
+			node.position = base_pos + Vector3(0.0, cur_y * _story, 0.0)
+			node.set_meta("floor", clampi(int(round(cur_y)), 0, maxi(0, _floors - 1)))
 
 ## 墙体 / 门 / 承重柱工具格子判定。
 func _is_wall_like_kind(kind: int) -> bool:
@@ -1624,6 +1741,7 @@ func _cell_local(cell: Vector2i) -> Vector3:
 func _process(delta: float) -> void:
 	if not _built or _world == null:
 		return
+	_update_elevator_cars(delta)
 	# 楼层 / 视角变化时刷新悬停预览（拾取平面随楼层改变，鸟瞰下无悬停）
 	if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_view_mode") and _mall.has_method("get_floor_index"):
 		var vm := String(_mall.call("get_view_mode"))

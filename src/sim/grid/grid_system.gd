@@ -1135,6 +1135,13 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 			ef["dir"] = ed
 			ef["occupant"] = eo
 			_mark_dirty(fi)
+		# 电梯井贯穿所有楼层：2F 及以上同 footprint 的楼板去掉（openings），形成连续井道；
+		# 1F 楼板保留作为井底（轿厢停在 1F 时踩在楼面上）。
+		for fi_o in floors.size():
+			if fi_o <= 0:
+				continue
+			_set_openings(fi_o, cells, 1)
+			_mark_dirty(fi_o)
 	_emit(Protocol.EVT_TILE_PLACED, {
 		"floor": floor,
 		"cell": cell,
@@ -1175,6 +1182,9 @@ func _remove_checked(floor: int, cell: Vector2i) -> String:
 			ef["dir"] = ed
 			ef["occupant"] = eo
 			if not removed_here.is_empty():
+				# 拆除电梯井：2F 及以上对应 footprint 的楼板恢复
+				if fi >= 1:
+					_set_openings(fi, removed_here, 0)
 				_mark_dirty(fi)
 				for rc in removed_here:
 					_emit(Protocol.EVT_TILE_REMOVED, {"floor": fi, "cell": rc, "kind": k})
@@ -1317,6 +1327,10 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			ef2["kind"] = ek2
 			ef2["dir"] = ed2
 			ef2["occupant"] = eo2
+			if efi2 >= 1:
+				# 电梯井旋转后同步 2F 及以上的楼板洞口
+				_set_openings(efi2, e_old, 0)
+				_set_openings(efi2, e_new, 1)
 			_mark_dirty(efi2)
 		_emit(Protocol.EVT_TILE_PLACED, {
 			"floor": floor,
@@ -1973,7 +1987,9 @@ func _check_footprint_cells(floor: int, cells: Array[Vector2i], kind: int, ignor
 			return "vertical_belt_only"
 		if kind != Protocol.TILE_BELT and kind != Protocol.TILE_SPLITTER and kind != Protocol.TILE_MERGER and is_under_bridge(floor, c):
 			return "blocked"
-		if kind != Protocol.TILE_STAIRS and kind != Protocol.TILE_STAIRS_DOUBLE and is_stairwell_opening(floor, c):
+		# 电梯井旋转时，旧 footprint 的开口格属于自己（same_ignored），允许继续占用；其它情况开口格只允许续接楼梯。
+		var own_elevator_opening: bool = kind == Protocol.TILE_ELEVATOR and same_ignored
+		if kind != Protocol.TILE_STAIRS and kind != Protocol.TILE_STAIRS_DOUBLE and not own_elevator_opening and is_stairwell_opening(floor, c):
 			return "stairwell_opening"
 	return ""
 
