@@ -13,6 +13,7 @@ const PREFAB_BASE := "res://src/prefabs/base/prefab_base.gd"
 const MACHINE_PREFAB := "res://src/prefabs/logistics/machine_prefab.gd"
 const VERTICAL_BELT_PREFAB := "res://src/prefabs/logistics/vertical_belt_prefab.gd"
 const ROOM_UNIT_PREFAB := "res://src/prefabs/mall/room_unit_prefab.gd"
+const SHOP_PREFAB := "res://src/prefabs/retail/shop_prefab.gd"
 
 const COL_SLAB := Color(0.09, 0.105, 0.14)
 const COL_TILE_EMPTY := Color(0.16, 0.18, 0.23)
@@ -54,6 +55,25 @@ const CUSTOMER_DEFAULT_COLOR := Color(0.44, 0.83, 1.0)
 const STATE_DEFAULT_COLOR := Color(0.60, 0.62, 0.66)
 const COL_BAR_BG := Color(0.06, 0.07, 0.09)
 const SHELF_STOCK_DEFAULT_COLOR := Color(0.93, 0.72, 0.30)
+# NPC 步行街 / 店铺 / 楼梯间 / 电梯配色
+const COL_NPC_FLOOR := Color(0.72, 0.69, 0.62)
+const COL_NPC_FLOOR_RUNNER := Color(0.82, 0.74, 0.56)
+const COL_NPC_FLOOR_EDGE := Color(0.46, 0.43, 0.38)
+const COL_NPC_FLOOR_ACCENT := Color(0.95, 0.80, 0.36)
+const COL_SHOP_FLOOR := Color(0.36, 0.34, 0.32)
+const COL_SHOP_BODY := Color(0.60, 0.37, 0.20)
+const COL_SHOP_ACCENT := Color(0.96, 0.64, 0.28)
+const COL_SHOP_DARK := Color(0.16, 0.15, 0.16)
+const COL_BREAD := Color(0.79, 0.48, 0.21)
+const COL_CAKE := Color(0.94, 0.48, 0.63)
+const COL_STAIRS_FRAME := Color(0.34, 0.37, 0.44)
+const COL_STAIRS_STEP := Color(0.72, 0.75, 0.80)
+const COL_STAIRS_STEP_ALT := Color(0.58, 0.62, 0.70)
+const COL_STAIRS_ACCENT := Color(0.95, 0.78, 0.34)
+const COL_ELEVATOR_FRAME := Color(0.30, 0.33, 0.40)
+const COL_ELEVATOR_BODY := Color(0.24, 0.62, 0.68)
+const COL_ELEVATOR_ACCENT := Color(0.74, 0.95, 0.93)
+const COL_ELEVATOR_DARK := Color(0.14, 0.16, 0.20)
 
 # ---- 商场楼体部件配色 ----
 const COL_ROOM_FLOOR := Color(0.18, 0.20, 0.26)
@@ -110,6 +130,10 @@ func _initialize() -> void:
 	_gen_checkout()
 	_gen_auto_checkout()
 	_gen_walkway_pad()
+	_gen_npc_walkway()
+	_gen_shop()
+	_gen_stairs()
+	_gen_elevator()
 	_gen_hover_demolish()
 	_gen_item()
 	_gen_customer()
@@ -507,6 +531,73 @@ func _gen_walkway_pad() -> void:
 	var r := _root("WalkwayPad")
 	_box(r, "Body", Vector3(0.0, 0.02, 0.0), Vector3(0.82, 0.04, 0.82), COL_WALK_PAD)
 	_save(r, "logistics/walkway_pad.tscn")
+
+# ---- NPC 步行街地板 / 商场店铺 / 楼梯间 / 电梯 -------------------------------
+# 步行街地板（retail/npc_walkway.tscn）：1×1 的薄地板砖（顶面 y≈0.05），浅色石面 + 中间一条深色导引带 +
+# 两侧收边，专门表示顾客 / NPC 行走的区域；店铺摆在它两侧形成商业步行街。
+func _gen_npc_walkway() -> void:
+	var r := _root("NpcWalkway")
+	r.set_meta("kind", "npc_floor")
+	_box(r, "Body", Vector3(0.0, 0.02, 0.0), Vector3(0.94, 0.04, 0.94), COL_NPC_FLOOR)
+	_box(r, "Runner", Vector3(0.0, 0.043, 0.0), Vector3(0.42, 0.008, 0.94), COL_NPC_FLOOR_RUNNER)
+	_box(r, "Edge_N", Vector3(0.0, 0.043, -0.43), Vector3(0.94, 0.008, 0.05), COL_NPC_FLOOR_EDGE)
+	_box(r, "Edge_S", Vector3(0.0, 0.043, 0.43), Vector3(0.94, 0.008, 0.05), COL_NPC_FLOOR_EDGE)
+	_box(r, "Accent", Vector3(0.0, 0.05, 0.0), Vector3(0.18, 0.008, 0.18), COL_NPC_FLOOR_ACCENT)
+	_save(r, "retail/npc_walkway.tscn")
+
+# 商场店铺（retail/shop.tscn）：本地 +X 为店面正门（朝步行街），-X 为后侧进货口。
+# 后墙 + 两侧矮墙 + 柜台（AccentCounter）+ 遮阳棚（AccentAwning）+ 店招（AccentSign）+ 后侧进货口（InputPort）
+# + 柜台上的商品陈列（Product_Bread / Product_Cake，按 shop_id 显隐与配色，由 shop_prefab.gd configure 控制）。
+func _gen_shop() -> void:
+	var r := _root("Shop", SHOP_PREFAB)
+	r.set_meta("kind", "shop")
+	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.92, 0.05, 0.92), COL_SHOP_FLOOR)
+	_box(r, "Body", Vector3(-0.38, 0.42, 0.0), Vector3(0.12, 0.84, 0.86), COL_SHOP_BODY)
+	_box(r, "SideWall_N", Vector3(0.0, 0.32, -0.41), Vector3(0.72, 0.56, 0.08), COL_SHOP_BODY.darkened(0.08))
+	_box(r, "SideWall_S", Vector3(0.0, 0.32, 0.41), Vector3(0.72, 0.56, 0.08), COL_SHOP_BODY.darkened(0.08))
+	_box(r, "AccentCounter", Vector3(0.16, 0.20, 0.0), Vector3(0.30, 0.40, 0.68), COL_SHOP_ACCENT.darkened(0.12))
+	_box(r, "CounterTop", Vector3(0.16, 0.405, 0.0), Vector3(0.36, 0.03, 0.72), COL_SHOP_ACCENT.lightened(0.16))
+	_box(r, "DisplayTray", Vector3(0.12, 0.43, 0.0), Vector3(0.32, 0.02, 0.60), COL_SHOP_ACCENT.darkened(0.22))
+	_box(r, "AccentAwning", Vector3(0.40, 0.86, 0.0), Vector3(0.18, 0.14, 0.90), COL_SHOP_ACCENT, 0.06)
+	_box(r, "AccentSign", Vector3(0.43, 0.62, 0.0), Vector3(0.06, 0.22, 0.72), COL_SHOP_ACCENT.lightened(0.18), 0.12)
+	_box(r, "InputPort", Vector3(-0.44, 0.18, 0.0), Vector3(0.10, 0.30, 0.36), COL_SHOP_DARK)
+	_box(r, "Product_Bread", Vector3(0.12, 0.48, 0.18), Vector3(0.16, 0.10, 0.16), COL_BREAD)
+	_box(r, "Product_Cake", Vector3(0.12, 0.49, -0.18), Vector3(0.16, 0.12, 0.16), COL_CAKE)
+	_save(r, "retail/shop.tscn")
+
+# 楼梯间（retail/stairs.tscn）：1×1 楼梯建筑，五级台阶从 -Z 向 +Z 升高（顶面 0.50）+ 两侧扶手墙 + 顶部平台。
+func _gen_stairs() -> void:
+	var r := _root("Stairs")
+	r.set_meta("kind", "stairs")
+	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.90, 0.05, 0.90), COL_STAIRS_FRAME)
+	for i in 5:
+		var z := -0.32 + float(i) * 0.16
+		var y := float(i) * 0.10 + 0.05
+		var col: Color = COL_STAIRS_STEP if i % 2 == 0 else COL_STAIRS_STEP_ALT
+		_box(r, "Step_%d" % i, Vector3(0.0, y, z), Vector3(0.64, 0.10, 0.16), col)
+	_box(r, "Landing", Vector3(0.0, 0.52, 0.39), Vector3(0.64, 0.04, 0.10), COL_STAIRS_STEP.lightened(0.12))
+	_box(r, "Rail_L", Vector3(-0.35, 0.30, 0.0), Vector3(0.06, 0.60, 0.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "Rail_R", Vector3(0.35, 0.30, 0.0), Vector3(0.06, 0.60, 0.88), COL_STAIRS_FRAME.lightened(0.12))
+	_box(r, "AccentPost", Vector3(0.0, 0.66, 0.36), Vector3(0.16, 0.24, 0.10), COL_STAIRS_ACCENT, 0.12)
+	_save(r, "retail/stairs.tscn")
+
+# 电梯（retail/elevator.tscn）：1×1 电梯井，四角立柱 + 中央轿厢 + 四面门板 + 顶部指示灯，总高 1.44（低于层高 1.56）。
+func _gen_elevator() -> void:
+	var r := _root("Elevator")
+	r.set_meta("kind", "elevator")
+	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.90, 0.05, 0.90), COL_ELEVATOR_DARK)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var nm := "Post_%s%s" % ["N" if sz < 0.0 else "S", "W" if sx < 0.0 else "E"]
+			_box(r, nm, Vector3(sx * 0.38, 0.72, sz * 0.38), Vector3(0.08, 1.40, 0.08), COL_ELEVATOR_FRAME)
+	_box(r, "Body", Vector3(0.0, 0.52, 0.0), Vector3(0.56, 0.96, 0.56), COL_ELEVATOR_BODY)
+	_box(r, "AccentTop", Vector3(0.0, 1.02, 0.0), Vector3(0.64, 0.06, 0.64), COL_ELEVATOR_ACCENT, 0.10)
+	_box(r, "AccentDoorN", Vector3(0.0, 0.52, -0.30), Vector3(0.34, 0.70, 0.03), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "AccentDoorS", Vector3(0.0, 0.52, 0.30), Vector3(0.34, 0.70, 0.03), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "AccentDoorE", Vector3(0.30, 0.52, 0.0), Vector3(0.03, 0.70, 0.34), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "AccentDoorW", Vector3(-0.30, 0.52, 0.0), Vector3(0.03, 0.70, 0.34), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "AccentLamp", Vector3(0.0, 1.40, 0.0), Vector3(0.24, 0.08, 0.24), COL_ELEVATOR_ACCENT.lightened(0.2), 0.30)
+	_save(r, "retail/elevator.tscn")
 
 func _gen_hover_demolish() -> void:
 	var r := _root("HoverDemolish")

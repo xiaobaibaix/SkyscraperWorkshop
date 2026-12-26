@@ -34,7 +34,8 @@ extends "res://src/sim/system_base.gd"
 ##  - 下游投递顺序（按下一格 tile kind 分派；对方为 null/无方法/返回假时安全跳过）：
 ##      传送带/分流器/合流器 → S2 内部接收；TILE_VERTICAL_BELT → S3_vertical_belt.try_accept(floor, cell, id)
 ##      TILE_MACHINE → S4_production.try_accept_input(floor, cell, id)（cell = 机器所在格）
-##      TILE_SHELF → S7_retail.try_accept(floor, cell, id)；TILE_RECYCLE_* → S5_recycle.try_accept(floor, cell, id)
+##      TILE_SHELF → S7_retail.try_accept(floor, cell, id)；TILE_SHOP → S7_retail.try_accept_shop(floor, cell, id)
+##      （S7 无 try_accept_shop 时回退 try_accept）；TILE_RECYCLE_* → S5_recycle.try_accept(floor, cell, id)
 ##      TILE_SOURCE / 空 / 其它 → 不接。
 ##  - 事件：EVT_ITEM_MOVED {item, from_floor, from_cell, to_floor, to_cell, pos_milli}（跨格/交接成功时发）。
 ##  - 布局：监听 world.events 的 EVT_TILE_PLACED / EVT_TILE_REMOVED（不 drain；_last_event 引用追踪，
@@ -921,6 +922,11 @@ func _deliver_to(src_rec: Dictionary, floor: int, target_cell: Vector2i, item_id
 		delivered = _deliver_external(RECEIVER_PRODUCTION, "try_accept_input", floor, target_cell, item_id)
 	elif kind == Protocol.TILE_SHELF:
 		delivered = _deliver_external(RECEIVER_RETAIL, "try_accept", floor, target_cell, item_id)
+	elif kind == Protocol.TILE_SHOP:
+		# 店铺收货：S7 专用接口 try_accept_shop；测试桩只实现 try_accept 时回退兼容。
+		delivered = _deliver_external(RECEIVER_RETAIL, "try_accept_shop", floor, target_cell, item_id)
+		if not delivered:
+			delivered = _deliver_external(RECEIVER_RETAIL, "try_accept", floor, target_cell, item_id)
 	elif kind == Protocol.TILE_RECYCLE_SCRAP or kind == Protocol.TILE_RECYCLE_CASH:
 		delivered = _deliver_external(RECEIVER_RECYCLE, "try_accept", floor, target_cell, item_id)
 	else:

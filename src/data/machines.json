@@ -10,6 +10,10 @@
     { "id": "cash_recycler", "name": "低价回收机", "category": "recycle", "size": [1, 1], "cost": 60, "workers": 0, "recipe": "cash_from_recyclable" },
     { "id": "splitter", "name": "分流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
     { "id": "merger", "name": "合流器", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
-    { "id": "bridge_belt", "name": "跨带", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" }
+    { "id": "bridge_belt", "name": "跨带", "category": "logistics", "size": [1, 1], "cost": 15, "workers": 0, "recipe": "" },
+    { "id": "bakery", "name": "面包店", "category": "shop", "size": [1, 1], "cost": 120, "workers": 0, "recipe": "", "sells": ["bread"], "capacity": 12 },
+    { "id": "toast_shop", "name": "吐司小铺", "category": "shop", "size": [1, 1], "cost": 100, "workers": 0, "recipe": "", "sells": ["bread"], "capacity": 8 },
+    { "id": "cake_shop", "name": "蛋糕店", "category": "shop", "size": [1, 1], "cost": 180, "workers": 0, "recipe": "", "sells": ["cake"], "capacity": 8 },
+    { "id": "dessert_shop", "name": "甜品屋", "category": "shop", "size": [1, 1], "cost": 220, "workers": 0, "recipe": "", "sells": ["bread", "cake"], "capacity": 10 }
   ]
 }

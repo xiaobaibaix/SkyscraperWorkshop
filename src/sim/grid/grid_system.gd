@@ -17,6 +17,13 @@ extends "res://src/sim/system_base.gd"
 ## 跨带（TILE_BRIDGE_BELT，平层跨带）：锚点 = 放置时传入的 cell（上坡段），meta {"span": N} 指定跨越 N 格（默认 1，
 ##   1..MAX_BRIDGE_SPAN）；跨越段 = cell + DIR_VECTORS[dir] * 1..N，落地格 = cell + DIR_VECTORS[dir] * (N+1)（下坡段），
 ##   锚点与落地格两格同一 occupant；被跨越的格保持可放平面带（传送带 / 分流器 / 合流器），只能放平面带家族（is_under_bridge）。
+## 步行街与商铺 / NPC 竖向交通：
+##   - TILE_NPC_FLOOR：NPC 步行街地板，无方向，可单独铺设；
+##   - TILE_SHOP：1×1 店铺，dir 为店面朝向；要求前方 1 格（cell + DIR_VECTORS[dir]）是 NPC 步行街地板
+##     （can_place reason "needs_walkway"）；meta {"shop": "<shop_id>"} 指定店铺类型（machines.json category=="shop"，
+##     未知返回 "unknown_shop"）；旋转后同样要求新朝向临步行街；
+##   - TILE_STAIRS / TILE_ELEVATOR：NPC 楼梯间 / 电梯，无方向；要求至少有一个相邻楼层（floor±1）存在且同格可建
+##     （否则 "no_adjacent_floor"），供 S8 顾客流场做竖向连接。
 ## 事件约定：
 ##   EVT_TILE_PLACED   每次放置/旋转发一次，cell 为锚点格
 ##   EVT_TILE_REMOVED  每个被释放的格各发一次（货架两格都发）
@@ -152,6 +159,16 @@ func get_bridge_span(floor: int, cell: Vector2i) -> int:
 	var anchor := get_anchor(floor, cell)
 	var n := _bridge_span_from_meta(_stored_meta(floor, anchor))
 	return n if n >= 1 else 1
+
+## 店铺类型 id（仅 TILE_SHOP 格；无 meta / 非店铺返回 ""）。
+func get_shop_id(floor: int, cell: Vector2i) -> String:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return ""
+	if get_kind(floor, cell) != Protocol.TILE_SHOP:
+		return ""
+	var anchor := get_anchor(floor, cell)
+	return _shop_id_from_meta(_stored_meta(floor, anchor))
 
 ## 该格是否位于某条跨带的跨越段下方（跨带锚点在 cell - DIR_VECTORS[d] * dist，方向 d，且 dist <= span）。
 ## 被跨越的格只能放平面带家族（传送带 / 分流器 / 合流器），不能放其它建筑。
@@ -420,6 +437,23 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 		var vc := _vertical_belt_conflict(floor, cell, dir)
 		if vc != "":
 			return {"ok": false, "reason": vc}
+	elif kind == Protocol.TILE_SHOP:
+		var sid := _shop_id_from_meta(meta)
+		if not _is_shop_id(sid):
+			return {"ok": false, "reason": "unknown_shop"}
+		var front: Vector2i = cell + Protocol.DIR_VECTORS[dir]
+		if not in_bounds(floor, front) or get_kind(floor, front) != Protocol.TILE_NPC_FLOOR:
+			return {"ok": false, "reason": "needs_walkway"}
+	elif kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_ELEVATOR:
+		# NPC 竖向交通：至少有一个相邻楼层存在且同格可建（楼层由 reset_layout / add_floor 提供）
+		var has_adj := false
+		for df in [-1, 1]:
+			var af: int = floor + int(df)
+			if _valid_floor(af) and in_bounds(af, cell) and is_buildable(af, cell):
+				has_adj = true
+				break
+		if not has_adj:
+			return {"ok": false, "reason": "no_adjacent_floor"}
 	elif kind == Protocol.TILE_MACHINE:
 		var mid := _machine_id_from_meta(meta)
 		if mid == "" or mid == "shelf":
@@ -831,6 +865,10 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 	if cur2d < 0:
 		cur2d = Protocol.DIR_NORTH
 	var nd2d := (cur2d + 1) % 4
+	if k == Protocol.TILE_SHOP:
+		var new_front: Vector2i = cell + Protocol.DIR_VECTORS[nd2d]
+		if not in_bounds(floor, new_front) or get_kind(floor, new_front) != Protocol.TILE_NPC_FLOOR:
+			return "needs_walkway"
 	if k == Protocol.TILE_BRIDGE_BELT:
 		var b_anchor := get_anchor(floor, cell)
 		var b_cur := get_dir(floor, b_anchor)
@@ -1151,12 +1189,18 @@ func _tile_cost(kind: int, meta: Dictionary) -> int:
 			return int(data.get_machine("merger").get("cost", 0))
 		Protocol.TILE_BRIDGE_BELT:
 			return int(data.get_machine("bridge_belt").get("cost", 0))
+		Protocol.TILE_SHOP:
+			var sid := _shop_id_from_meta(meta)
+			if sid == "":
+				return 0
+			return int(data.get_machine(sid).get("cost", 0))
 		Protocol.TILE_RECYCLE_SCRAP:
 			return int(data.get_machine("scrap_recycler").get("cost", 0))
 		Protocol.TILE_RECYCLE_CASH:
 			return int(data.get_machine("cash_recycler").get("cost", 0))
 		Protocol.TILE_WALKWAY, Protocol.TILE_ENTRANCE, Protocol.TILE_EXIT, \
-				Protocol.TILE_ESCALATOR, Protocol.TILE_CHECKOUT, Protocol.TILE_AUTO_CHECKOUT:
+				Protocol.TILE_ESCALATOR, Protocol.TILE_CHECKOUT, Protocol.TILE_AUTO_CHECKOUT, \
+				Protocol.TILE_NPC_FLOOR, Protocol.TILE_STAIRS, Protocol.TILE_ELEVATOR:
 			var rt_name := String(Protocol.TILE_KIND_NAMES.get(kind, ""))
 			if rt_name == "":
 				return 0
@@ -1188,14 +1232,35 @@ func _machine_id_from_meta(meta: Dictionary) -> String:
 				return s
 	return ""
 
+func _shop_id_from_meta(meta: Dictionary) -> String:
+	if meta == null or meta.is_empty():
+		return ""
+	for key in ["shop", "shop_id", "machine", "machine_id", "id", "type"]:
+		if meta.has(key) and meta[key] != null:
+			var s := String(meta[key])
+			if s != "":
+				return s
+	return ""
+
+func _is_shop_id(id: String) -> bool:
+	if id == "":
+		return false
+	var data = _data()
+	if data == null:
+		return true
+	var m = data.get_machine(id)
+	if not (m is Dictionary) or (m as Dictionary).is_empty():
+		return false
+	return String((m as Dictionary).get("category", "")) == "shop"
+
 func _is_valid_tile_kind(kind: int) -> bool:
-	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_BRIDGE_BELT
+	return kind >= Protocol.TILE_BELT and kind <= Protocol.TILE_ELEVATOR
 
 func _needs_2d_dir(kind: int) -> bool:
 	match kind:
 		Protocol.TILE_BELT, Protocol.TILE_MACHINE, Protocol.TILE_SHELF, Protocol.TILE_SOURCE, \
 				Protocol.TILE_SPLITTER, Protocol.TILE_MERGER, Protocol.TILE_RECYCLE_SCRAP, \
-				Protocol.TILE_RECYCLE_CASH, Protocol.TILE_BRIDGE_BELT:
+				Protocol.TILE_RECYCLE_CASH, Protocol.TILE_BRIDGE_BELT, Protocol.TILE_SHOP:
 			return true
 	return false
 

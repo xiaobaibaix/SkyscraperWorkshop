@@ -27,6 +27,14 @@ const TILE_AUTO_CHECKOUT := 15
 ## 平层跨带（高架跨带）：锚点格是上坡段，跨越前方 1 格（下面可走另一条传送带），再前方 1 格是下坡落地段；
 ## 占用锚点格与落地格两格（同一 occupant），中间被跨越的格保持可放平面带。
 const TILE_BRIDGE_BELT := 16
+## NPC 步行街地板（专门供顾客 / NPC 行走的动线地板；店铺必须朝它开门，两侧布置形成步行街）。
+const TILE_NPC_FLOOR := 17
+## 商场店铺（1×1，朝 dir 方向临步行街开门；后方 / 任意相邻传送带可送入商品，店内按店铺类型收购与库存）。
+const TILE_SHOP := 18
+## 楼梯间（NPC 竖向交通，连接上下相邻楼层同坐标的可走格）。
+const TILE_STAIRS := 19
+## 电梯（NPC 竖向交通；同坐标有电梯的楼层之间可快速往返，相邻楼层可走格也可上下）。
+const TILE_ELEVATOR := 20
 
 const TILE_KIND_NAMES := {
 	TILE_EMPTY: "empty",
@@ -46,6 +54,10 @@ const TILE_KIND_NAMES := {
 	TILE_CHECKOUT: "checkout",
 	TILE_AUTO_CHECKOUT: "auto_checkout",
 	TILE_BRIDGE_BELT: "bridge_belt",
+	TILE_NPC_FLOOR: "npc_floor",
+	TILE_SHOP: "shop",
+	TILE_STAIRS: "stairs",
+	TILE_ELEVATOR: "elevator",
 }
 
 # ---- 方向（2D 网格）----

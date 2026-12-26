@@ -1,0 +1,63 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_hhkfh"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_1tyky"]
+albedo_color = Color(0.72, 0.69, 0.62, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_01o10"]
+size = Vector3(0.94, 0.04, 0.94)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mxyl2"]
+albedo_color = Color(0.82, 0.74, 0.56, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_2rb61"]
+size = Vector3(0.42, 0.008, 0.94)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_nn0nh"]
+albedo_color = Color(0.46, 0.43, 0.38, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_5443v"]
+size = Vector3(0.94, 0.008, 0.05)
+
+[sub_resource type="BoxMesh" id="BoxMesh_52nxc"]
+size = Vector3(0.94, 0.008, 0.05)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8q022"]
+albedo_color = Color(0.95, 0.8, 0.36, 1)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_kjw4d"]
+size = Vector3(0.18, 0.008, 0.18)
+
+[node name="NpcWalkway" type="Node3D" unique_id=105697983]
+script = ExtResource("1_hhkfh")
+metadata/kind = "npc_floor"
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1617752438]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+material_override = SubResource("StandardMaterial3D_1tyky")
+mesh = SubResource("BoxMesh_01o10")
+
+[node name="Runner" type="MeshInstance3D" parent="." unique_id=1492684880]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0)
+material_override = SubResource("StandardMaterial3D_mxyl2")
+mesh = SubResource("BoxMesh_2rb61")
+
+[node name="Edge_N" type="MeshInstance3D" parent="." unique_id=1111490596]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, -0.43)
+material_override = SubResource("StandardMaterial3D_nn0nh")
+mesh = SubResource("BoxMesh_5443v")
+
+[node name="Edge_S" type="MeshInstance3D" parent="." unique_id=840931114]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0.43)
+material_override = SubResource("StandardMaterial3D_nn0nh")
+mesh = SubResource("BoxMesh_52nxc")
+
+[node name="Accent" type="MeshInstance3D" parent="." unique_id=1885128011]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+material_override = SubResource("StandardMaterial3D_8q022")
+mesh = SubResource("BoxMesh_kjw4d")

@@ -6,11 +6,16 @@ extends "res://src/sim/system_base.gd"
 ## 依赖（全部通过 world.get_system + null / has_method 防护，便于测试注入桩）：
 ##   S1_grid       get_floor_count / get_floor_size / get_kind / is_floor_dirty / get_anchor / get_meta
 ##   S7_retail     get_shelf_stock / get_shelf_total / get_shelf_types / has_stock / try_sell / request_checkout
+##                 以及店铺接口 get_shop_stock / get_shop_state / has_shop_stock / try_sell_shop
 ##   S9_economy    get_effective_demand(item_type) / record_lost_sale(reason, item_type)
 ##   S10_day_cycle get_phase() / get_day() / get_phase_ticks_total()
 ##
-## 动线图：可走格 = WALKWAY / ENTRANCE / EXIT / ESCALATOR / CHECKOUT / AUTO_CHECKOUT；
-##   边 = 同层 4 邻接 + ESCALATOR 与上下相邻层同坐标可走格之间的竖向边。
+## 动线图：可走格 = WALKWAY / ENTRANCE / EXIT / ESCALATOR / CHECKOUT / AUTO_CHECKOUT /
+##   NPC_FLOOR（步行街地板）/ STAIRS（楼梯间）/ ELEVATOR（电梯）；
+##   边 = 同层 4 邻接 + 竖向边：
+##     - ESCALATOR / STAIRS：与上下相邻层同坐标可走格相连（任一侧是扶梯/楼梯即可）；
+##     - ELEVATOR：与上下相邻层同坐标可走格相连；另外同坐标所有 ELEVATOR 楼层之间直接相连（电梯井快线）。
+##   购物：紧邻 SHELF（货架）或 SHOP（店铺，经 S7 try_sell_shop / 回退 try_sell）的可走格可购买。
 ##   流场：以所有 EXIT 为多源 BFS（无出口时以 ENTRANCE 为源），按楼层缓存在 _dist；
 ##   布局变化（S1 脏标记 / 楼层几何变化）标脏，下次 step 或查询时懒重算。
 ##
@@ -55,6 +60,9 @@ const WALK_KINDS := [
 	Protocol.TILE_ESCALATOR,
 	Protocol.TILE_CHECKOUT,
 	Protocol.TILE_AUTO_CHECKOUT,
+	Protocol.TILE_NPC_FLOOR,
+	Protocol.TILE_STAIRS,
+	Protocol.TILE_ELEVATOR,
 ]
 
 const DEMAND_FALLBACK_ITEMS := ["bread", "cake"]
@@ -225,6 +233,7 @@ func validate_layout() -> Array[String]:
 	var entrance_nodes: Array[int] = []
 	var exit_nodes: Array[int] = []
 	var shelf_nodes: Array[int] = []
+	var shop_nodes: Array[int] = []
 	for gi in total:
 		var k := int(_kinds[gi])
 		if k == Protocol.TILE_ENTRANCE:
@@ -233,11 +242,13 @@ func validate_layout() -> Array[String]:
 			exit_nodes.append(gi)
 		elif k == Protocol.TILE_SHELF:
 			shelf_nodes.append(gi)
+		elif k == Protocol.TILE_SHOP:
+			shop_nodes.append(gi)
 	if entrance_nodes.is_empty():
 		issues.append("missing_entrance（缺少入口）")
 	if exit_nodes.is_empty():
 		issues.append("missing_exit（缺少出口）")
-	if shelf_nodes.is_empty():
+	if shelf_nodes.is_empty() and shop_nodes.is_empty():
 		issues.append("missing_shelf（缺少货架）")
 
 	# 入口 → 出口连通性
@@ -250,13 +261,18 @@ func validate_layout() -> Array[String]:
 		if not connected:
 			issues.append("entrance_disconnected_from_exit（入口与出口不连通）")
 
-	# 货架是否紧邻可走格且在动线连通分量内（入口可到达）
-	if not shelf_nodes.is_empty():
+	# 货架 / 店铺是否紧邻可走格且在动线连通分量内（入口可到达）
+	if not shelf_nodes.is_empty() or not shop_nodes.is_empty():
 		var shelf_on_route := false
 		for gi in shelf_nodes:
 			if _shelf_touches_flow(gi):
 				shelf_on_route = true
 				break
+		if not shelf_on_route:
+			for gi in shop_nodes:
+				if _shelf_touches_flow(gi):
+					shelf_on_route = true
+					break
 		if not shelf_on_route:
 			issues.append("no_shelf_on_route（动线未经过任何货架）")
 	return issues
@@ -776,7 +792,23 @@ func _try_buy_adjacent(c: Dictionary) -> void:
 		var ngi := _node_index(f, nb)
 		if ngi < 0:
 			continue
-		if int(_kinds[ngi]) != Protocol.TILE_SHELF:
+		var nkind := int(_kinds[ngi])
+		if nkind == Protocol.TILE_SHOP:
+			if checked.has(nb):
+				continue
+			checked[nb] = true
+			var sst := _shop_item_state(f, nb, want)
+			if sst == "other":
+				continue
+			c["passed_wanted_shelf"] = true
+			var sres = _try_sell_at_shop(s7, f, nb, want)
+			if _try_sell_ok(sres):
+				c["bought"] = true
+				return
+			if sres is Dictionary and String((sres as Dictionary).get("reason", "")) == "out_of_stock":
+				c["passed_wanted_shelf"] = true
+			continue
+		if nkind != Protocol.TILE_SHELF:
 			continue
 		var anchor := nb
 		if s1 != null and s1.has_method("get_anchor"):
@@ -871,6 +903,105 @@ func _shelf_item_state(f: int, shelf_cell: Vector2i, anchor: Vector2i, want: Str
 		return "empty"
 	return "other"
 
+## 店铺对 want_type 的关系："has" 有货 / "offers" 卖但无货 / "other" 不卖。
+func _shop_item_state(f: int, shop_cell: Vector2i, want: String) -> String:
+	var s7 = _s7()
+	var sells: Array = []
+	var stock: Dictionary = {}
+	var has_stock := false
+	var api_seen := false
+	if s7 != null:
+		if s7.has_method("get_shop_state"):
+			api_seen = true
+			var st = s7.get_shop_state(f, shop_cell)
+			if st is Dictionary and not (st as Dictionary).is_empty():
+				var sd: Dictionary = st
+				var raw_sells = sd.get("sells", [])
+				if raw_sells is Array:
+					for t in raw_sells:
+						sells.append(String(t))
+				var raw_stock = sd.get("stock", {})
+				if raw_stock is Dictionary:
+					stock = raw_stock
+		if sells.is_empty() and s7.has_method("get_shop_stock"):
+			api_seen = true
+			var raw2 = s7.get_shop_stock(f, shop_cell)
+			if raw2 is Dictionary:
+				stock = raw2
+		if sells.is_empty():
+			var sid := _shop_id_at(f, shop_cell)
+			if sid != "":
+				sells = _shop_sells_for(sid)
+		if s7.has_method("has_shop_stock"):
+			api_seen = true
+			if _to_bool_safe(s7.has_shop_stock(f, shop_cell, want)):
+				has_stock = true
+		if stock.has(want) and _is_num(stock[want]) and int(stock[want]) > 0:
+			has_stock = true
+	if has_stock:
+		return "has"
+	if sells.has(want):
+		return "offers"
+	if not sells.is_empty():
+		return "other"
+	if not stock.is_empty():
+		for k in stock.keys():
+			if String(k) == want and _is_num(stock[k]) and int(stock[k]) > 0:
+				return "has"
+			if _is_num(stock[k]) and int(stock[k]) > 0:
+				return "other"
+		return "offers" if api_seen else "other"
+	# 没有 S7 店铺接口时退回数据定义
+	var sid2 := _shop_id_at(f, shop_cell)
+	if sid2 != "":
+		var sells2 := _shop_sells_for(sid2)
+		if sells2.has(want):
+			return "offers"
+		if not sells2.is_empty():
+			return "other"
+	return "other"
+
+func _try_sell_at_shop(s7, f: int, shop_cell: Vector2i, want: String):
+	if s7 == null:
+		return {"ok": false, "reason": "no_shop"}
+	if s7.has_method("try_sell_shop"):
+		return s7.try_sell_shop(f, shop_cell, want)
+	if s7.has_method("try_sell"):
+		return s7.try_sell(f, shop_cell, want)
+	return {"ok": false, "reason": "no_shop"}
+
+func _shop_id_at(f: int, cell: Vector2i) -> String:
+	var s1 = _s1()
+	if s1 != null:
+		if s1.has_method("get_shop_id"):
+			var sid = s1.get_shop_id(f, cell)
+			if sid is String:
+				return String(sid)
+		if s1.has_method("get_meta"):
+			var m = s1.get_meta(f, cell)
+			if m is Dictionary:
+				for key in ["shop", "shop_id", "machine", "machine_id", "id", "type"]:
+					if (m as Dictionary).has(key) and (m as Dictionary)[key] != null:
+						var s := String((m as Dictionary)[key])
+						if s != "":
+							return s
+	return ""
+
+func _shop_sells_for(shop_id: String) -> Array:
+	var out: Array = []
+	if _world == null or _world.data == null:
+		return out
+	var def = _world.data.get_machine(shop_id)
+	if not (def is Dictionary) or (def as Dictionary).is_empty():
+		return out
+	if String((def as Dictionary).get("category", "")) != "shop":
+		return out
+	var raw = (def as Dictionary).get("sells", [])
+	if raw is Array:
+		for t in raw:
+			out.append(String(t))
+	return out
+
 func _meta_item_type(meta: Dictionary) -> String:
 	for key in ["item_type", "item", "product", "product_type", "item_id", "sku", "wants"]:
 		if meta.has(key) and meta[key] != null:
@@ -920,6 +1051,10 @@ func _is_walk_kind(k: int) -> bool:
 
 func _is_checkout_kind(k: int) -> bool:
 	return k == Protocol.TILE_CHECKOUT or k == Protocol.TILE_AUTO_CHECKOUT
+
+## 竖向交通设施：扶梯 / 楼梯间 / 电梯（相邻层同坐标可走格之间可上下）。
+func _is_vertical_connector(k: int) -> bool:
+	return k == Protocol.TILE_ESCALATOR or k == Protocol.TILE_STAIRS or k == Protocol.TILE_ELEVATOR
 
 ## 标记脏：优先用 S1 的脏楼层窥探（不消费，S1.step 末尾自行清空），并比较楼层几何签名。
 func _sync_layout_dirty() -> void:
@@ -1050,7 +1185,7 @@ func _rebuild_flow() -> void:
 			_bfs_push(off3 + local - w3, nd, queue)
 		if y3 + 1 < h3:
 			_bfs_push(off3 + local + w3, nd, queue)
-		# 竖向：扶梯连接上下相邻层同坐标可走格（对称：任一侧为扶梯即可）
+		# 竖向：扶梯 / 楼梯间 / 电梯连接上下相邻层同坐标可走格（对称：任一侧为竖向设施即可）
 		var kcur := int(_kinds[cur])
 		for df in [-1, 1]:
 			var nf: int = f + int(df)
@@ -1062,9 +1197,21 @@ func _rebuild_flow() -> void:
 			var ngi := int(_floor_offsets[nf]) + y3 * nsz.x + x3
 			if _walkable[ngi] == 0:
 				continue
-			if kcur != Protocol.TILE_ESCALATOR and int(_kinds[ngi]) != Protocol.TILE_ESCALATOR:
+			if not _is_vertical_connector(kcur) and not _is_vertical_connector(int(_kinds[ngi])):
 				continue
 			_bfs_push(ngi, nd, queue)
+		# 电梯井快线：同坐标任意两个 ELEVATOR 楼层直接相连（可跨多层）
+		if kcur == Protocol.TILE_ELEVATOR:
+			for nf2 in fc:
+				if nf2 == f:
+					continue
+				var nsz2: Vector2i = _floor_sizes[nf2]
+				if x3 >= nsz2.x or y3 >= nsz2.y:
+					continue
+				var ngi2 := int(_floor_offsets[nf2]) + y3 * nsz2.x + x3
+				if _walkable[ngi2] == 0 or int(_kinds[ngi2]) != Protocol.TILE_ELEVATOR:
+					continue
+				_bfs_push(ngi2, nd, queue)
 
 	# 可生成顾客的入口：入口且流场可达（有出口时即能走到出口）
 	for gi in total:
@@ -1139,7 +1286,7 @@ func _find_next_node(gi: int, d: int) -> int:
 		var n3 := gi - 1
 		if _walkable[n3] != 0 and int(_dist[n3]) == target_d:
 			return n3
-	# 跨层（扶梯）
+	# 跨层（扶梯 / 楼梯间 / 电梯：相邻楼层）
 	var kcur := int(_kinds[gi])
 	for df in [-1, 1]:
 		var nf: int = f + int(df)
@@ -1151,9 +1298,23 @@ func _find_next_node(gi: int, d: int) -> int:
 		var ngi := int(_floor_offsets[nf]) + y * nsz.x + x
 		if _walkable[ngi] == 0 or int(_dist[ngi]) != target_d:
 			continue
-		if kcur != Protocol.TILE_ESCALATOR and int(_kinds[ngi]) != Protocol.TILE_ESCALATOR:
+		if not _is_vertical_connector(kcur) and not _is_vertical_connector(int(_kinds[ngi])):
 			continue
 		return ngi
+	# 电梯井快线（跨多层：同坐标其它 ELEVATOR 楼层）
+	if kcur == Protocol.TILE_ELEVATOR:
+		for nf2 in _floor_sizes.size():
+			if nf2 == f:
+				continue
+			var nsz2: Vector2i = _floor_sizes[nf2]
+			if x >= nsz2.x or y >= nsz2.y:
+				continue
+			var ngi2 := int(_floor_offsets[nf2]) + y * nsz2.x + x
+			if _walkable[ngi2] == 0 or int(_dist[ngi2]) != target_d:
+				continue
+			if int(_kinds[ngi2]) != Protocol.TILE_ELEVATOR:
+				continue
+			return ngi2
 	return -1
 
 func _kind_at(floor: int, cell: Vector2i) -> int:

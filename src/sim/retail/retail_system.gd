@@ -16,6 +16,13 @@ extends "res://src/sim/system_base.gd"
 ##   - 收银台可用数受 S6.get_cashier_count() 限制：按 (floor, x, y) 排序后前 N 台可用，
 ##     其余收银台 request_checkout 返回 false（由 S8 处理排队/流失）；
 ##   - 每 tick 推进服务计时，完成后同一 tick 稍后（S8 的 step 在 S7 之后）即可接新单。
+## 商场店铺（TILE_SHOP，1×1，machines.json 中 category == "shop"）：
+##   - 定义字段：sells（可收购/售卖的商品类型列表，如 ["bread"] 或 ["bread", "cake"]）、capacity（库存上限）；
+##   - 传送带送入（S2 调用 try_accept_shop）：只接收该店 sells 中且 kind == "product" 的成品，总库存 < capacity；
+##     满仓或品类不符返回 false（S2 回压，物品留在传送带上）；
+##   - 售卖（S8 顾客或外部调用 try_sell_shop）：同货架规则（先卖 born_tick 最早的一件、临期 5 折、记账并销毁物品）；
+##   - 布局：监听 S1 EVT_TILE_PLACED / EVT_TILE_REMOVED；旋转保留库存，拆除销毁店内库存物品；
+##   - 存档：to_dict 的 "shops" 数组（旧存档缺省视为空）。
 ## 跨模块依赖全部通过 world.get_system(id) 动态获取并做 null / has_method 防护。
 
 const Protocol = preload("res://src/core/protocol.gd")
@@ -50,6 +57,8 @@ var _shelves: Dictionary = {}
 var _shelf_alias: Dictionary = {}
 ## 收银设施表：Vector3i(floor, x, y) -> {floor, cell, kind, busy, progress, duration, served}
 var _checkouts: Dictionary = {}
+## 店铺表：Vector3i(floor, x, y) -> {floor, cell, dir, shop_id, capacity, sells: Array[String], stock: {type: Array[int]}}
+var _shops: Dictionary = {}
 
 var _current_tick: int = 0
 var _shelf_capacity: int = DEFAULT_SHELF_CAPACITY
@@ -73,6 +82,7 @@ func setup(world) -> void:
 	_shelves.clear()
 	_shelf_alias.clear()
 	_checkouts.clear()
+	_shops.clear()
 	_shelf_life_cache.clear()
 	_current_tick = 0
 	_shelf_capacity = DEFAULT_SHELF_CAPACITY
@@ -228,6 +238,177 @@ func try_sell(floor: int, cell: Vector2i, item_type: String, near_expiry: bool =
 	return {"ok": true, "price": price, "discount": disc}
 
 # ============================================================================
+# 店铺公开接口
+# ============================================================================
+
+## 店铺类型定义（machines.json 中 category == "shop"）；未知 / 非店铺返回 {}。
+func _shop_def(shop_id: String) -> Dictionary:
+	if shop_id == "" or _world == null or _world.data == null:
+		return {}
+	var m = _world.data.get_machine(shop_id)
+	if not (m is Dictionary) or (m as Dictionary).is_empty():
+		return {}
+	if String((m as Dictionary).get("category", "")) != "shop":
+		return {}
+	return m
+
+func _shop_sells(def: Dictionary) -> Array:
+	var out: Array = []
+	var raw = def.get("sells", [])
+	if raw is Array:
+		for t in raw:
+			var ts := String(t)
+			if ts != "" and not out.has(ts):
+				out.append(ts)
+	return out
+
+## 某格是否为店铺（TILE_SHOP）；不会主动创建记录。
+func is_shop(floor: int, cell: Vector2i) -> bool:
+	var grid = _get_grid()
+	if grid != null and grid.has_method("get_kind"):
+		return int(grid.get_kind(floor, cell)) == Protocol.TILE_SHOP
+	return _resolve_shop_key(floor, cell) != null
+
+## 从传送带接收商品进入店铺库存（S2 调用）。只收该店 sells 中且 kind == "product" 的成品；满仓返回 false。
+func try_accept_shop(floor: int, cell: Vector2i, item_id: int) -> bool:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return false
+	if _shop_total(rec) >= int(rec["capacity"]):
+		return false
+	var pool = _get_pool()
+	if pool == null or not pool.has_method("get_item"):
+		return false
+	var item = pool.get_item(item_id)
+	if not (item is Dictionary) or (item as Dictionary).is_empty():
+		return false
+	var itype := String((item as Dictionary).get("type", ""))
+	if itype == "" or not _is_product(itype):
+		return false
+	var sells: Array = rec["sells"]
+	if not sells.has(itype):
+		return false
+	var stock: Dictionary = rec["stock"]
+	if not stock.has(itype):
+		stock[itype] = []
+	(stock[itype] as Array).append(item_id)
+	return true
+
+## 店铺库存 {item_type: count}（副本；只含数量 > 0 的品类）。
+func get_shop_stock(floor: int, cell: Vector2i) -> Dictionary:
+	var rec = _get_shop_rec(floor, cell)
+	var out := {}
+	if rec == null:
+		return out
+	var stock: Dictionary = rec["stock"]
+	for t in stock.keys():
+		var arr: Array = stock[t]
+		if arr.size() > 0:
+			out[String(t)] = arr.size()
+	return out
+
+func get_shop_total(floor: int, cell: Vector2i) -> int:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return 0
+	return _shop_total(rec)
+
+func get_shop_capacity(floor: int, cell: Vector2i) -> int:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return 0
+	return int(rec["capacity"])
+
+func get_shop_id(floor: int, cell: Vector2i) -> String:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return ""
+	return String(rec["shop_id"])
+
+func get_shop_types(floor: int, cell: Vector2i) -> Array:
+	var rec = _get_shop_rec(floor, cell)
+	var out: Array = []
+	if rec == null:
+		return out
+	var stock: Dictionary = rec["stock"]
+	for t in stock.keys():
+		var arr: Array = stock[t]
+		if arr.size() > 0:
+			out.append(String(t))
+	out.sort()
+	return out
+
+func has_shop_stock(floor: int, cell: Vector2i, item_type: String) -> bool:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return false
+	var stock: Dictionary = rec["stock"]
+	var arr = stock.get(item_type, null)
+	return arr is Array and (arr as Array).size() > 0
+
+## 店铺状态快照（副本）；非店铺返回 {}。
+func get_shop_state(floor: int, cell: Vector2i) -> Dictionary:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return {}
+	var sells: Array = rec["sells"]
+	return {
+		"floor": floor,
+		"cell": cell,
+		"dir": int(rec["dir"]),
+		"shop_id": String(rec["shop_id"]),
+		"sells": sells.duplicate(),
+		"capacity": int(rec["capacity"]),
+		"total": _shop_total(rec),
+		"stock": get_shop_stock(floor, cell),
+	}
+
+## 从店铺售卖 1 件 item_type（与货架 try_sell 相同的定价 / 临期 / 记账规则）。
+func try_sell_shop(floor: int, cell: Vector2i, item_type: String, near_expiry: bool = false) -> Dictionary:
+	var rec = _get_shop_rec(floor, cell)
+	if rec == null:
+		return {"ok": false, "reason": "not_shop"}
+	if item_type == "":
+		return {"ok": false, "reason": "out_of_stock"}
+	var stock: Dictionary = rec["stock"]
+	var raw_ids = stock.get(item_type, null)
+	if not (raw_ids is Array) or (raw_ids as Array).is_empty():
+		return {"ok": false, "reason": "out_of_stock"}
+	var ids: Array = raw_ids
+	var pool = _get_pool()
+	var chosen_index := _pick_oldest_index(pool, ids)
+	var item_id: int = int(ids[chosen_index])
+	var item := _pool_get(pool, item_id)
+	var disc := _is_near_expiry(item_id, item_type, item, near_expiry)
+	ids.remove_at(chosen_index)
+	if ids.is_empty():
+		stock.erase(item_type)
+	if pool != null and pool.has_method("destroy_item"):
+		pool.destroy_item(item_id)
+	var base_price := _base_price(item_type)
+	var price := base_price
+	var loss := 0
+	if disc:
+		price = int(round(float(base_price) * DISCOUNT_RATE))
+		loss = base_price - price
+	var econ = _get_system(S9_ID)
+	if econ != null and econ.has_method("record_sale"):
+		if loss > 0:
+			econ.record_sale(item_type, price, loss)
+		else:
+			econ.record_sale(item_type, price)
+	_emit(Protocol.EVT_SALE_MADE, {
+		"floor": floor,
+		"cell": cell,
+		"shop": String(rec["shop_id"]),
+		"item": item_id,
+		"item_type": item_type,
+		"price": price,
+		"discount": disc,
+	})
+	return {"ok": true, "price": price, "discount": disc}
+
+# ============================================================================
 # 收银公开接口
 # ============================================================================
 
@@ -322,10 +503,37 @@ func to_dict() -> Dictionary:
 			"duration": int(rec2["duration"]),
 			"served": int(rec2["served"]),
 		})
+	var shop_keys: Array = _shops.keys()
+	shop_keys.sort_custom(_key_sort_less)
+	var shops_out: Array = []
+	for k in shop_keys:
+		var rec3: Dictionary = _shops[k]
+		var c3: Vector2i = rec3["cell"]
+		var stock3: Dictionary = rec3["stock"]
+		var stock3_out := {}
+		var types3: Array = stock3.keys()
+		types3.sort()
+		for t in types3:
+			var arr3: Array = stock3[t]
+			if arr3.is_empty():
+				continue
+			var ids3_out: Array = []
+			for id in arr3:
+				ids3_out.append(int(id))
+			stock3_out[String(t)] = ids3_out
+		shops_out.append({
+			"floor": int(rec3["floor"]),
+			"x": c3.x,
+			"y": c3.y,
+			"dir": int(rec3["dir"]),
+			"shop_id": String(rec3["shop_id"]),
+			"stock": stock3_out,
+		})
 	return {
 		"version": SAVE_VERSION,
 		"shelves": shelves_out,
 		"checkouts": co_out,
+		"shops": shops_out,
 	}
 
 func from_dict(d: Dictionary) -> bool:
@@ -449,9 +657,77 @@ func from_dict(d: Dictionary) -> bool:
 			"served": served2,
 		}
 
+	var new_shops := {}
+	var raw_shops = d.get("shops", [])
+	if not (raw_shops is Array):
+		return false
+	for e3 in raw_shops:
+		if not (e3 is Dictionary):
+			return false
+		for req3 in ["floor", "x", "y", "dir", "shop_id"]:
+			if not e3.has(req3):
+				return false
+		if not _is_num(e3["floor"]) or not _is_num(e3["x"]) or not _is_num(e3["y"]) or not _is_num(e3["dir"]):
+			return false
+		if not (e3["shop_id"] is String):
+			return false
+		var floor3 := int(e3["floor"])
+		var cx3 := int(e3["x"])
+		var cy3 := int(e3["y"])
+		var dir3 := int(e3["dir"])
+		if floor3 < 0 or dir3 < 0 or dir3 > 3:
+			return false
+		var sid3 := String(e3["shop_id"])
+		var def3 := _shop_def(sid3)
+		if def3.is_empty():
+			return false
+		var cap3 := int(def3.get("capacity", 0))
+		if cap3 <= 0:
+			return false
+		var sells3 := _shop_sells(def3)
+		var key3 := _key(floor3, Vector2i(cx3, cy3))
+		if new_shops.has(key3):
+			return false
+		var raw_stock3 = e3.get("stock", {})
+		if not (raw_stock3 is Dictionary):
+			return false
+		var stock3 := {}
+		var total3 := 0
+		for t in (raw_stock3 as Dictionary).keys():
+			var raw_ids3 = (raw_stock3 as Dictionary)[t]
+			if not (raw_ids3 is Array):
+				return false
+			var tname3 := String(t)
+			if tname3 == "" or not sells3.has(tname3):
+				return false
+			var ids3: Array = []
+			for idv in raw_ids3:
+				if not _is_num(idv):
+					return false
+				var id_int3 := int(idv)
+				if id_int3 < 0:
+					return false
+				ids3.append(id_int3)
+			if ids3.is_empty():
+				continue
+			stock3[tname3] = ids3
+			total3 += ids3.size()
+		if total3 > cap3:
+			return false
+		new_shops[key3] = {
+			"floor": floor3,
+			"cell": Vector2i(cx3, cy3),
+			"dir": dir3,
+			"shop_id": sid3,
+			"capacity": cap3,
+			"sells": sells3,
+			"stock": stock3,
+		}
+
 	_shelves = new_shelves
 	_shelf_alias = new_alias
 	_checkouts = new_cos
+	_shops = new_shops
 	_peek_last_event()
 	return true
 
@@ -517,6 +793,17 @@ func _on_tile_placed(p: Dictionary) -> void:
 		_register_shelf(floor, cell, dir)
 	elif kind == Protocol.TILE_CHECKOUT or kind == Protocol.TILE_AUTO_CHECKOUT:
 		_register_checkout(floor, cell, kind)
+	elif kind == Protocol.TILE_SHOP:
+		if dir < 0 or dir > 3:
+			dir = _grid_dir(floor, cell, Protocol.DIR_EAST)
+		var meta_raw = p.get("meta", {})
+		var meta_d: Dictionary = meta_raw if meta_raw is Dictionary else {}
+		var sid := _shop_id_from_meta(meta_d)
+		if sid == "":
+			var grid0 = _get_grid()
+			if grid0 != null and grid0.has_method("get_shop_id"):
+				sid = String(grid0.get_shop_id(floor, cell))
+		_register_shop(floor, cell, sid, dir)
 
 func _on_tile_removed(p: Dictionary) -> void:
 	if not p.has("floor") or not p.has("cell"):
@@ -532,6 +819,97 @@ func _on_tile_removed(p: Dictionary) -> void:
 		_remove_shelf(_shelf_alias[k])
 	if _checkouts.has(k):
 		_checkouts.erase(k)
+	if _shops.has(k):
+		_remove_shop(k)
+
+# ============================================================================
+# 店铺内部逻辑
+# ============================================================================
+
+func _shop_id_from_meta(meta: Dictionary) -> String:
+	if meta == null or meta.is_empty():
+		return ""
+	for key in ["shop", "shop_id", "machine", "machine_id", "id", "type"]:
+		if meta.has(key) and meta[key] != null:
+			var s := String(meta[key])
+			if s != "":
+				return s
+	return ""
+
+func _register_shop(floor: int, cell: Vector2i, shop_id: String, dir: int) -> void:
+	var def := _shop_def(shop_id)
+	if def.is_empty():
+		return
+	var key := _key(floor, cell)
+	var ndir := dir if (dir >= 0 and dir <= 3) else Protocol.DIR_EAST
+	var cap := int(def.get("capacity", 0))
+	if cap <= 0:
+		cap = 1
+	var sells := _shop_sells(def)
+	var ex = _shops.get(key, null)
+	if ex != null:
+		if String(ex["shop_id"]) != shop_id:
+			_destroy_stock_items(ex)
+			ex["shop_id"] = shop_id
+			ex["capacity"] = cap
+			ex["sells"] = sells
+			ex["stock"] = {}
+		ex["dir"] = ndir
+		return
+	_shops[key] = {
+		"floor": floor,
+		"cell": cell,
+		"dir": ndir,
+		"shop_id": shop_id,
+		"capacity": cap,
+		"sells": sells,
+		"stock": {},
+	}
+
+func _remove_shop(key: Vector3i) -> void:
+	var rec = _shops.get(key, null)
+	if rec == null:
+		return
+	_shops.erase(key)
+	_destroy_stock_items(rec)
+
+func _shop_total(rec: Dictionary) -> int:
+	var total := 0
+	var stock: Dictionary = rec["stock"]
+	for t in stock.keys():
+		total += (stock[t] as Array).size()
+	return total
+
+## 把店铺格解析为已登记的店铺 key；未登记时向 S1 惰性登记（供 S2 在 S7 step 之前调用）。
+func _resolve_shop_key(floor: int, cell: Vector2i):
+	var k := _key(floor, cell)
+	if _shops.has(k):
+		return k
+	var grid = _get_grid()
+	if grid != null and grid.has_method("get_kind"):
+		if int(grid.get_kind(floor, cell)) == Protocol.TILE_SHOP:
+			var d := Protocol.DIR_EAST
+			if grid.has_method("get_dir"):
+				var gd := int(grid.get_dir(floor, cell))
+				if gd >= 0 and gd <= 3:
+					d = gd
+			var sid := ""
+			if grid.has_method("get_shop_id"):
+				sid = String(grid.get_shop_id(floor, cell))
+			if sid == "" and grid.has_method("get_meta"):
+				var m = grid.get_meta(floor, cell)
+				if m is Dictionary:
+					sid = _shop_id_from_meta(m)
+			_register_shop(floor, cell, sid, d)
+			if _shops.has(k):
+				return k
+	return null
+
+func _get_shop_rec(floor: int, cell: Vector2i):
+	var k = _resolve_shop_key(floor, cell)
+	if k == null:
+		return null
+	return _shops.get(k, null)
 
 # ============================================================================
 # 货架内部逻辑
