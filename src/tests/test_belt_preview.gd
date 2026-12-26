@@ -344,6 +344,15 @@ func test_belt_preview_scene_builds() -> void:
 		eq(int(grid.get_dir(0, Vector2i(38, 13))), Protocol.DIR_SOUTH, "under-bridge belt still runs south")
 		ok(grid.is_under_bridge(0, Vector2i(38, 13)), "(38,13) is under the bridge span")
 		not_ok(grid.is_under_bridge(0, Vector2i(39, 13)), "(39,13) is the landing cell, not under the span")
+	# 默认 NPC 步行街路线（belt_demo.json 的 npc_route）：1F 左右纵向主廊、两翼横向步行街、中部横向连廊与南侧中央通道
+	if grid != null:
+		for rc in [Vector2i(22, 0), Vector2i(25, 37), Vector2i(54, 0), Vector2i(57, 37),
+				Vector2i(0, 22), Vector2i(25, 25), Vector2i(54, 22), Vector2i(79, 25),
+				Vector2i(22, 34), Vector2i(57, 37), Vector2i(38, 34), Vector2i(41, 47)]:
+			eq(int(grid.get_kind(0, rc)), Protocol.TILE_NPC_FLOOR, "default NPC route cell %s should be npc floor" % str(rc))
+		for nc in [Vector2i(26, 23), Vector2i(53, 23), Vector2i(15, 36), Vector2i(60, 36), Vector2i(36, 40), Vector2i(43, 40)]:
+			ne(int(grid.get_kind(0, nc)), Protocol.TILE_NPC_FLOOR, "cell %s should not be on the default NPC route" % str(nc))
+		eq(int(grid.get_kind(1, Vector2i(22, 0))), Protocol.TILE_EMPTY, "default NPC route is on 1F only")
 	# 视觉层：每层一个节点，y = floor * story_height；预制体数量与布局一致
 	var root3: Node3D = inst.get_belt_root()
 	ok(root3 != null, "BeltLayer should exist")
@@ -355,8 +364,9 @@ func test_belt_preview_scene_builds() -> void:
 		if f1 != null and f2 != null:
 			ok(absf(f1.position.y) < 1e-4, "Floor_1 at y=0")
 			ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 at y=story_height (1.68)")
-			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 3 块（上坡 + 平跨 + 下坡）+ 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 38
-			eq(f1.get_child_count(), 38, "Floor_1 should hold 31 belts + splitter + merger + 3 bridge pieces + 2 vertical shafts")
+			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 3 块（上坡 + 平跨 + 下坡）+ 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 38，
+			# 加上默认 NPC 步行街路线 632 块步行街地板（npc_route 矩形去重后）= 670
+			eq(f1.get_child_count(), 38 + 632, "Floor_1 should hold 38 belt/bridge/vertical pieces + 632 default NPC walkway tiles")
 			# 2F：4 条平带（42..45,11）+ 下行带开口 (46,11) + 1F 上行带在上层的开口 (41,11) = 6
 			eq(f2.get_child_count(), 6, "Floor_2 should hold 4 belts + down opening (46,11) + up opening (41,11)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
@@ -393,6 +403,10 @@ func test_belt_preview_scene_builds() -> void:
 				ok(absf(belt_e.position.z - (11.0 - 24.0 + 0.5)) < 1e-4, "belt (33,11) z at cell centre")
 			if belt_2 != null:
 				eq((belt_2.get_node("Arrow") as Node3D).rotation, PrefabBase.dir_rotation(Protocol.DIR_EAST), "2F belt (42,11) arrow east")
+			var route_node := f1.get_node_or_null("NpcFloor_1_22_0") as Node3D
+			ok(route_node != null, "default NPC route tile NpcFloor_1_22_0 spawned on 1F")
+			if route_node != null:
+				eq(route_node.scene_file_path, "res://src/prefabs/retail/npc_walkway.tscn", "default NPC route uses npc_walkway prefab")
 			ok(f1.get_node_or_null("Splitter_1_38_11") != null, "splitter prefab on 1F")
 			ok(f1.get_node_or_null("Merger_1_38_14") != null, "merger prefab on 1F")
 			var b_up := f1.get_node_or_null("BridgeUp_1_37_13") as Node3D

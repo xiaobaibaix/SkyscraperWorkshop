@@ -29,6 +29,8 @@ extends Node3D
 ##   楼梯间 / 电梯要求有相邻楼层可承接。在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
 ## 命令行可加 `--street-demo`：在 1F 大厅南侧额外搭一条示例步行街（步行街地板 + 两排店铺 + 传送带进货 + 楼梯间/电梯），
 ##   默认关闭（不影响演示布局与测试）。
+## 默认 NPC 路线：belt_demo.json 的 npc_route 矩形列表会在开场自动铺成 1F 步行街地板（左右纵向主廊、两翼横向步行街、
+##   中部横向连廊与南侧中央通道，接主大门）；可在数据文件里调整矩形，之后仍可用 7 号工具继续铺设/拆除。
 ## 可建区域：当前预览不施加建造范围限制（reset_layout 不传 buildable 掩码），每层 80×48 网格内所有格都可建造，
 ##   包括初始大厅之外 / 退台切掉的位置（S1 仍保留可建掩码接口，后续需要时再按地图房间或地板单元启用）。
 ## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
@@ -792,6 +794,8 @@ func _build() -> void:
 			"dir": dir,
 			"meta": tile_meta,
 		})
+	# 默认 NPC 步行街路线（belt_demo.json 的 npc_route 矩形）：开场自动铺在 1F。
+	_queue_default_npc_route(demo_d)
 	# 可选示例步行街（--street-demo）：默认关闭，不影响普通演示布局与测试。
 	if _has_user_arg("--street-demo"):
 		_street_demo_tiles()
@@ -1507,6 +1511,48 @@ func _mark_handled() -> void:
 	var vp := get_viewport()
 	if vp != null:
 		vp.set_input_as_handled()
+
+# ============================================================================
+# 默认 NPC 步行街路线（belt_demo.json 的 npc_route）
+# ============================================================================
+
+## 按 npc_route 的矩形列表在对应楼层铺 TILE_NPC_FLOOR（矩形重叠处去重），入队并记入 _tiles。
+func _queue_default_npc_route(demo_d: Dictionary) -> void:
+	var route = demo_d.get("npc_route", [])
+	if not (route is Array):
+		return
+	var seen: Dictionary = {}
+	for r in route:
+		if not (r is Dictionary):
+			continue
+		var rd: Dictionary = r
+		var fl := int(rd.get("floor", 0))
+		var rect = rd.get("rect", null)
+		if not (rect is Array) or (rect as Array).size() < 4:
+			continue
+		var rx := int(rect[0])
+		var ry := int(rect[1])
+		var rw := int(rect[2])
+		var rh := int(rect[3])
+		if rw <= 0 or rh <= 0:
+			continue
+		for y in range(ry, ry + rh):
+			for x in range(rx, rx + rw):
+				if x < 0 or y < 0 or x >= _w or y >= _h:
+					continue
+				var key := Vector3i(fl, x, y)
+				if seen.has(key):
+					continue
+				seen[key] = true
+				var cell := Vector2i(x, y)
+				_tiles.append({"floor": fl, "cell": cell, "kind": Protocol.TILE_NPC_FLOOR, "dir": Protocol.DIR_NONE})
+				_world.queue_command(Protocol.CMD_PLACE_TILE, {
+					"floor": fl,
+					"cell": cell,
+					"kind": Protocol.TILE_NPC_FLOOR,
+					"dir": Protocol.DIR_NONE,
+					"meta": {},
+				})
 
 # ============================================================================
 # 可选示例步行街（--street-demo）：1F 大厅南侧 y=19..23，一条步行街 + 两排店铺 + 传送带进货 + 楼梯间/电梯
