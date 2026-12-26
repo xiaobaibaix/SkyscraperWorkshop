@@ -136,5 +136,5 @@ const EVT_NPC_REMOVED := &"npc_removed"
 const EVT_NPC_VISIT := &"npc_visit"
 
 # ---- 固定系统执行顺序（S 编号即模块编号）----
-const SYSTEM_ORDER := ["S10_day_cycle", "S6_workforce", "S4_production", "S3_vertical_belt", "S2_belt", "S7_retail", "S8_customer", "S5_recycle", "S9_economy", "S11_npc", "S1_grid"]
+const SYSTEM_ORDER := ["S10_day_cycle", "S6_workforce", "S4_production", "S3_vertical_belt", "S2_belt", "S7_retail", "S8_customer", "S5_recycle", "S9_economy", "S12_ai_npc", "S11_npc", "S1_grid"]
 # 说明：S1 Grid 的 step 只做延迟脏集合结算，放在末尾；命令应用阶段在全部 system 的 handle_command 中按序解析。

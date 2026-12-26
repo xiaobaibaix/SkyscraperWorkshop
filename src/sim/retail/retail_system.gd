@@ -361,7 +361,45 @@ func get_shop_state(floor: int, cell: Vector2i) -> Dictionary:
 		"capacity": int(rec["capacity"]),
 		"total": _shop_total(rec),
 		"stock": get_shop_stock(floor, cell),
+		"sold": int(rec.get("sold", 0)),
 	}
+
+## 全部店铺列表（供 AI NPC 决策：位置、售卖品类、库存、累计销量）。
+func get_shop_list() -> Array:
+	var keys: Array = _shops.keys()
+	keys.sort_custom(_key_sort_less)
+	var out: Array = []
+	for k in keys:
+		var rec: Dictionary = _shops[k]
+		var c: Vector2i = rec["cell"]
+		out.append({
+			"floor": int(rec["floor"]),
+			"cell": c,
+			"dir": int(rec["dir"]),
+			"shop_id": String(rec["shop_id"]),
+			"sells": (rec["sells"] as Array).duplicate(),
+			"capacity": int(rec["capacity"]),
+			"total": _shop_total(rec),
+			"stock": get_shop_stock(int(rec["floor"]), c),
+			"sold": int(rec.get("sold", 0)),
+		})
+	return out
+
+## 全部收银设施列表（AI NPC 结账用）。
+func get_checkout_list() -> Array:
+	var keys: Array = _checkouts.keys()
+	keys.sort_custom(_key_sort_less)
+	var out: Array = []
+	for k in keys:
+		var rec: Dictionary = _checkouts[k]
+		var c: Vector2i = rec["cell"]
+		out.append({
+			"floor": int(rec["floor"]),
+			"cell": c,
+			"kind": int(rec["kind"]),
+			"busy": bool(rec["busy"]),
+		})
+	return out
 
 ## 从店铺售卖 1 件 item_type（与货架 try_sell 相同的定价 / 临期 / 记账规则）。
 func try_sell_shop(floor: int, cell: Vector2i, item_type: String, near_expiry: bool = false) -> Dictionary:
@@ -397,6 +435,7 @@ func try_sell_shop(floor: int, cell: Vector2i, item_type: String, near_expiry: b
 			econ.record_sale(item_type, price, loss)
 		else:
 			econ.record_sale(item_type, price)
+	rec["sold"] = int(rec.get("sold", 0)) + 1
 	_emit(Protocol.EVT_SALE_MADE, {
 		"floor": floor,
 		"cell": rec["cell"],
@@ -528,6 +567,7 @@ func to_dict() -> Dictionary:
 			"dir": int(rec3["dir"]),
 			"shop_id": String(rec3["shop_id"]),
 			"stock": stock3_out,
+			"sold": int(rec3.get("sold", 0)),
 		})
 	return {
 		"version": SAVE_VERSION,
@@ -714,6 +754,11 @@ func from_dict(d: Dictionary) -> bool:
 			total3 += ids3.size()
 		if total3 > cap3:
 			return false
+		var sold3 := 0
+		if e3.has("sold"):
+			if not _is_num(e3["sold"]) or int(e3["sold"]) < 0:
+				return false
+			sold3 = int(e3["sold"])
 		new_shops[key3] = {
 			"floor": floor3,
 			"cell": Vector2i(cx3, cy3),
@@ -722,6 +767,7 @@ func from_dict(d: Dictionary) -> bool:
 			"capacity": cap3,
 			"sells": sells3,
 			"stock": stock3,
+			"sold": sold3,
 		}
 
 	_shelves = new_shelves
@@ -868,6 +914,7 @@ func _register_shop(floor: int, cell: Vector2i, shop_id: String, dir: int) -> vo
 		"capacity": cap,
 		"sells": sells,
 		"stock": {},
+		"sold": 0,
 	}
 
 func _remove_shop(key: Vector3i) -> void:

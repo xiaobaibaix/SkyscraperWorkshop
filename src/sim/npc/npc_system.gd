@@ -287,11 +287,16 @@ func _update_visits() -> void:
 func _try_spawn_visit(rec: Dictionary) -> bool:
 	if bool(rec.get("visiting", false)):
 		return false
-	var s8 = _get_system(S8_ID)
-	if s8 == null or not s8.has_method("request_spawn_for_npc"):
-		return false
-	var ok = s8.request_spawn_for_npc(int(rec.get("id", 0)), "")
-	if not bool(ok):
+	var ok := false
+	# 优先交给 S12 行为树 AI NPC 控制；没有 S12 时退回 S8 普通顾客生成接口
+	var s12 = _get_system("S12_ai_npc")
+	if s12 != null and s12.has_method("request_spawn_visit"):
+		ok = bool(s12.request_spawn_visit(int(rec.get("id", 0))))
+	else:
+		var s8 = _get_system(S8_ID)
+		if s8 != null and s8.has_method("request_spawn_for_npc"):
+			ok = bool(s8.request_spawn_for_npc(int(rec.get("id", 0)), ""))
+	if not ok:
 		return false
 	rec["visiting"] = true
 	_emit(Protocol.EVT_NPC_VISIT, {"npc_id": int(rec.get("id", 0)), "type": String(rec.get("type", ""))})

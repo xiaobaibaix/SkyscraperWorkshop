@@ -73,8 +73,7 @@ const PREFAB_ELEVATOR_CAR: PackedScene = preload("res://src/prefabs/retail/eleva
 const PREFAB_ELEVATOR_MACHINE_ROOM: PackedScene = preload("res://src/prefabs/retail/elevator_machine_room.tscn")
 const PREFAB_ENTRANCE: PackedScene = preload("res://src/prefabs/retail/entrance.tscn")
 const PREFAB_EXIT: PackedScene = preload("res://src/prefabs/retail/exit.tscn")
-const PREFAB_CUSTOMER: PackedScene = preload("res://src/prefabs/retail/customer.tscn")
-const PREFAB_NPC_SHOPPER: PackedScene = preload("res://src/prefabs/retail/npc_shopper.tscn")
+const PREFAB_AI_NPC: PackedScene = preload("res://src/prefabs/retail/ai_npc.tscn")
 const ROOF_LEVEL_COLOR := Color(0.25, 0.27, 0.34, 1.0)
 const PREFAB_MALL_WALL_1: PackedScene = preload("res://src/prefabs/mall/mall_wall_1.tscn")
 const PREFAB_MALL_WALL_2: PackedScene = preload("res://src/prefabs/mall/mall_wall_2.tscn")
@@ -173,9 +172,8 @@ const WARMUP_TICKS := 120
 const MAX_ITEMS := 256
 ## 电梯轿厢上下行速度（层/秒）；2.4 层/秒 ≈ 4 m/s，跨一层约 0.42 秒。
 const ELEVATOR_CAR_FLOORS_PER_SECOND := 2.4
-## 顾客/NPC 渲染对象池上限。
-const MAX_VISIBLE_CUSTOMERS := 128
-const MAX_VISIBLE_NPC_SHOPPERS := 32
+## AI NPC 渲染对象池上限（所有 NPC 共用同一个 ai_npc 预制体）。
+const MAX_VISIBLE_AI_NPCS := 64
 ## 垂直带物品沿立柱的显示高度（相对该格所在楼层的楼面）：从带面顶（0.36）上方起，上行由下到上、下行由上到下。
 const VERT_ITEM_BOTTOM := 0.46
 const VERT_ITEM_RISE := 1.0
@@ -236,14 +234,11 @@ var _elevator_cars_root: Node3D = null
 ## 电梯锚点 Vector2i -> {node, base_pos, dir, floor_y, target_floor}
 var _elevator_cars: Dictionary = {}
 var _floor_roots: Array[Node3D] = []
-## 顾客 / 购买 NPC 渲染对象池（挂在 BeltPreview 根下，不混进楼层节点）。
-var _customer_root: Node3D = null
-var _customer_nodes: Array[MeshInstance3D] = []
-var _customer_visible: int = 0
-var _npc_shopper_root: Node3D = null
-var _npc_shopper_nodes: Array[Node3D] = []
-var _npc_shopper_visible: int = 0
-var _customer_facing: Dictionary = {}
+## 行为树 AI NPC 渲染对象池（挂在 BeltPreview 根下，不混进楼层节点）。
+var _ai_npc_root: Node3D = null
+var _ai_npc_nodes: Array[Node3D] = []
+var _ai_npc_visible: int = 0
+var _ai_npc_facing: Dictionary = {}
 ## 商场楼体每层 Room 单元的 Floor 网格（用于给楼梯间开口所在的上一层楼板套挖洞材质）。
 var _floor_meshes: Dictionary = {}
 ## 每层挖洞 ShaderMaterial（按层复用）与替换前的原始材质 [[mesh, orig_mat], ...]。
@@ -392,7 +387,7 @@ func buy_npc(type: String = "shopper") -> bool:
 	else:
 		print("[belt_preview] 购买 NPC 失败：%s" % type)
 	_update_items()
-	_update_customers()
+	_update_ai_npcs()
 	_refresh_toolbar()
 	return ok
 
@@ -1304,6 +1299,13 @@ func _build() -> void:
 	var day_sys = _world.get_system("S10_day_cycle")
 	if day_sys != null and day_sys.has_method("from_dict"):
 		day_sys.from_dict({"day": 1, "phase": Protocol.PHASE_DAY, "phase_tick": 0, "day_ticks": 6000, "night_ticks": 6000, "tick_rate": 10})
+	# 预览场景的顾客/NPC 统一由 S12_ai_npc 行为树控制；关闭 S8 旧版按需求自动生成普通顾客
+	var s8_old = _world.get_system("S8_customer")
+	if s8_old != null and s8_old.has_method("set_auto_spawn"):
+		s8_old.call("set_auto_spawn", false)
+	var s12_ai = _world.get_system("S12_ai_npc")
+	if s12_ai != null and s12_ai.has_method("set_ambient_enabled"):
+		s12_ai.call("set_ambient_enabled", true)
 	# ---- 楼层网格重建：当前不施加建造范围限制（不传 buildable 掩码，整层 80×48 格都可建）----
 	var sizes: Array = []
 	for fi in _floors:
@@ -1433,24 +1435,16 @@ func _build_visuals() -> void:
 	_elevator_cars_root.name = "ElevatorCars"
 	add_child(_elevator_cars_root)
 	_elevator_cars.clear()
-	# 顾客 / 购买 NPC 渲染根
-	if _customer_root != null and is_instance_valid(_customer_root):
-		remove_child(_customer_root)
-		_customer_root.queue_free()
-	_customer_root = Node3D.new()
-	_customer_root.name = "Customers"
-	add_child(_customer_root)
-	_customer_nodes.clear()
-	_customer_visible = 0
-	if _npc_shopper_root != null and is_instance_valid(_npc_shopper_root):
-		remove_child(_npc_shopper_root)
-		_npc_shopper_root.queue_free()
-	_npc_shopper_root = Node3D.new()
-	_npc_shopper_root.name = "NpcShoppers"
-	add_child(_npc_shopper_root)
-	_npc_shopper_nodes.clear()
-	_npc_shopper_visible = 0
-	_customer_facing.clear()
+	# AI NPC 渲染根（所有 NPC 共用 ai_npc 预制体）
+	if _ai_npc_root != null and is_instance_valid(_ai_npc_root):
+		remove_child(_ai_npc_root)
+		_ai_npc_root.queue_free()
+	_ai_npc_root = Node3D.new()
+	_ai_npc_root.name = "AiNpcs"
+	add_child(_ai_npc_root)
+	_ai_npc_nodes.clear()
+	_ai_npc_visible = 0
+	_ai_npc_facing.clear()
 	_item_nodes.clear()
 	_item_visible = 0
 	_floor_roots.clear()
@@ -1932,7 +1926,7 @@ func _process(delta: float) -> void:
 			_tick_acc = 0.0
 	if stepped:
 		_update_items()
-	_update_customers()
+	_update_ai_npcs()
 
 func _step_sim() -> void:
 	_world.step()
@@ -2006,48 +2000,37 @@ func _update_items() -> void:
 			_item_nodes[j].visible = false
 	_item_visible = count
 
-func _ensure_customer_pools() -> void:
-	if _customer_nodes.is_empty() and _customer_root != null and is_instance_valid(_customer_root):
-		for _i in MAX_VISIBLE_CUSTOMERS:
-			var mi := PREFAB_CUSTOMER.instantiate() as MeshInstance3D
-			if mi == null:
-				break
-			mi.visible = false
-			_customer_root.add_child(mi)
-			_customer_nodes.append(mi)
-	if _npc_shopper_nodes.is_empty() and _npc_shopper_root != null and is_instance_valid(_npc_shopper_root):
-		for _i in MAX_VISIBLE_NPC_SHOPPERS:
-			var n := PREFAB_NPC_SHOPPER.instantiate() as Node3D
+func _ensure_ai_npc_pool() -> void:
+	if _ai_npc_nodes.is_empty() and _ai_npc_root != null and is_instance_valid(_ai_npc_root):
+		for _i in MAX_VISIBLE_AI_NPCS:
+			var n := PREFAB_AI_NPC.instantiate() as Node3D
 			if n == null:
 				break
 			n.visible = false
-			_npc_shopper_root.add_child(n)
-			_npc_shopper_nodes.append(n)
+			_ai_npc_root.add_child(n)
+			_ai_npc_nodes.append(n)
 
-## 渲染 S8 顾客与 S11 购买 NPC（带 npc_id 的顾客用 npc_shopper 预制体）。
-func _update_customers() -> void:
+## 渲染 S12_ai_npc 行为树 AI NPC（购买 NPC 与自动环境 NPC 使用同一预制体）。
+func _update_ai_npcs() -> void:
 	if _world == null:
 		return
-	var s8 = _world.get_system("S8_customer")
-	if s8 == null or not s8.has_method("get_customer_positions"):
-		for i in range(0, _customer_visible):
-			if i < _customer_nodes.size():
-				_customer_nodes[i].visible = false
-		for i in range(0, _npc_shopper_visible):
-			if i < _npc_shopper_nodes.size():
-				_npc_shopper_nodes[i].visible = false
-		_customer_visible = 0
-		_npc_shopper_visible = 0
+	var s12 = _world.get_system("S12_ai_npc")
+	if s12 == null or not s12.has_method("get_npc_positions"):
+		for i in range(0, _ai_npc_visible):
+			if i < _ai_npc_nodes.size():
+				_ai_npc_nodes[i].visible = false
+		_ai_npc_visible = 0
 		return
-	var raw = s8.get_customer_positions()
+	var raw = s12.get_npc_positions()
 	if not (raw is Array):
 		return
-	_ensure_customer_pools()
-	var c_count := 0
-	var n_count := 0
+	_ensure_ai_npc_pool()
+	var count := 0
 	for e in raw:
 		if not (e is Dictionary):
 			continue
+		if count >= _ai_npc_nodes.size():
+			break
 		var d: Dictionary = e
 		var f0 := float(int(d.get("floor", 0)))
 		var f1 := float(int(d.get("to_floor", int(d.get("floor", 0)))))
@@ -2055,39 +2038,24 @@ func _update_customers() -> void:
 		var px := float(d.get("x", 0.0)) - float(_w) * 0.5 + 0.5
 		var pz := float(d.get("y", 0.0)) - float(_h) * 0.5 + 0.5
 		var py := lerpf(f0, f1, pm) * _story
-		var npc_id := int(d.get("npc_id", 0))
+		var node: Node3D = _ai_npc_nodes[count]
+		count += 1
+		node.position = Vector3(px, py, pz)
+		node.visible = true
 		var idv := int(d.get("id", 0))
-		var prev = _customer_facing.get(idv, null)
-		if npc_id > 0:
-			if n_count >= _npc_shopper_nodes.size():
-				continue
-			var n: Node3D = _npc_shopper_nodes[n_count]
-			n_count += 1
-			n.position = Vector3(px, py, pz)
-			n.visible = true
-			if prev is Vector3:
-				var dx := px - (prev as Vector3).x
-				var dz := pz - (prev as Vector3).z
-				if dx * dx + dz * dz > 0.0004:
-					n.rotation.y = atan2(-dx, -dz)
-		else:
-			if c_count >= _customer_nodes.size():
-				continue
-			var mi: MeshInstance3D = _customer_nodes[c_count]
-			c_count += 1
-			mi.position = Vector3(px, py + 0.30, pz)
-			mi.visible = true
-		_customer_facing[idv] = Vector3(px, py, pz)
-	for i in range(c_count, _customer_visible):
-		if i < _customer_nodes.size():
-			_customer_nodes[i].visible = false
-	for i in range(n_count, _npc_shopper_visible):
-		if i < _npc_shopper_nodes.size():
-			_npc_shopper_nodes[i].visible = false
-	_customer_visible = c_count
-	_npc_shopper_visible = n_count
-	if _customer_facing.size() > 2000:
-		_customer_facing.clear()
+		var prev = _ai_npc_facing.get(idv, null)
+		if prev is Vector3:
+			var dx := px - (prev as Vector3).x
+			var dz := pz - (prev as Vector3).z
+			if dx * dx + dz * dz > 0.0004:
+				node.rotation.y = atan2(-dx, -dz)
+		_ai_npc_facing[idv] = Vector3(px, py, pz)
+	for i in range(count, _ai_npc_visible):
+		if i < _ai_npc_nodes.size():
+			_ai_npc_nodes[i].visible = false
+	_ai_npc_visible = count
+	if _ai_npc_facing.size() > 2000:
+		_ai_npc_facing.clear()
 
 func _raw_size(raw) -> int:
 	if raw is PackedInt32Array:

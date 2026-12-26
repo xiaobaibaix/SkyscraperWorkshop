@@ -9,7 +9,7 @@
       "upkeep_per_day": 2,
       "visits_per_day": 2,
       "max_owned": 12,
-      "prefab": "res://src/prefabs/retail/npc_shopper.tscn"
+      "prefab": "res://src/prefabs/retail/ai_npc.tscn"
     }
   ]
 }

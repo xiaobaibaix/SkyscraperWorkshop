@@ -88,6 +88,8 @@ var _last_phase: int = -1
 var _last_day: int = -1
 var _spawn_timer: float = -1.0  # < 0 表示当天尚未初始化到达计时
 var _day_ticks_cached: int = 0
+## 是否自动按需求生成普通顾客（默认 true；belt_preview 改用 S12 AI NPC 时会关闭）。
+var _auto_spawn_enabled: bool = true
 
 # 流场缓存
 var _flow_dirty: bool = true
@@ -120,6 +122,7 @@ func setup(world) -> void:
 	_last_day = -1
 	_spawn_timer = -1.0
 	_day_ticks_cached = 0
+	_auto_spawn_enabled = true
 	_flow_dirty = true
 	_flow_built = false
 	_layout_sig = ""
@@ -156,6 +159,111 @@ func step(_tick: int) -> void:
 ## 显式标记动线图需要重算（正常情况下由 S1 脏标记与几何签名自动触发）。
 func mark_layout_dirty() -> void:
 	_flow_dirty = true
+
+## 可供顾客/AI NPC 生成的入口点 [{floor, cell}]（入口格且能沿流场走到出口）。
+func get_spawn_points() -> Array:
+	_ensure_flow()
+	var out: Array = []
+	for gi in _spawn_nodes:
+		out.append({"floor": int(_node_floor[gi]), "cell": _node_cell(gi)})
+	return out
+
+## 全部出口点 [{floor, cell}]。
+func get_exit_points() -> Array:
+	_ensure_flow()
+	var out: Array = []
+	for gi in _kinds.size():
+		if int(_kinds[gi]) == Protocol.TILE_EXIT:
+			out.append({"floor": int(_node_floor[gi]), "cell": _node_cell(gi)})
+	return out
+
+func is_cell_walkable(floor: int, cell: Vector2i) -> bool:
+	_ensure_flow()
+	var gi := _node_index(floor, cell)
+	return gi >= 0 and int(_walkable[gi]) != 0
+
+## 任意两个可走格之间的最短路（BFS，含竖向楼梯/电梯边；不含起点，返回 [{floor, cell}, ...]）。
+func find_path(from_floor: int, from_cell: Vector2i, to_floor: int, to_cell: Vector2i) -> Array:
+	_ensure_flow()
+	var start := _node_index(from_floor, from_cell)
+	var goal := _node_index(to_floor, to_cell)
+	if start < 0 or goal < 0 or start == goal:
+		return []
+	if int(_walkable[start]) == 0 or int(_walkable[goal]) == 0:
+		return []
+	var total := _kinds.size()
+	var prev := PackedInt32Array()
+	prev.resize(total)
+	prev.fill(-1)
+	prev[start] = start
+	var queue: Array[int] = [start]
+	var head := 0
+	var found := false
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		if cur == goal:
+			found = true
+			break
+		var f := int(_node_floor[cur])
+		var sz: Vector2i = _floor_sizes[f]
+		var w := sz.x
+		var h := sz.y
+		var off := int(_floor_offsets[f])
+		var local := cur - off
+		@warning_ignore("integer_division")
+		var y := local / w
+		var x := local - y * w
+		if x > 0:
+			_path_push(off + local - 1, cur, prev, queue)
+		if x + 1 < w:
+			_path_push(off + local + 1, cur, prev, queue)
+		if y > 0:
+			_path_push(off + local - w, cur, prev, queue)
+		if y + 1 < h:
+			_path_push(off + local + w, cur, prev, queue)
+		var kcur := int(_kinds[cur])
+		for df in [-1, 1]:
+			var nf: int = f + int(df)
+			if nf < 0 or nf >= _floor_sizes.size():
+				continue
+			var nsz: Vector2i = _floor_sizes[nf]
+			if x >= nsz.x or y >= nsz.y:
+				continue
+			var ngi := int(_floor_offsets[nf]) + y * nsz.x + x
+			if int(_walkable[ngi]) == 0:
+				continue
+			if not _is_vertical_connector(kcur) and not _is_vertical_connector(int(_kinds[ngi])):
+				continue
+			_path_push(ngi, cur, prev, queue)
+		if kcur == Protocol.TILE_ELEVATOR:
+			for nf2 in _floor_sizes.size():
+				if nf2 == f:
+					continue
+				var nsz2: Vector2i = _floor_sizes[nf2]
+				if x >= nsz2.x or y >= nsz2.y:
+					continue
+				var ngi2 := int(_floor_offsets[nf2]) + y * nsz2.x + x
+				if int(_walkable[ngi2]) == 0 or int(_kinds[ngi2]) != Protocol.TILE_ELEVATOR:
+					continue
+				_path_push(ngi2, cur, prev, queue)
+	if not found:
+		return []
+	var rev: Array = []
+	var c := goal
+	while c != start:
+		rev.append({"floor": int(_node_floor[c]), "cell": _node_cell(c)})
+		c = int(prev[c])
+	rev.reverse()
+	return rev
+
+func _path_push(gi: int, from: int, prev: PackedInt32Array, queue: Array[int]) -> void:
+	if gi < 0 or gi >= _walkable.size():
+		return
+	if int(_walkable[gi]) == 0 or prev[gi] != -1:
+		return
+	prev[gi] = from
+	queue.append(gi)
 
 ## 某格是否为可走格（含越界/无效楼层返回 false）。
 func is_walkable(floor: int, cell: Vector2i) -> bool:
@@ -619,7 +727,15 @@ func _collect_demands() -> Array:
 			out.append([it, v])
 	return out
 
+func set_auto_spawn(enabled: bool) -> void:
+	_auto_spawn_enabled = enabled
+
+func is_auto_spawn_enabled() -> bool:
+	return _auto_spawn_enabled
+
 func _update_spawning() -> void:
+	if not _auto_spawn_enabled:
+		return
 	if _customers.size() >= MAX_CUSTOMERS:
 		return
 	var demands := _collect_demands()

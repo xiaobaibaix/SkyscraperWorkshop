@@ -31,6 +31,9 @@ func _s10(w):
 func _s11(w):
 	return w.get_system("S11_npc")
 
+func _s12(w):
+	return w.get_system("S12_ai_npc")
+
 ## 最小可用动线：入口 (2,4) → 步行街 (3,4)(4,4) → 出口 (5,4)。
 func _setup_flow(w) -> void:
 	var g = _grid(w)
@@ -41,6 +44,9 @@ func _setup_flow(w) -> void:
 	ok(g.place(0, Vector2i(5, 4), Protocol.TILE_EXIT, Protocol.DIR_NONE), "place exit")
 
 func _set_day(w, day_ticks: int = 120, night_ticks: int = 120) -> void:
+	var s12 = _s12(w)
+	if s12 != null and s12.has_method("set_ambient_enabled"):
+		s12.set_ambient_enabled(false)
 	var s10 = _s10(w)
 	ok(s10.from_dict({
 		"day": 1,
@@ -84,9 +90,9 @@ func test_npc_data_and_catalog() -> void:
 	eq(int(shopper.get("cost_growth", 0)), 10, "shopper cost growth 10")
 	eq(int(shopper.get("upkeep_per_day", 0)), 2, "shopper daily upkeep 2")
 	eq(int(shopper.get("visits_per_day", 0)), 2, "shopper visits per day 2")
-	ok(String(shopper.get("prefab", "")).ends_with("npc_shopper.tscn"), "shopper prefab path")
+	ok(String(shopper.get("prefab", "")).ends_with("ai_npc.tscn"), "shopper uses the unified ai_npc prefab")
 	var packed = load(String(shopper.get("prefab", "")))
-	ok(packed is PackedScene, "npc_shopper prefab loads")
+	ok(packed is PackedScene, "ai_npc prefab loads")
 
 	var w := _make_world()
 	var s11 = _s11(w)
@@ -118,14 +124,14 @@ func test_npc_buy_default_success_cost_cap_and_cash() -> void:
 	var bought := _events_of(evs, Protocol.EVT_NPC_BOUGHT)
 	eq(bought.size(), 1, "EVT_NPC_BOUGHT emitted")
 	eq(int((bought[0] as Dictionary)["payload"].get("cost", 0)), 60, "bought event carries cost")
-	# 白班购买立即光顾：S8 生成带 npc_id 的顾客
-	var s8 = _s8(w)
-	ok(s8.get_customer_count() >= 1, "daytime purchase immediately spawns a shopper visit")
+	# 白班购买立即光顾：S12 行为树 AI NPC 生成带 npc_id 的 NPC
+	var s12 = _s12(w)
+	ok(s12.get_npc_count() >= 1, "daytime purchase immediately spawns an AI NPC visit")
 	var found_npc_customer := false
-	for p in s8.get_customer_positions():
+	for p in s12.get_npc_positions():
 		if int((p as Dictionary).get("npc_id", 0)) == int(s11.get_owned_npcs()[0]["id"]):
 			found_npc_customer = true
-	ok(found_npc_customer, "spawned customer carries npc_id")
+	ok(found_npc_customer, "spawned AI NPC carries npc_id")
 	eq(s11.get_visiting_count(), 1, "owned NPC marked visiting")
 
 	# 连续购买到上限 12：价格 60,70,...,170；第 13 次被拒 max_owned
@@ -173,7 +179,7 @@ func test_npc_visits_leave_and_daily_upkeep() -> void:
 	w.step()
 	w.drain_events()
 	var s11 = _s11(w)
-	var s8 = _s8(w)
+	var s12 = _s12(w)
 	var econ = _s9(w)
 	w.queue_command(Protocol.CMD_BUY_NPC, {"type": "shopper"})
 	w.step()
@@ -309,14 +315,20 @@ func test_preview_default_shops_entrances_and_buy_npc_ui() -> void:
 	# 白班立即光顾 → 渲染出 NPC 顾客节点
 	var s11 = _s11(inst.get_world())
 	eq(s11.get_visiting_count(), 1, "purchased NPC visiting immediately")
-	var npc_root := inst.get_node_or_null("NpcShoppers") as Node3D
-	ok(npc_root != null and npc_root.get_child_count() > 0, "NpcShoppers pool exists")
+	var npc_root := inst.get_node_or_null("AiNpcs") as Node3D
+	ok(npc_root != null and npc_root.get_child_count() > 0, "AiNpcs pool exists")
 	var visible_shoppers := 0
 	if npc_root != null:
 		for ch in npc_root.get_children():
 			if ch is Node3D and (ch as Node3D).visible:
 				visible_shoppers += 1
-	eq(visible_shoppers, 1, "purchased shopper rendered in NpcShoppers pool")
+	ok(visible_shoppers >= 1, "purchased AI NPC rendered in AiNpcs pool (visible=%d)" % visible_shoppers)
+	var has_owned_visible := false
+	var owned_id := int(_s11(inst.get_world()).get_owned_npcs()[0]["id"])
+	for p in s11.get_npc_positions():
+		if int((p as Dictionary).get("npc_id", 0)) == owned_id:
+			has_owned_visible = true
+	ok(has_owned_visible, "purchased AI NPC is present in S12 with owned npc_id")
 	# 键盘 P 购买第二只，价格涨到 70
 	inst._input(_key_event(KEY_P))
 	eq(inst.get_npc_owned_count("shopper"), 2, "P key buys another shopper")
