@@ -21,6 +21,8 @@ extends Node3D
 ##   跨带可用 [ / ]（或 - / =）调整跨越格数 1..12（跨过几条带都行，桥下每格都能走平面带）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
+##   选中拆除（5/X）时同样支持按住左键拖拽连续拆除（沿路径补间，遇到建筑即拆，不会平移相机）；
+##   楼梯间（9）可用 R 旋转切换 2×3 / 3×2 朝向；
 ##   店铺为多格建筑（不同店铺面积/形状不同：面包店 2×2、吐司小铺 1×2、蛋糕店 L 形、甜品屋 3×2），
 ##   所有临街格正前方必须是步行街地板才能放置，旋转也要求新朝向仍临步行街；
 ##   楼梯间为 2×3 建筑，放置后会把上一层同 footprint 的楼板去掉（开口），电梯 1×1；
@@ -71,7 +73,7 @@ const TOOLS := {
 	"shop_cake": {"name": "蛋糕店", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "cake_shop"},
 	"shop_dessert": {"name": "甜品屋", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "dessert_shop"},
 	"shop_toast": {"name": "吐司小铺", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "toast_shop"},
-	"stairs": {"name": "楼梯间", "kind": Protocol.TILE_STAIRS, "dir": Protocol.DIR_NONE},
+	"stairs": {"name": "楼梯间", "kind": Protocol.TILE_STAIRS, "dir": Protocol.DIR_NORTH},
 	"elevator": {"name": "电梯", "kind": Protocol.TILE_ELEVATOR, "dir": Protocol.DIR_NONE},
 	"demolish": {"name": "拆除", "kind": -1, "dir": Protocol.DIR_NONE},
 }
@@ -186,6 +188,9 @@ var _press_active: bool = false
 ## 步行街地板连续拖拽铺设状态：按住左键时沿经过的格子逐格放置。
 var _painting: bool = false
 var _paint_last_cell: Vector2i = Vector2i(-1, -1)
+## 拆除连续拖拽状态：按住左键沿路径拆除遇到的建筑。
+var _demolishing: bool = false
+var _demolish_last_cell: Vector2i = Vector2i(-1, -1)
 var _hover_root: Node3D = null
 var _hover_node: Node3D = null
 var _hover_sig: String = ""
@@ -245,6 +250,7 @@ func select_tool(tool_id: String) -> void:
 		return
 	_current_tool = resolved
 	_end_paint()
+	_end_demolish()
 	if resolved != "":
 		_tool_dir = int((TOOLS[resolved] as Dictionary).get("dir", Protocol.DIR_EAST))
 		_bridge_span = 1
@@ -302,8 +308,11 @@ func get_tool_dir() -> int:
 func get_tool_dir_name() -> String:
 	if _current_tool == "":
 		return "—"
-	if int((TOOLS[_current_tool] as Dictionary).get("kind", -1)) == Protocol.TILE_VERTICAL_BELT:
+	var tk: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
+	if tk == Protocol.TILE_VERTICAL_BELT:
 		return "下" if _tool_dir == Protocol.VERT_DOWN else "上"
+	if tk == Protocol.TILE_STAIRS:
+		return "2×3" if (_tool_dir < 0 or _tool_dir % 2 == 0) else "3×2"
 	match _tool_dir:
 		Protocol.DIR_NORTH:
 			return "↑"
@@ -491,7 +500,8 @@ func _refresh_stair_openings() -> void:
 		if covered:
 			continue
 		var nm := "StairsOpening_%d_%d_%d" % [f + 1, anchor.x, anchor.y]
-		wanted[nm] = [f + 1, anchor]
+		var sdir := _stairs_dir(f, anchor, int(t.get("dir", 0)))
+		wanted[nm] = [f + 1, anchor, sdir]
 	for fi in _floor_roots.size():
 		var fr := _floor_roots[fi]
 		var kids := fr.get_children()
@@ -506,6 +516,7 @@ func _refresh_stair_openings() -> void:
 		var info: Array = wanted[nm]
 		var fa: int = int(info[0])
 		var anchor2: Vector2i = info[1]
+		var sdir2: int = int(info[2])
 		var fr2 := _floor_roots[fa]
 		if fr2.get_node_or_null(String(nm)) != null:
 			continue
@@ -513,7 +524,7 @@ func _refresh_stair_openings() -> void:
 		if node == null:
 			continue
 		node.name = String(nm)
-		node.position = _cell_local(anchor2)
+		_stairs_visual_transform(node, _cell_local(anchor2), sdir2)
 		fr2.add_child(node)
 
 # ---- 悬停预览（绿=可放 / 红=不可放；拆除只在有格子的位置显示红色方块） ----
@@ -615,6 +626,8 @@ func _set_hover(cell: Vector2i) -> void:
 	node.name = "Hover_" + _current_tool
 	var local := _cell_local(cell)
 	node.position = Vector3(local.x, float(f) * _story, local.z)
+	if kind == Protocol.TILE_STAIRS:
+		_stairs_visual_transform(node, node.position, dir)
 	_ensure_hover_root()
 	_hover_root.add_child(node)
 	_hover_node = node
@@ -873,7 +886,8 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 				sid = _grid_shop_id(floor_i, cell)
 			_spawn_shop(floor_i, cell, local_pos, dir, sid)
 		Protocol.TILE_STAIRS:
-			_spawn_plain(PREFAB_STAIRS, floor_i, local_pos, "Stairs_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+			var sdir := _stairs_dir(floor_i, cell, dir)
+			_spawn_stairs(floor_i, cell, local_pos, sdir)
 		Protocol.TILE_ELEVATOR:
 			_spawn_plain(PREFAB_ELEVATOR, floor_i, local_pos, "Elevator_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
 		Protocol.TILE_VERTICAL_BELT:
@@ -973,6 +987,41 @@ func _spawn_plain(packed: PackedScene, floor_i: int, local_pos: Vector3, node_na
 	node.position = local_pos
 	_floor_roots[floor_i].add_child(node)
 
+## 楼梯间方向：优先读 S1（楼梯间旋转后会更新 dir），否则用传入值；非法值按 0（2×3）。
+func _stairs_dir(floor_i: int, cell: Vector2i, fallback: int) -> int:
+	if _grid != null and _grid.has_method("get_dir"):
+		var gd = _grid.get_dir(floor_i, cell)
+		if gd is int or gd is float:
+			var d := int(gd)
+			if d >= 0 and d <= 3:
+				return d
+	if fallback >= 0 and fallback <= 3:
+		return fallback
+	return 0
+
+## 楼梯间 / 开口预制体都是 2×3 几何（锚点在左上角格中心）：偶数朝向直接用；
+## 奇数朝向（3×2）绕 Y 顺时针转 90°（yaw=-90°）并沿 +Z 平移 1 格，使旋转后的 3×2 包围盒仍以锚点为左上角。
+func _stairs_visual_transform(node: Node3D, anchor_local: Vector3, dir: int) -> void:
+	var d := dir
+	if d < 0 or d > 3:
+		d = 0
+	if d % 2 == 1:
+		node.position = anchor_local + Vector3(0.0, 0.0, 1.0)
+		node.rotation.y = -PI * 0.5
+	else:
+		node.position = anchor_local
+		node.rotation.y = 0.0
+
+func _spawn_stairs(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := PREFAB_STAIRS.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = "Stairs_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+	_stairs_visual_transform(node, local_pos, dir)
+	_floor_roots[floor_i].add_child(node)
+
 ## 店铺预制体：按店铺类型 configure（配色 / 陈列商品），根节点绕 Y 旋转到 dir 朝向（本地 +X = 店门方向）。
 func _shop_prefab(shop_id: String) -> PackedScene:
 	match shop_id:
@@ -1040,6 +1089,7 @@ func _process(delta: float) -> void:
 			_last_view_mode = vm
 			_last_view_floor = fi
 			_end_paint()
+			_end_demolish()
 			_clear_hover()
 	# 相机每帧都可能被拖拽平移 / 滚轮缩放 / WASD 移动：悬停预览按当前相机重新拾取，始终对准光标下的格子
 	# （否则相机动过之后预览会停在旧格子上，看起来是绿的、点下去却落在另一个格子上放不了）
@@ -1253,6 +1303,9 @@ func _input(event: InputEvent) -> void:
 		if _painting:
 			_paint_to_screen(_mouse_pos)
 			_mark_handled()
+		elif _demolishing:
+			_demolish_to_screen(_mouse_pos)
+			_mark_handled()
 		else:
 			_update_hover_from_mouse()
 	elif event is InputEventMouseButton:
@@ -1263,6 +1316,8 @@ func _input(event: InputEvent) -> void:
 		if mb.pressed:
 			if _begin_paint_from_screen(mb.position):
 				_mark_handled()
+			elif _begin_demolish_from_screen(mb.position):
+				_mark_handled()
 			else:
 				_press_active = true
 				_press_pos = mb.position
@@ -1271,6 +1326,13 @@ func _input(event: InputEvent) -> void:
 			_press_active = false
 			_mouse_pos = mb.position
 			_end_paint()
+			_update_hover_from_mouse()
+			_mark_handled()
+		elif _demolishing:
+			# 连续拆除结束：按下/拖动时已经处理过，不再触发单击逻辑
+			_press_active = false
+			_mouse_pos = mb.position
+			_end_demolish()
 			_update_hover_from_mouse()
 			_mark_handled()
 		elif _press_active:
@@ -1362,6 +1424,66 @@ func _grid_line_cells(from_cell: Vector2i, to_cell: Vector2i) -> Array[Vector2i]
 			err += dx
 			y0 += sy
 	return out
+
+## 开始连续拆除（屏幕坐标）：仅当当前工具是拆除且落在当前楼层网格内时返回 true。
+func _begin_demolish_from_screen(screen_pos: Vector2) -> bool:
+	if not _built or _current_tool != "demolish":
+		return false
+	var cell := _pick_cell(screen_pos)
+	if cell.x < 0:
+		return false
+	_mouse_pos = screen_pos
+	return _begin_demolish_cell(cell)
+
+## 开始连续拆除（格子坐标）：按下格若有建筑立即拆除，拖动时继续拆路径上的建筑。仅拆除工具可用。
+func _begin_demolish_cell(cell: Vector2i) -> bool:
+	if not _built or _grid == null or _current_tool != "demolish":
+		return false
+	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		return false
+	_demolishing = true
+	_press_active = false
+	_demolish_last_cell = cell
+	var f := _current_floor()
+	if int(_grid.get_kind(f, cell)) != Protocol.TILE_EMPTY:
+		if demolish_at(cell, f):
+			print("[belt_preview] 拆除 %dF (%d,%d)" % [f + 1, cell.x, cell.y])
+	_update_hover_from_mouse()
+	return true
+
+## 结束连续拆除（松开左键 / 切换工具 / 切换楼层视角 / 失去焦点）。
+func _end_demolish() -> void:
+	_demolishing = false
+	_demolish_last_cell = Vector2i(-1, -1)
+
+## 拖拽拆除到屏幕坐标：拾取当前楼层格子并补间拆除。
+func _demolish_to_screen(screen_pos: Vector2) -> void:
+	if not _demolishing:
+		return
+	var cell := _pick_cell(screen_pos)
+	if cell.x < 0:
+		return
+	_demolish_to_cell(cell)
+
+## 拖拽拆除到格子坐标：沿起点到目标格的直线逐格检查，遇到非空格就拆除（多格建筑拆任意格即拆整座）。
+func _demolish_to_cell(cell: Vector2i) -> void:
+	if not _demolishing or _grid == null or _current_tool != "demolish":
+		return
+	if cell.x < 0 or cell.y < 0 or cell.x >= _w or cell.y >= _h:
+		return
+	if cell != _demolish_last_cell:
+		var f := _current_floor()
+		for c in _grid_line_cells(_demolish_last_cell, cell):
+			if c == _demolish_last_cell:
+				continue
+			if c.x < 0 or c.y < 0 or c.x >= _w or c.y >= _h:
+				continue
+			if int(_grid.get_kind(f, c)) == Protocol.TILE_EMPTY:
+				continue
+			if demolish_at(c, f):
+				print("[belt_preview] 拆除 %dF (%d,%d)" % [f + 1, c.x, c.y])
+		_demolish_last_cell = cell
+	_update_hover_from_mouse()
 
 func _on_left_click(screen_pos: Vector2) -> void:
 	if _current_tool == "":
@@ -1472,6 +1594,7 @@ func _street_demo_feeds() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_end_paint()
+		_end_demolish()
 		_press_active = false
 
 func _read_json(path: String):

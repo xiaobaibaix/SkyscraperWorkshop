@@ -24,10 +24,11 @@ extends "res://src/sim/system_base.gd"
 ##     depth 沿朝向的反方向（depth 0 是紧邻步行街的前排）。所有「临街」格（depth 方向前方不在 footprint 内的格）
 ##     的前方 1 格必须是 NPC 步行街地板（can_place reason "needs_walkway"）；meta {"shop": "<shop_id>"} 指定店铺类型
 ##     （未知返回 "unknown_shop"）；旋转时整店绕锚点旋转并重新校验新 footprint 与临街面；
-##   - TILE_STAIRS：2×3 楼梯间（固定 footprint：anchor + (0..1, 0..2)），无方向；要求至少有一个相邻楼层（floor±1）
-##     的同 footprint 全部可建（否则 "no_adjacent_floor"）；放置后会把上一层同 footprint 的楼板去掉（openings 掩码
-##     = 1，is_stairwell_opening 查询；上层若有非楼梯建筑则拒绝 "occupied_above"）；openings 格不能放其它建筑
-##     （reason "stairwell_opening"），但允许放楼梯间续接竖井；拆除楼梯间时清除上一层对应 openings；
+##   - TILE_STAIRS：2×3 楼梯间，dir 为朝向（dir 偶数 = 2 宽×3 深，dir 奇数 = 3 宽×2 深；锚点始终是左上角格；
+##     传 DIR_NONE 时按 0 处理）；要求至少有一个相邻楼层（floor±1）的同 footprint 全部可建（否则 "no_adjacent_floor"）；
+##     放置后会把上一层同 footprint 的楼板去掉（openings 掩码 = 1，is_stairwell_opening 查询；上层若有非楼梯建筑则拒绝
+##     "occupied_above"）；openings 格不能放其它建筑（reason "stairwell_opening"），但允许放楼梯间续接竖井；
+##     旋转（_rotate_checked）会切换 2×3 ↔ 3×2 并重新校验本层与上层，同时更新上一层 openings；拆除楼梯间时清除上一层对应 openings；
 ##   - TILE_ELEVATOR：1×1 电梯，无方向；要求至少有一个相邻楼层存在且同格可建（否则 "no_adjacent_floor"），
 ##     供 S8 顾客流场做竖向连接。
 ## 事件约定：
@@ -51,6 +52,11 @@ const STAIRS_FOOTPRINT: Array[Vector2i] = [
 	Vector2i(0, 0), Vector2i(1, 0),
 	Vector2i(0, 1), Vector2i(1, 1),
 	Vector2i(0, 2), Vector2i(1, 2),
+]
+## 楼梯间旋转 90° 后的 3×2 footprint（宽 3 × 深 2）。
+const STAIRS_FOOTPRINT_3X2: Array[Vector2i] = [
+	Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
+	Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
 ]
 ## 店铺 footprint 缺失时的兜底（单格）。
 const DEFAULT_SHOP_FOOTPRINT: Array[Vector2i] = [Vector2i(0, 0)]
@@ -174,7 +180,10 @@ func get_stairs_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	if get_kind(floor, cell) != Protocol.TILE_STAIRS:
 		return []
 	var anchor := get_anchor(floor, cell)
-	return _stairs_cells_at(anchor)
+	var d := get_dir(floor, anchor)
+	if d < 0 or d > 3:
+		d = 0
+	return _stairs_cells_at(anchor, d)
 
 ## 该格是否是垂直带的「对应格」：下层有上行垂直带（UP 的上格），或上层有下行垂直带（DOWN 的下格）。
 ## 对应格是竖井穿过本层的位置，只能放垂直带（同向续接竖井），不能放其它建筑。
@@ -278,7 +287,11 @@ func get_dir(floor: int, cell: Vector2i) -> int:
 	if not _kind_has_dir(k):
 		return Protocol.DIR_NONE
 	var f: Dictionary = floors[floor]
-	return int(f["dir"][_index(floor, cell)])
+	var d := int(f["dir"][_index(floor, cell)])
+	# 旧存档 / 旧布局里无方向楼梯间可能存了 255（DIR_NONE 写入 PackedByteArray）：按默认朝向 0 处理
+	if k == Protocol.TILE_STAIRS and d > 3:
+		return Protocol.DIR_NORTH
+	return d
 
 func get_occupant(floor: int, cell: Vector2i) -> int:
 	if not in_bounds(floor, cell):
@@ -364,7 +377,9 @@ func get_anchor(floor: int, cell: Vector2i) -> Vector2i:
 		var tocc := get_occupant(floor, cell)
 		if tocc <= 0:
 			return cell
-		for off in STAIRS_FOOTPRINT:
+		var tdir := get_dir(floor, cell)
+		var toffs: Array[Vector2i] = STAIRS_FOOTPRINT_3X2 if (tdir >= 0 and tdir % 2 == 1) else STAIRS_FOOTPRINT
+		for off in toffs:
 			var ta: Vector2i = cell - off
 			if not in_bounds(floor, ta):
 				continue
@@ -403,7 +418,10 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 	if k == Protocol.TILE_STAIRS:
 		var t_anchor := get_anchor(floor, cell)
 		var t_occ := get_occupant(floor, cell)
-		for c in _stairs_cells_at(t_anchor):
+		var t_dir := get_dir(floor, t_anchor)
+		if t_dir < 0 or t_dir > 3:
+			t_dir = 0
+		for c in _stairs_cells_at(t_anchor, t_dir):
 			if in_bounds(floor, c) and get_kind(floor, c) == Protocol.TILE_STAIRS and get_occupant(floor, c) == t_occ:
 				out.append(c)
 		if out.is_empty():
@@ -486,6 +504,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "invalid_direction"}
 	elif kind == Protocol.TILE_VERTICAL_BELT:
 		if dir != Protocol.VERT_UP and dir != Protocol.VERT_DOWN:
+			return {"ok": false, "reason": "invalid_direction"}
+	elif kind == Protocol.TILE_STAIRS:
+		if dir != Protocol.DIR_NONE and (dir < Protocol.DIR_NORTH or dir > Protocol.DIR_WEST):
 			return {"ok": false, "reason": "invalid_direction"}
 	if not in_bounds(floor, cell):
 		return {"ok": false, "reason": "out_of_bounds"}
@@ -578,8 +599,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			if not in_bounds(floor, fc) or get_kind(floor, fc) != Protocol.TILE_NPC_FLOOR:
 				return {"ok": false, "reason": "needs_walkway"}
 	elif kind == Protocol.TILE_STAIRS:
-		# 2×3 楼梯间：本层 footprint 全部可放；至少一个相邻楼层可承接；上层若存在则需能去掉楼板且没有非楼梯建筑
-		var tcells := _stairs_cells_at(cell)
+		# 2×3 / 3×2 楼梯间：本层 footprint 全部可放；至少一个相邻楼层可承接；上层若存在则需能去掉楼板且没有非楼梯建筑
+		var t_dir: int = dir if (dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST) else Protocol.DIR_NORTH
+		var tcells := _stairs_cells_at(cell, t_dir)
 		var twhy := _check_footprint_cells(floor, tcells, kind)
 		if twhy != "":
 			return {"ok": false, "reason": twhy}
@@ -961,7 +983,7 @@ func _apply_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Diction
 	elif kind == Protocol.TILE_SHOP:
 		cells = _shop_cells_at(cell, stored_dir, _shop_id_from_meta(meta))
 	elif kind == Protocol.TILE_STAIRS:
-		cells = _stairs_cells_at(cell)
+		cells = _stairs_cells_at(cell, stored_dir)
 	for c in cells:
 		var i := c.y * w + c.x
 		kind_p[i] = kind
@@ -1096,6 +1118,66 @@ func _rotate_checked(floor: int, cell: Vector2i) -> String:
 			"kind": k,
 			"dir": s_nd,
 			"meta": _stored_meta(floor, s_anchor).duplicate(true),
+		})
+		return ""
+	if k == Protocol.TILE_STAIRS:
+		# 楼梯间旋转：2×3 ↔ 3×2，绕锚点（左上角）切换并更新上一层 openings
+		var t_anchor := get_anchor(floor, cell)
+		var t_cur := get_dir(floor, t_anchor)
+		if t_cur < 0 or t_cur > 3:
+			t_cur = Protocol.DIR_NORTH
+		var t_nd := (t_cur + 1) % 4
+		var t_occ := get_occupant(floor, t_anchor)
+		var t_old := _stairs_cells_at(t_anchor, t_cur)
+		var t_new := _stairs_cells_at(t_anchor, t_nd)
+		var t_why := _check_footprint_cells(floor, t_new, k, t_occ)
+		if t_why != "":
+			return t_why
+		var t_has_adj := false
+		for df in [-1, 1]:
+			var taf: int = floor + int(df)
+			if _valid_floor(taf) and _cells_all_buildable(taf, t_new):
+				t_has_adj = true
+				break
+		if not t_has_adj:
+			return "no_adjacent_floor"
+		if _valid_floor(floor + 1):
+			if not _cells_all_in_bounds(floor + 1, t_new):
+				return "out_of_bounds"
+			if not _cells_all_buildable(floor + 1, t_new):
+				return "not_buildable"
+			for uc in t_new:
+				var uk := get_kind(floor + 1, uc)
+				if uk != Protocol.TILE_EMPTY and uk != Protocol.TILE_STAIRS:
+					return "occupied_above"
+		var t_kind_p: PackedByteArray = f["kind"]
+		var t_occ_p: PackedInt32Array = f["occupant"]
+		for oc in t_old:
+			if in_bounds(floor, oc):
+				var oi: int = oc.y * w + oc.x
+				if t_kind_p[oi] == Protocol.TILE_STAIRS and t_occ_p[oi] == t_occ:
+					t_kind_p[oi] = Protocol.TILE_EMPTY
+					dir_p[oi] = 0
+					t_occ_p[oi] = 0
+		for nc in t_new:
+			var ni: int = nc.y * w + nc.x
+			t_kind_p[ni] = Protocol.TILE_STAIRS
+			dir_p[ni] = t_nd
+			t_occ_p[ni] = t_occ
+		f["kind"] = t_kind_p
+		f["dir"] = dir_p
+		f["occupant"] = t_occ_p
+		_mark_dirty(floor)
+		if _valid_floor(floor + 1):
+			_set_openings(floor + 1, t_old, 0)
+			_set_openings(floor + 1, t_new, 1)
+			_mark_dirty(floor + 1)
+		_emit(Protocol.EVT_TILE_PLACED, {
+			"floor": floor,
+			"cell": t_anchor,
+			"kind": k,
+			"dir": t_nd,
+			"meta": _stored_meta(floor, t_anchor).duplicate(true),
 		})
 		return ""
 	var cur2d := get_dir(floor, cell)
@@ -1582,9 +1664,10 @@ func _shop_frontage_at(anchor: Vector2i, dir: int, shop_id: String) -> Array[Vec
 		front_local.append(q)
 	return _footprint_world(anchor, dir, front_local)
 
-func _stairs_cells_at(anchor: Vector2i) -> Array[Vector2i]:
+func _stairs_cells_at(anchor: Vector2i, dir: int = 0) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	for off in STAIRS_FOOTPRINT:
+	var offs: Array[Vector2i] = STAIRS_FOOTPRINT_3X2 if (dir >= 0 and dir % 2 == 1) else STAIRS_FOOTPRINT
+	for off in offs:
 		out.append(anchor + off)
 	return out
 
@@ -1635,12 +1718,16 @@ func _needs_2d_dir(kind: int) -> bool:
 	return false
 
 func _kind_has_dir(kind: int) -> bool:
-	return _needs_2d_dir(kind) or kind == Protocol.TILE_VERTICAL_BELT
+	return _needs_2d_dir(kind) or kind == Protocol.TILE_VERTICAL_BELT or kind == Protocol.TILE_STAIRS
 
 func _is_rotatable(kind: int) -> bool:
 	return _kind_has_dir(kind)
 
 func _normalize_dir(kind: int, dir: int) -> int:
+	if kind == Protocol.TILE_STAIRS:
+		if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+			return dir
+		return Protocol.DIR_NORTH
 	if _kind_has_dir(kind):
 		return dir
 	return Protocol.DIR_NONE

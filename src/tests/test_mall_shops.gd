@@ -305,12 +305,37 @@ func test_grid_npc_floor_shop_stairs_elevator_rules() -> void:
 	var tcells: Array[Vector2i] = g.get_cells(0, Vector2i(5, 8))
 	eq(tcells.size(), 6, "stairs occupies 2x3 = 6 cells")
 	eq(g.get_anchor(0, Vector2i(5, 8)), Vector2i(4, 6), "stairs anchor resolves from bottom-right cell")
-	eq(g.get_dir(0, Vector2i(4, 6)), Protocol.DIR_NONE, "stairs no dir")
-	not_ok(g.rotate(0, Vector2i(4, 6)), "stairs not rotatable")
+	eq(g.get_dir(0, Vector2i(4, 6)), Protocol.DIR_NORTH, "stairs DIR_NONE normalizes to default dir 0 (2x3)")
 	for tc in tcells:
 		ok(g.is_stairwell_opening(1, tc), "floor 1 %s floor removed above stairs" % str(tc))
 		eq(g.get_kind(1, tc), Protocol.TILE_EMPTY, "floor 1 %s stays empty kind (opening)" % str(tc))
 	eq(g.is_stairwell_opening(1, Vector2i(6, 6)), false, "neighbor cell not opened")
+	# 旋转：2×3 (dir 0) → 3×2 (dir 1)，锚点不变，本层与上一层 footprint 都切换
+	ok(g.rotate(0, Vector2i(5, 8)), "stairs rotate to 3x2")
+	eq(g.get_dir(0, Vector2i(4, 6)), Protocol.DIR_EAST, "stairs rotated dir 1")
+	eq(g.get_kind(0, Vector2i(6, 6)), Protocol.TILE_STAIRS, "3x2 footprint reaches (6,6)")
+	eq(g.get_kind(0, Vector2i(6, 7)), Protocol.TILE_STAIRS, "3x2 footprint reaches (6,7)")
+	eq(g.get_kind(0, Vector2i(4, 8)), Protocol.TILE_EMPTY, "old 2x3 bottom cell (4,8) cleared")
+	eq(g.get_kind(0, Vector2i(5, 8)), Protocol.TILE_EMPTY, "old 2x3 bottom cell (5,8) cleared")
+	eq(g.get_cells(0, Vector2i(6, 7)).size(), 6, "rotated stairs still occupies 6 cells")
+	eq(g.get_anchor(0, Vector2i(6, 7)), Vector2i(4, 6), "rotated stairs anchor from bottom-right cell")
+	ok(g.is_stairwell_opening(1, Vector2i(6, 7)), "floor 1 (6,7) opened after rotation")
+	ok(not g.is_stairwell_opening(1, Vector2i(4, 8)), "floor 1 (4,8) restored after rotation")
+	ok(not g.is_stairwell_opening(1, Vector2i(5, 8)), "floor 1 (5,8) restored after rotation")
+	# 再转回 2×3 (dir 2)
+	ok(g.rotate(0, Vector2i(4, 6)), "stairs rotate back to 2x3")
+	eq(g.get_dir(0, Vector2i(4, 6)), Protocol.DIR_SOUTH, "stairs rotated dir 2")
+	eq(g.get_kind(0, Vector2i(6, 6)), Protocol.TILE_EMPTY, "3x2-only cell (6,6) cleared")
+	eq(g.get_kind(0, Vector2i(5, 8)), Protocol.TILE_STAIRS, "2x3 bottom cell (5,8) restored")
+	ok(g.is_stairwell_opening(1, Vector2i(5, 8)), "floor 1 (5,8) opened again")
+	ok(not g.is_stairwell_opening(1, Vector2i(6, 7)), "floor 1 (6,7) restored again")
+	# 旋转被上层建筑阻挡：floor 1 (6,6) 放传送带后，转到 3×2 会压到它 → occupied_above，保持 2×3
+	ok(g.place(1, Vector2i(6, 6), Protocol.TILE_BELT, Protocol.DIR_EAST), "belt above new footprint cell")
+	not_ok(g.rotate(0, Vector2i(4, 6)), "stairs rotation blocked by building above")
+	eq(g.get_dir(0, Vector2i(4, 6)), Protocol.DIR_SOUTH, "dir unchanged after rejected rotation")
+	eq(g.get_kind(0, Vector2i(4, 8)), Protocol.TILE_STAIRS, "footprint unchanged after rejected rotation")
+	ok(g.remove(1, Vector2i(6, 6)), "remove floor 1 belt")
+	# 开口格：非楼梯建筑被拒，楼梯间可续接
 	eq(String(g.can_place(1, Vector2i(4, 6), Protocol.TILE_BELT, Protocol.DIR_EAST, {}).get("reason", "")), "stairwell_opening", "non-stairs blocked on stairwell opening")
 	ok(bool(g.can_place(1, Vector2i(4, 6), Protocol.TILE_STAIRS, Protocol.DIR_NONE, {}).get("ok", false)), "stairs can continue through the opening")
 	ok(g.place(1, Vector2i(4, 6), Protocol.TILE_STAIRS, Protocol.DIR_NONE), "stairs continuation places on floor 1")
@@ -825,4 +850,134 @@ func test_belt_preview_npc_floor_drag_paint() -> void:
 	for x in [65, 66, 67]:
 		ok(inst.demolish_at(Vector2i(x, 30), 1), "cleanup floor (%d,30)" % x)
 	eq(inst.get_tile_count(), count0, "tile count restored after drag paint cleanup")
+	inst.free()
+
+# ---------------------------------------------------------------------------
+# belt_preview 楼梯间旋转 / 拆除连续拖拽
+# ---------------------------------------------------------------------------
+
+func test_belt_preview_stairs_rotation() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f2 := root3.get_node("Floor_2") as Node3D
+	var f3 := root3.get_node("Floor_3") as Node3D
+	var count0: int = inst.get_tile_count()
+	inst._mall._floor_index = 1
+	# 默认 2×3，按 R 旋转为 3×2
+	inst.select_tool("stairs")
+	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "stairs default dir 0")
+	eq(inst.get_tool_dir_name(), "2×3", "stairs default orientation label")
+	inst.rotate_tool()
+	eq(inst.get_tool_dir(), Protocol.DIR_EAST, "R rotates stairs dir to 1")
+	eq(inst.get_tool_dir_name(), "3×2", "stairs rotated orientation label")
+	# 悬停预览也按 3×2 旋转 + 平移
+	inst._set_hover(Vector2i(60, 30))
+	ok(inst.is_hover_valid(), "rotated stairs hover valid")
+	var hr := inst.get_node_or_null("HoverPreview") as Node3D
+	var hn := hr.get_node_or_null("Hover_stairs") as Node3D if hr != null else null
+	ok(hn != null, "Hover_stairs exists")
+	if hn != null:
+		ok(absf(hn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 stairs hover yaw -90°, got %.3f" % hn.rotation.y)
+		ok(absf(hn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs hover shifted +1 z, got %.3f" % hn.position.z)
+	# 放置旋转后的 3×2 楼梯间：锚点 (60,30) → 占 x=60..62, y=30..31
+	ok(inst.place_at(Vector2i(60, 30)), "3x2 stairs place on 2F")
+	eq(grid.get_dir(1, Vector2i(60, 30)), Protocol.DIR_EAST, "grid stores stairs dir 1")
+	var cells: Array[Vector2i] = grid.get_cells(1, Vector2i(60, 30))
+	eq(cells.size(), 6, "rotated stairs occupies 6 cells")
+	ok(cells.has(Vector2i(62, 31)), "3x2 footprint reaches (62,31)")
+	ok(not cells.has(Vector2i(60, 32)), "2x3-only cell (60,32) not part of rotated stairs")
+	var sn := f2.get_node_or_null("Stairs_2_60_30") as Node3D
+	ok(sn != null, "Stairs_2_60_30 spawned")
+	if sn != null:
+		ok(absf(sn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 stairs node yaw -90°, got %.3f" % sn.rotation.y)
+		ok(absf(sn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 stairs node shifted +1 z")
+	var opn := f3.get_node_or_null("StairsOpening_2_60_30") as Node3D
+	ok(opn != null, "rotated opening node on Floor_3")
+	if opn != null:
+		ok(absf(opn.rotation.y - (-PI * 0.5)) < 1e-4, "3x2 opening node yaw -90°")
+		ok(absf(opn.position.z - ((30.0 - 24.0 + 0.5) + 1.0)) < 1e-4, "3x2 opening node shifted +1 z")
+	for c in cells:
+		ok(grid.is_stairwell_opening(2, c), "floor above %s opened" % str(c))
+	ok(not grid.is_stairwell_opening(2, Vector2i(60, 32)), "floor above (60,32) not opened")
+	# 重选工具复位为默认 2×3
+	inst.select_tool("stairs")
+	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "reselecting stairs resets dir 0")
+	# 拆除并清理
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(62, 31), 1), "demolish rotated stairs via far cell")
+	ok(f2.get_node_or_null("Stairs_2_60_30") == null, "rotated stairs node removed")
+	ok(f3.get_node_or_null("StairsOpening_2_60_30") == null, "rotated opening node removed")
+	eq(inst.get_tile_count(), count0, "tile count restored")
+	inst.free()
+
+func test_belt_preview_demolish_drag() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	var root3: Node3D = inst.get_belt_root()
+	var f2 := root3.get_node("Floor_2") as Node3D
+	var count0: int = inst.get_tile_count()
+	inst._mall._floor_index = 1
+	# 先铺 5 格步行街地板 (60..64,30)
+	inst.select_tool("npc_floor")
+	for x in range(60, 65):
+		ok(inst.place_at(Vector2i(x, 30)), "place floor (%d,30)" % x)
+	eq(inst.get_tile_count(), count0 + 5, "5 floor tiles placed")
+	# 非拆除工具不能开始连续拆除
+	not_ok(inst._begin_demolish_cell(Vector2i(60, 30)), "npc_floor tool cannot start demolish drag")
+	not_ok(inst._demolishing, "demolishing stays off")
+	# 拆除长按拖拽：按下 (60,30) 立即拆，拖到 (64,30) 拆完整条
+	inst.select_tool("demolish")
+	ok(inst._begin_demolish_cell(Vector2i(60, 30)), "demolish press starts drag")
+	ok(inst._demolishing, "demolishing active")
+	eq(int(grid.get_kind(1, Vector2i(60, 30))), Protocol.TILE_EMPTY, "press cell demolished immediately")
+	ok(f2.get_node_or_null("NpcFloor_2_60_30") == null, "press cell visual removed")
+	inst._demolish_to_cell(Vector2i(64, 30))
+	for x in range(60, 65):
+		eq(int(grid.get_kind(1, Vector2i(x, 30))), Protocol.TILE_EMPTY, "drag demolished (%d,30)" % x)
+		ok(f2.get_node_or_null("NpcFloor_2_%d_30" % x) == null, "visual removed (%d,30)" % x)
+	eq(inst.get_tile_count(), count0, "horizontal demolish drag removed all 5 tiles")
+	inst._end_demolish()
+	not_ok(inst._demolishing, "end demolish clears state")
+	# 结束拖拽后再拖动不会拆
+	inst.select_tool("npc_floor")
+	ok(inst.place_at(Vector2i(68, 30)), "place floor (68,30)")
+	inst.select_tool("demolish")
+	inst._demolish_to_cell(Vector2i(68, 30))
+	eq(int(grid.get_kind(1, Vector2i(68, 30))), Protocol.TILE_NPC_FLOOR, "demolish after release is a no-op")
+	ok(inst.demolish_at(Vector2i(68, 30), 1), "cleanup floor (68,30)")
+	eq(inst.get_tile_count(), count0, "tile count back after cleanup")
+
+	# 拖拽拆除多格店铺：2F 步行街 (60,36)(61,36)，面包店 2×2 锚点 (61,35) 朝南 → 占 (61,35)(60,35)(61,34)(60,34)
+	inst.select_tool("npc_floor")
+	ok(inst.place_at(Vector2i(60, 36)), "walkway (60,36)")
+	ok(inst.place_at(Vector2i(61, 36)), "walkway (61,36)")
+	inst.select_tool("shop_bakery")
+	inst.rotate_tool()  # east -> south
+	ok(inst.place_at(Vector2i(61, 35)), "bakery places for demolish drag test")
+	ok(f2.get_node_or_null("Shop_2_61_35") != null, "bakery node spawned")
+	eq(inst.get_tile_count(), count0 + 3, "2 walkway + 1 shop")
+	inst.select_tool("demolish")
+	ok(inst._begin_demolish_cell(Vector2i(59, 35)), "demolish drag starts left of shop")
+	inst._demolish_to_cell(Vector2i(62, 35))
+	ok(f2.get_node_or_null("Shop_2_61_35") == null, "multi-cell shop removed by drag")
+	for c in [Vector2i(61, 35), Vector2i(60, 35), Vector2i(61, 34), Vector2i(60, 34)]:
+		eq(int(grid.get_kind(1, c)), Protocol.TILE_EMPTY, "shop footprint cell %s cleared" % str(c))
+	inst._end_demolish()
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(60, 36), 1), "cleanup walkway (60,36)")
+	ok(inst.demolish_at(Vector2i(61, 36), 1), "cleanup walkway (61,36)")
+	eq(inst.get_tile_count(), count0, "tile count restored after multi-cell demolish drag")
 	inst.free()
