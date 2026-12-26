@@ -2,9 +2,10 @@ extends Node3D
 ## 传送带演示场景脚本（场景：src/scenes/belt_preview.tscn；布局数据：src/data/belt_demo.json）。
 ##
 ## 在新商场楼体（子节点 MallMap = mall_map_preview.tscn 的实例，负责相机与楼层切换）里，
-## 用现有模拟系统（S1 Grid + S2 Belt + S3 VerticalBelt）跑一条跨层传送带闭环，并按模拟状态
-## 实例化 logistics/ 下的预制体（belt / splitter / merger / vertical_belt_tall / vertical_belt_hole / item）。
-## 单层水平带、跨层上行/下行垂直带、分流器、合流器都走同一套模拟与预制体。
+## 用现有模拟系统（S1 Grid + S2 Belt + S3 VerticalBelt + S4 Production）跑一条跨层传送带闭环，并按模拟状态
+## 实例化 logistics/ 下的预制体（belt / splitter / merger / vertical_belt_tall / vertical_belt_hole / item /
+## machine / source / farm）。单层水平带、跨层上行/下行垂直带、分流器、合流器、进货口、机器、2×2 微型农田都走同一套模拟与预制体。
+## 1F 左上角（x=16..19, y=0..8）是真实食物流水线：进货口出麦种 → 传送带 → 2×2 农田 → 磨粉机 → 和面机 → 面包炉 → 面包店。
 ##
 ## 坐标：与 mall_map.json 相同，cell (x, y) → 世界 (x - w/2 + 0.5, floor * story_height, y - h/2 + 0.5)；
 ## 楼层号 0 起（0 = 1F），尺寸与层高取自 mall_map.json（80×48、10 层、层高 1.68）。
@@ -18,6 +19,7 @@ extends Node3D
 ## 操作（相机/楼层键由 MallMap 脚本处理）：F 鸟瞰/楼层俯视，Q/E 切层，滚轮缩放，拖拽平移/环绕；
 ## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  6 跨带  5/X 拆除  R 旋转（垂直带切换上/下）
 ##   7 步行街地板  8 店铺（面包店；T 切换店铺类型：面包店→蛋糕店→甜品屋→吐司小铺）  9 楼梯间  L 电梯
+##   进货口(J) / 农田(U, 2×2 多格机器) / 磨粉机(I) / 和面机(O) / 面包炉(Y) / 蛋糕炉(M)：走 S4 真实生产（进货口出麦种，1 币/颗）
 ##   跨带可用 [ / ]（或 - / =）调整跨越格数 1..12（跨过几条带都行，桥下每格都能走平面带）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
@@ -57,6 +59,9 @@ const PREFAB_BRIDGE_RAMP_DOWN: PackedScene = preload("res://src/prefabs/logistic
 const PREFAB_VERTICAL_BELT_TALL: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_tall.tscn")
 const PREFAB_VERTICAL_BELT_HOLE: PackedScene = preload("res://src/prefabs/logistics/vertical_belt_hole.tscn")
 const PREFAB_ITEM: PackedScene = preload("res://src/prefabs/logistics/item.tscn")
+const PREFAB_MACHINE: PackedScene = preload("res://src/prefabs/logistics/machine.tscn")
+const PREFAB_SOURCE: PackedScene = preload("res://src/prefabs/logistics/source.tscn")
+const PREFAB_FARM: PackedScene = preload("res://src/prefabs/logistics/farm.tscn")
 const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/logistics/hover_demolish.tscn")
 const PREFAB_NPC_WALKWAY: PackedScene = preload("res://src/prefabs/retail/npc_walkway.tscn")
 const PREFAB_SHOP: PackedScene = preload("res://src/prefabs/retail/shop.tscn")
@@ -92,6 +97,12 @@ const TOOLS := {
 	"vertical_belt": {"name": "垂直带", "kind": Protocol.TILE_VERTICAL_BELT, "dir": Protocol.VERT_UP},
 	"bridge_belt": {"name": "跨带", "kind": Protocol.TILE_BRIDGE_BELT, "dir": Protocol.DIR_EAST},
 	"npc_floor": {"name": "步行街地板", "kind": Protocol.TILE_NPC_FLOOR, "dir": Protocol.DIR_NONE},
+	"source": {"name": "进货口", "kind": Protocol.TILE_SOURCE, "dir": Protocol.DIR_EAST},
+	"farm": {"name": "农田", "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "machine": "farm"},
+	"mill": {"name": "磨粉机", "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "machine": "mill"},
+	"kneader": {"name": "和面机", "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "machine": "kneader"},
+	"bread_oven": {"name": "面包炉", "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "machine": "bread_oven"},
+	"cake_oven": {"name": "蛋糕炉", "kind": Protocol.TILE_MACHINE, "dir": Protocol.DIR_EAST, "machine": "cake_oven"},
 	"shop_bakery": {"name": "面包店", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "bakery"},
 	"shop_cake": {"name": "蛋糕店", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "cake_shop"},
 	"shop_dessert": {"name": "甜品屋", "kind": Protocol.TILE_SHOP, "dir": Protocol.DIR_EAST, "shop": "dessert_shop"},
@@ -109,7 +120,7 @@ const TOOLS := {
 ## 店铺工具循环顺序（按 T 切换）。
 const SHOP_TOOL_ORDER := ["shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]
 ## 工具栏 UI 里的工具顺序与每个按钮上标注的快捷键。
-const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
+const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "source", "farm", "mill", "kneader", "bread_oven", "cake_oven", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 const TOOL_HOTKEYS := {
 	"belt": "1",
 	"splitter": "2",
@@ -117,6 +128,12 @@ const TOOL_HOTKEYS := {
 	"vertical_belt": "4",
 	"bridge_belt": "6",
 	"npc_floor": "7",
+	"source": "J",
+	"farm": "U",
+	"mill": "I",
+	"kneader": "O",
+	"bread_oven": "Y",
+	"cake_oven": "M",
 	"shop_bakery": "8",
 	"shop_cake": "T",
 	"shop_dessert": "T",
@@ -134,6 +151,9 @@ const TOOL_HOTKEYS := {
 ## select_tool 的别名（方便快捷键/脚本使用直观名称）。
 const TOOL_ALIASES := {
 	"walkway": "npc_floor",
+	"seed_source": "source",
+	"mini_farm": "farm",
+	"农田": "farm",
 	"npc_walkway": "npc_floor",
 	"pedestrian_floor": "npc_floor",
 	"npc_floor_tile": "npc_floor",
@@ -189,6 +209,7 @@ const MAX_BRIDGE_SPAN := 12
 const ITEM_ABOVE_DECK := 0.20
 ## 物品配色按类型（与原型一致）。
 const ITEM_COLORS := {
+	"wheat_seed": Color(0.74, 0.86, 0.42),
 	"wheat": Color(0.90, 0.77, 0.29),
 	"flour": Color(0.95, 0.94, 0.90),
 	"dough": Color(0.90, 0.81, 0.64),
@@ -220,6 +241,13 @@ const KIND_NAMES := {
 	"elevator": Protocol.TILE_ELEVATOR,
 	"entrance": Protocol.TILE_ENTRANCE,
 	"exit": Protocol.TILE_EXIT,
+	"source": Protocol.TILE_SOURCE,
+	"machine": Protocol.TILE_MACHINE,
+	"farm": Protocol.TILE_MACHINE,
+	"mill": Protocol.TILE_MACHINE,
+	"kneader": Protocol.TILE_MACHINE,
+	"bread_oven": Protocol.TILE_MACHINE,
+	"cake_oven": Protocol.TILE_MACHINE,
 }
 
 var _world = null
@@ -586,6 +614,15 @@ func _current_shop_id() -> String:
 		return ""
 	return String(t.get("shop", "bakery"))
 
+## 当前机器类型 id（非机器工具返回 ""）。
+func _current_machine_id() -> String:
+	if _current_tool == "" or not TOOLS.has(_current_tool):
+		return ""
+	var t: Dictionary = TOOLS[_current_tool]
+	if int(t.get("kind", -1)) != Protocol.TILE_MACHINE:
+		return ""
+	return String(t.get("machine", ""))
+
 ## 按 T 切换店铺类型（未选店铺时先选中面包店）；保持当前朝向，刷新悬停预览。
 func cycle_shop_type() -> void:
 	var idx := SHOP_TOOL_ORDER.find(_current_tool)
@@ -693,6 +730,8 @@ func _tool_meta(kind: int) -> Dictionary:
 		return {"span": _bridge_span}
 	if kind == Protocol.TILE_SHOP:
 		return {"shop": _current_shop_id()}
+	if kind == Protocol.TILE_MACHINE:
+		return {"machine": _current_machine_id()}
 	return {}
 
 ## 旋转当前工具方向：2D 方向顺时针转 90°；垂直带在上行/下行之间切换；拆除不旋转。
@@ -747,6 +786,8 @@ func place_at(cell: Vector2i, floor: int = -1) -> bool:
 		t["span"] = _bridge_span
 	elif kind == Protocol.TILE_SHOP:
 		t["shop"] = _current_shop_id()
+	elif kind == Protocol.TILE_MACHINE:
+		t["machine"] = _current_machine_id()
 	_tiles.append(t)
 	_spawn_tile_visual(t)
 	if kind == Protocol.TILE_STAIRS or kind == Protocol.TILE_STAIRS_DOUBLE or kind == Protocol.TILE_ELEVATOR:
@@ -807,7 +848,7 @@ func _remove_tile_visual(floor_i: int, cell: Vector2i) -> void:
 	var suffix := "%d_%d_%d" % [f, cell.x, cell.y]
 	if floor_i >= 0 and floor_i < _floor_roots.size():
 		var fr: Node3D = _floor_roots[floor_i]
-		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Stairs_", "StairsDouble_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_", "Entrance_", "Exit_"]:
+		for prefix in ["Belt_", "Splitter_", "Merger_", "VerticalBeltUp_", "VerticalBeltHole_", "NpcFloor_", "Shop_", "Source_", "Machine_", "Farm_", "Stairs_", "StairsDouble_", "Wall_", "Wall2_", "Wall4_", "Door_", "Column_", "Entrance_", "Exit_"]:
 			var n := fr.get_node_or_null(prefix + suffix)
 			if n != null:
 				fr.remove_child(n)
@@ -1140,7 +1181,7 @@ func _set_hover(cell: Vector2i) -> void:
 	else:
 		var chk = _grid.can_place(f, cell, kind, dir, meta)
 		valid = chk is Dictionary and bool((chk as Dictionary).get("ok", false))
-	var sig := "%d:%d:%d:%s:%d:%d:%d:%s" % [f, cell.x, cell.y, _current_tool, dir, 1 if valid else 0, _bridge_span if kind == Protocol.TILE_BRIDGE_BELT else 0, _current_shop_id() if kind == Protocol.TILE_SHOP else ""]
+	var sig := "%d:%d:%d:%s:%d:%d:%d:%s:%s" % [f, cell.x, cell.y, _current_tool, dir, 1 if valid else 0, _bridge_span if kind == Protocol.TILE_BRIDGE_BELT else 0, _current_shop_id() if kind == Protocol.TILE_SHOP else "", _current_machine_id() if kind == Protocol.TILE_MACHINE else ""]
 	_hover_cell = cell
 	_hover_valid = valid
 	if sig == _hover_sig:
@@ -1216,6 +1257,18 @@ func _make_hover_node(kind: int, dir: int, valid: bool) -> Node3D:
 				node.call("configure", _current_shop_id())
 			if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
 				node.rotation.y = _bridge_yaw(dir)
+	elif kind == Protocol.TILE_SOURCE:
+		node = PREFAB_SOURCE.instantiate() as Node3D
+	elif kind == Protocol.TILE_MACHINE:
+		var hmid := _current_machine_id()
+		if hmid == "farm":
+			node = PREFAB_FARM.instantiate() as Node3D
+		else:
+			node = PREFAB_MACHINE.instantiate() as Node3D
+			if node != null and hmid != "" and node.has_method("configure"):
+				node.call("configure", hmid)
+		if node != null and dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+			node.rotation.y = _bridge_yaw(dir)
 	elif kind == Protocol.TILE_STAIRS:
 		node = PREFAB_STAIRS.instantiate() as Node3D
 	elif kind == Protocol.TILE_STAIRS_DOUBLE:
@@ -1368,6 +1421,17 @@ func _build() -> void:
 			var sid_demo := String(td.get("shop", "bakery"))
 			entry["shop"] = sid_demo
 			tile_meta = {"shop": sid_demo}
+		elif kind == Protocol.TILE_MACHINE:
+			var mid_demo := String(td.get("machine", ""))
+			if mid_demo == "":
+				var kname_demo := String(td.get("kind", ""))
+				if kname_demo == "farm" or kname_demo == "mill" or kname_demo == "kneader" or kname_demo == "bread_oven" or kname_demo == "cake_oven":
+					mid_demo = kname_demo
+			if mid_demo == "":
+				push_warning("[belt_preview] 机器格子缺少 machine 字段: %s" % str(td))
+				continue
+			entry["machine"] = mid_demo
+			tile_meta = {"machine": mid_demo}
 		_tiles.append(entry)
 		_world.queue_command(Protocol.CMD_PLACE_TILE, {
 			"floor": entry["floor"],
@@ -1413,7 +1477,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试 P 购买NPC，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 J 进货口 U 农田 I 磨粉机 O 和面机 Y 面包炉 M 蛋糕炉 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试 P 购买NPC，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -1491,6 +1555,16 @@ func _spawn_tile_visual(t: Dictionary) -> void:
 			if sid == "":
 				sid = _grid_shop_id(floor_i, cell)
 			_spawn_shop(floor_i, cell, local_pos, dir, sid)
+		Protocol.TILE_SOURCE:
+			_spawn_arrow(PREFAB_SOURCE, floor_i, local_pos, dir, "Source_%d_%d_%d" % [floor_i + 1, cell.x, cell.y])
+		Protocol.TILE_MACHINE:
+			var mid_t := String(t.get("machine", ""))
+			if mid_t == "":
+				mid_t = _grid_machine_id(floor_i, cell)
+			if mid_t == "farm":
+				_spawn_farm(floor_i, cell, local_pos, dir)
+			else:
+				_spawn_machine(floor_i, cell, local_pos, dir, mid_t)
 		Protocol.TILE_STAIRS:
 			var sdir := _stairs_dir(floor_i, cell, dir)
 			_spawn_stairs(floor_i, cell, local_pos, sdir)
@@ -1853,6 +1927,42 @@ func _shop_prefab(shop_id: String) -> PackedScene:
 			return PREFAB_SHOP_DESSERT
 	return PREFAB_SHOP
 
+## 机器预制体：按机器 id 配色（machine_prefab.configure），本地 +X 为出料方向 → 按 dir 绕 Y 旋转。
+func _spawn_machine(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int, mid: String) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := PREFAB_MACHINE.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = "Machine_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+	node.position = local_pos
+	if mid != "" and node.has_method("configure"):
+		node.call("configure", mid)
+	if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+		node.rotation.y = _bridge_yaw(dir)
+	_floor_roots[floor_i].add_child(node)
+
+## 微型农田预制体（2×2，本地 +X = 正面出料口）：放在锚点格中心，按 dir 绕 Y 旋转。
+func _spawn_farm(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int) -> void:
+	if floor_i < 0 or floor_i >= _floor_roots.size():
+		return
+	var node := PREFAB_FARM.instantiate() as Node3D
+	if node == null:
+		return
+	node.name = "Farm_%d_%d_%d" % [floor_i + 1, cell.x, cell.y]
+	node.position = local_pos
+	if dir >= Protocol.DIR_NORTH and dir <= Protocol.DIR_WEST:
+		node.rotation.y = _bridge_yaw(dir)
+	_floor_roots[floor_i].add_child(node)
+
+## 从 S1 读取某格机器类型（重建视觉时 t 里没带 machine 的情况）。
+func _grid_machine_id(floor_i: int, cell: Vector2i) -> String:
+	if _grid != null and _grid.has_method("get_machine_id"):
+		var mid = _grid.get_machine_id(floor_i, cell)
+		if mid is String and String(mid) != "":
+			return String(mid)
+	return ""
+
 func _spawn_shop(floor_i: int, cell: Vector2i, local_pos: Vector3, dir: int, shop_id: String) -> void:
 	if floor_i < 0 or floor_i >= _floor_roots.size():
 		return
@@ -2175,6 +2285,24 @@ func _input(event: InputEvent) -> void:
 				_mark_handled()
 			KEY_N:
 				select_tool("stairs_double")
+				_mark_handled()
+			KEY_J:
+				select_tool("source")
+				_mark_handled()
+			KEY_U:
+				select_tool("farm")
+				_mark_handled()
+			KEY_I:
+				select_tool("mill")
+				_mark_handled()
+			KEY_O:
+				select_tool("kneader")
+				_mark_handled()
+			KEY_Y:
+				select_tool("bread_oven")
+				_mark_handled()
+			KEY_M:
+				select_tool("cake_oven")
 				_mark_handled()
 			KEY_Z:
 				select_tool("wall")

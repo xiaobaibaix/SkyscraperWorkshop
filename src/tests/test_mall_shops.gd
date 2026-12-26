@@ -1512,7 +1512,7 @@ func test_preview_toolbar_ui() -> void:
 		inst.free()
 		return
 	ok(tb.scene_file_path == "res://src/prefabs/ui/preview_toolbar.tscn", "Toolbar uses prefab scene")
-	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
+	var expected_tools := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "source", "farm", "mill", "kneader", "bread_oven", "cake_oven", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 	eq(tb.get_tool_button_ids().size(), expected_tools.size(), "toolbar has a button for every tool")
 	for id in expected_tools:
 		var btn: Button = tb.get_tool_button(id)
