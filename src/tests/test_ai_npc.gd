@@ -325,3 +325,26 @@ func test_ai_npc_prefab_head_and_hat_contrast_with_floor() -> void:
 		var tc: Color = (hat.material_override as StandardMaterial3D).albedo_color
 		ok(tc.b > tc.r + 0.3 and tc.b > 0.7, "hat is bright blue, distinct from beige floor: %s" % str(tc))
 	npc.free()
+
+func test_ai_npc_ambient_spawn_rate_multiplier() -> void:
+	var w := _make_world()
+	_setup_street(w, false)
+	# 白班 200 tick，总需求约 16；3 倍速率 → 间隔约 4.2 tick，25 tick 内至少生成 3 个
+	var s8 = w.get_system("S8_customer")
+	if s8 != null and s8.has_method("set_auto_spawn"):
+		s8.set_auto_spawn(false)
+	var s10 = w.get_system("S10_day_cycle")
+	ok(s10.from_dict({"day": 1, "phase": Protocol.PHASE_DAY, "phase_tick": 0, "day_ticks": 200, "night_ticks": 20, "tick_rate": 10}), "set short DAY")
+	var s12 = _s12(w)
+	ok(s12.get_ambient_rate_mult() >= 2.5, "ambient spawn rate multiplier is accelerated (%.2f)" % s12.get_ambient_rate_mult())
+	ok(not s12.is_ambient_enabled(), "ambient spawning is opt-in in SimWorld")
+	s12.set_ambient_enabled(true)
+	w.step()
+	w.drain_events()
+	var spawned := 0
+	for _i in 25:
+		w.step()
+		for e in w.drain_events():
+			if (e as Dictionary).get("type", &"") == Protocol.EVT_CUSTOMER_SPAWNED and bool(((e as Dictionary)["payload"] as Dictionary).get("ai", false)):
+				spawned += 1
+	ok(spawned >= 3, "faster ambient rate spawns >=3 NPCs in 25 ticks, got %d" % spawned)

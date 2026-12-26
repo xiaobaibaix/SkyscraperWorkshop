@@ -40,6 +40,9 @@ const JITTER_MIN := 0.85
 const JITTER_MAX := 1.15
 const AMBIENT_FIRST_MIN := 0.15
 const AMBIENT_FIRST_MAX := 0.35
+## 自动环境 NPC 生成速率倍率（相对“白班 tick 数 / 总需求”的基准间隔；balance.json 的
+## npc_ambient_spawn_rate_mult 可覆盖，默认 3 倍 → 默认布局约每 12.5 秒一个）
+const DEFAULT_AMBIENT_RATE_MULT := 3.0
 const RETRY_TICKS := 5
 const SAVE_VERSION := 1
 
@@ -51,6 +54,7 @@ var _spawn_timer: float = -1.0
 var _last_day: int = -1
 var _last_phase: int = -1
 var _tick_rate: int = DEFAULT_TICK_RATE
+var _ambient_rate_mult: float = DEFAULT_AMBIENT_RATE_MULT
 var _root = null
 
 func module_id() -> String:
@@ -69,12 +73,16 @@ func setup(world) -> void:
 	_last_day = -1
 	_last_phase = -1
 	_tick_rate = DEFAULT_TICK_RATE
+	_ambient_rate_mult = DEFAULT_AMBIENT_RATE_MULT
 	if world != null:
 		var data = world.get("data")
 		if data != null and data.has_method("get_balance"):
 			var bal = data.get_balance()
 			if bal is Dictionary and not (bal as Dictionary).is_empty():
 				_tick_rate = maxi(1, int((bal as Dictionary).get("tick_rate", DEFAULT_TICK_RATE)))
+				var rm = (bal as Dictionary).get("npc_ambient_spawn_rate_mult", DEFAULT_AMBIENT_RATE_MULT)
+				if rm is int or rm is float:
+					_ambient_rate_mult = clampf(float(rm), 0.1, 20.0)
 	_build_tree_from_data()
 
 func step(_tick: int) -> void:
@@ -722,7 +730,7 @@ func _update_ambient_spawn() -> void:
 	if total <= 0.0:
 		return
 	var day_ticks := _day_ticks()
-	var interval := float(day_ticks) / total
+	var interval := float(day_ticks) / maxf(0.1, total * _ambient_rate_mult)
 	if _spawn_timer < 0.0:
 		_spawn_timer = interval * _rng().randf_range(AMBIENT_FIRST_MIN, AMBIENT_FIRST_MAX)
 		return
@@ -976,6 +984,9 @@ func set_ambient_enabled(enabled: bool) -> void:
 
 func is_ambient_enabled() -> bool:
 	return _ambient_enabled
+
+func get_ambient_rate_mult() -> float:
+	return _ambient_rate_mult
 
 func get_npc_count() -> int:
 	return _npcs.size()
