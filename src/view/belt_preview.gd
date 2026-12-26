@@ -131,6 +131,8 @@ var _tool_dir: int = Protocol.DIR_EAST
 ## 跨带工具当前跨越格数（1..MAX_BRIDGE_SPAN）；[ / ]（或 - / =）调整。
 var _bridge_span: int = 1
 var _mouse_pos: Vector2 = Vector2.ZERO
+## 是否收到过鼠标事件（收到前不按 (0,0) 做悬停拾取）。
+var _mouse_seen: bool = false
 var _press_pos: Vector2 = Vector2.ZERO
 var _press_active: bool = false
 var _hover_root: Node3D = null
@@ -428,7 +430,7 @@ func _pick_cell(screen_pos: Vector2) -> Vector2i:
 	return Vector2i(cx, cy)
 
 func _update_hover_from_mouse() -> void:
-	if not _built or _current_tool == "":
+	if not _built or _current_tool == "" or not _mouse_seen:
 		_clear_hover()
 		return
 	_set_hover(_pick_cell(_mouse_pos))
@@ -878,7 +880,10 @@ func _process(delta: float) -> void:
 			_last_view_mode = vm
 			_last_view_floor = fi
 			_clear_hover()
-			_update_hover_from_mouse()
+	# 相机每帧都可能被拖拽平移 / 滚轮缩放 / WASD 移动：悬停预览按当前相机重新拾取，始终对准光标下的格子
+	# （否则相机动过之后预览会停在旧格子上，看起来是绿的、点下去却落在另一个格子上放不了）
+	if _current_tool != "" and _mouse_seen:
+		_update_hover_from_mouse()
 	var stepped := false
 	if not _paused:
 		_tick_acc += delta * TICKS_PER_SECOND
@@ -1066,10 +1071,12 @@ func _input(event: InputEvent) -> void:
 				print("[belt_preview] %s" % ("暂停" if _paused else "继续"))
 				_mark_handled()
 	elif event is InputEventMouseMotion:
+		_mouse_seen = true
 		_mouse_pos = (event as InputEventMouseMotion).position
 		_update_hover_from_mouse()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
+		_mouse_seen = true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if mb.pressed:
@@ -1094,6 +1101,11 @@ func _on_left_click(screen_pos: Vector2) -> void:
 	else:
 		if place_at(cell):
 			print("[belt_preview] 放置 %s %dF (%d,%d) %s" % [get_tool_name(), _current_floor() + 1, cell.x, cell.y, get_tool_dir_name()])
+		else:
+			var kind: int = int((TOOLS[_current_tool] as Dictionary).get("kind", -1))
+			var chk = _grid.can_place(_current_floor(), cell, kind, _tool_dir, _tool_meta(kind))
+			var why := String(chk.get("reason", "unknown")) if chk is Dictionary else "unknown"
+			print("[belt_preview] 无法放置 %s %dF (%d,%d)：%s" % [get_tool_name(), _current_floor() + 1, cell.x, cell.y, why])
 
 func _mark_handled() -> void:
 	var vp := get_viewport()
