@@ -239,6 +239,8 @@ var _ai_npc_root: Node3D = null
 var _ai_npc_nodes: Array[Node3D] = []
 var _ai_npc_visible: int = 0
 var _ai_npc_facing: Dictionary = {}
+## AI NPC 渲染朝向目标（按 sim 目标位置差计算，每帧平滑转向）。
+var _ai_npc_yaw: Dictionary = {}
 ## 商场楼体每层 Room 单元的 Floor 网格（用于给楼梯间开口所在的上一层楼板套挖洞材质）。
 var _floor_meshes: Dictionary = {}
 ## 每层挖洞 ShaderMaterial（按层复用）与替换前的原始材质 [[mesh, orig_mat], ...]。
@@ -387,7 +389,7 @@ func buy_npc(type: String = "shopper") -> bool:
 	else:
 		print("[belt_preview] 购买 NPC 失败：%s" % type)
 	_update_items()
-	_update_ai_npcs()
+	_update_ai_npcs(0.0)
 	_refresh_toolbar()
 	return ok
 
@@ -1445,6 +1447,7 @@ func _build_visuals() -> void:
 	_ai_npc_nodes.clear()
 	_ai_npc_visible = 0
 	_ai_npc_facing.clear()
+	_ai_npc_yaw.clear()
 	_item_nodes.clear()
 	_item_visible = 0
 	_floor_roots.clear()
@@ -1926,7 +1929,7 @@ func _process(delta: float) -> void:
 			_tick_acc = 0.0
 	if stepped:
 		_update_items()
-	_update_ai_npcs()
+	_update_ai_npcs(delta)
 
 func _step_sim() -> void:
 	_world.step()
@@ -2011,7 +2014,8 @@ func _ensure_ai_npc_pool() -> void:
 			_ai_npc_nodes.append(n)
 
 ## 渲染 S12_ai_npc 行为树 AI NPC（购买 NPC 与自动环境 NPC 使用同一预制体）。
-func _update_ai_npcs() -> void:
+## 模拟以 10Hz tick 推进，渲染每帧用指数平滑插值到最新 tick 位置，避免 10Hz 一卡一卡的步进感。
+func _update_ai_npcs(delta: float = 0.0) -> void:
 	if _world == null:
 		return
 	var s12 = _world.get_system("S12_ai_npc")
@@ -2026,6 +2030,8 @@ func _update_ai_npcs() -> void:
 		return
 	_ensure_ai_npc_pool()
 	var count := 0
+	var follow_k := 1.0 if delta <= 0.0 else (1.0 - exp(-18.0 * delta))
+	var turn_k := 1.0 if delta <= 0.0 else clampf(delta * 14.0, 0.0, 1.0)
 	for e in raw:
 		if not (e is Dictionary):
 			continue
@@ -2038,24 +2044,37 @@ func _update_ai_npcs() -> void:
 		var px := float(d.get("x", 0.0)) - float(_w) * 0.5 + 0.5
 		var pz := float(d.get("y", 0.0)) - float(_h) * 0.5 + 0.5
 		var py := lerpf(f0, f1, pm) * _story
+		var target_pos := Vector3(px, py, pz)
 		var node: Node3D = _ai_npc_nodes[count]
 		count += 1
-		node.position = Vector3(px, py, pz)
-		node.visible = true
 		var idv := int(d.get("id", 0))
+		var prev_id := int(node.get_meta("ai_npc_id", -1))
+		var was_visible := node.visible
+		# 朝向目标：按模拟位置差计算，再每帧平滑转向
 		var prev = _ai_npc_facing.get(idv, null)
 		if prev is Vector3:
-			var dx := px - (prev as Vector3).x
-			var dz := pz - (prev as Vector3).z
-			if dx * dx + dz * dz > 0.0004:
-				node.rotation.y = atan2(-dx, -dz)
+			var sdx := px - (prev as Vector3).x
+			var sdz := pz - (prev as Vector3).z
+			if sdx * sdx + sdz * sdz > 0.0004:
+				_ai_npc_yaw[idv] = atan2(-sdx, -sdz)
 		_ai_npc_facing[idv] = Vector3(px, py, pz)
+		# 位置：同一 NPC 连续帧用指数平滑；新复用节点/首次出现直接对齐
+		if delta <= 0.0 or prev_id != idv or not was_visible:
+			node.position = target_pos
+		else:
+			node.position = node.position.lerp(target_pos, follow_k)
+		node.set_meta("ai_npc_id", idv)
+		node.visible = true
+		if _ai_npc_yaw.has(idv):
+			var want_yaw: float = float(_ai_npc_yaw[idv])
+			node.rotation.y = want_yaw if delta <= 0.0 else lerp_angle(node.rotation.y, want_yaw, turn_k)
 	for i in range(count, _ai_npc_visible):
 		if i < _ai_npc_nodes.size():
 			_ai_npc_nodes[i].visible = false
 	_ai_npc_visible = count
 	if _ai_npc_facing.size() > 2000:
 		_ai_npc_facing.clear()
+		_ai_npc_yaw.clear()
 
 func _raw_size(raw) -> int:
 	if raw is PackedInt32Array:

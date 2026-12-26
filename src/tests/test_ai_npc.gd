@@ -293,3 +293,23 @@ func test_behavior_tree_is_config_driven() -> void:
 	eq(s12._build_tree_from_config({"root": {"type": "bogus"}}), null, "unknown node type rejected")
 	eq(s12._build_tree_from_config({"root": {"type": "condition", "id": "no_such_condition"}}), null, "unknown condition id rejected")
 	eq(s12._build_tree_from_config({"root": {"type": "action", "id": "no_such_action"}}), null, "unknown action id rejected")
+
+func test_ai_npc_prefab_head_and_hat_contrast_with_floor() -> void:
+	var packed = load("res://src/prefabs/retail/ai_npc.tscn")
+	ok(packed is PackedScene, "ai_npc prefab loads")
+	if not (packed is PackedScene):
+		return
+	var npc = (packed as PackedScene).instantiate() as Node3D
+	ok(npc != null, "ai_npc instantiate")
+	if npc == null:
+		return
+	var head := npc.get_node_or_null("Head") as MeshInstance3D
+	var hat := npc.get_node_or_null("Hat") as MeshInstance3D
+	ok(head != null and hat != null, "ai_npc has Head and Hat")
+	if head != null and head.material_override is StandardMaterial3D:
+		var hc: Color = (head.material_override as StandardMaterial3D).albedo_color
+		ok(hc.r > 0.85 and hc.g > 0.88 and hc.b > 0.9, "head is cool white, distinct from beige floor: %s" % str(hc))
+	if hat != null and hat.material_override is StandardMaterial3D:
+		var tc: Color = (hat.material_override as StandardMaterial3D).albedo_color
+		ok(tc.b > tc.r + 0.3 and tc.b > 0.7, "hat is bright blue, distinct from beige floor: %s" % str(tc))
+	npc.free()

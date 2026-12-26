@@ -314,6 +314,7 @@ func test_preview_default_shops_entrances_and_buy_npc_ui() -> void:
 	ok(tb.get_status_text().contains("顾客 NPC：1"), "status updates owned count, got '%s'" % tb.get_status_text())
 	# 白班立即光顾 → 渲染出 NPC 顾客节点
 	var s11 = _s11(inst.get_world())
+	var s12p = _s12(inst.get_world())
 	eq(s11.get_visiting_count(), 1, "purchased NPC visiting immediately")
 	var npc_root := inst.get_node_or_null("AiNpcs") as Node3D
 	ok(npc_root != null and npc_root.get_child_count() > 0, "AiNpcs pool exists")
@@ -325,10 +326,28 @@ func test_preview_default_shops_entrances_and_buy_npc_ui() -> void:
 	ok(visible_shoppers >= 1, "purchased AI NPC rendered in AiNpcs pool (visible=%d)" % visible_shoppers)
 	var has_owned_visible := false
 	var owned_id := int(_s11(inst.get_world()).get_owned_npcs()[0]["id"])
-	for p in s11.get_npc_positions():
+	var owned_sim_id := -1
+	for p in s12p.get_npc_positions():
 		if int((p as Dictionary).get("npc_id", 0)) == owned_id:
 			has_owned_visible = true
+			owned_sim_id = int((p as Dictionary).get("id", -1))
 	ok(has_owned_visible, "purchased AI NPC is present in S12 with owned npc_id")
+	# 渲染平滑：10Hz 模拟 tick 之间，渲染帧只移动平滑插值的一小步（不是一帧跳 0.2 格）
+	inst._update_ai_npcs(0.0)
+	var npc_node: Node3D = null
+	if npc_root != null:
+		for ch in npc_root.get_children():
+			if ch is Node3D and int(ch.get_meta("ai_npc_id", -1)) == owned_sim_id:
+				npc_node = ch as Node3D
+				break
+	ok(npc_node != null, "purchased AI NPC render node found by ai_npc_id")
+	if npc_node != null:
+		var pos_before: Vector3 = npc_node.position
+		inst._step_sim()
+		inst._update_ai_npcs(1.0 / 60.0)
+		var step_dist: float = npc_node.position.distance_to(pos_before)
+		ok(step_dist > 0.001, "AI NPC render node advances on a render frame (%.3f)" % step_dist)
+		ok(step_dist < 0.12, "AI NPC render interpolates smoothly between ticks, per-frame move %.3f < 0.12" % step_dist)
 	# 键盘 P 购买第二只，价格涨到 70
 	inst._input(_key_event(KEY_P))
 	eq(inst.get_npc_owned_count("shopper"), 2, "P key buys another shopper")
