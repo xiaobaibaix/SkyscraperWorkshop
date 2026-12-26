@@ -17,6 +17,8 @@ extends Node3D
 ## 建造（本脚本，楼层俯视下）：1 传送带  2 分流器  3 合流器  4 垂直带  5/X 拆除  R 旋转（垂直带切换上/下）
 ##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   在鸟瞰下按数字键选工具会自动切到楼层俯视。空格 暂停/继续模拟。
+## 可建区域：每层只有地板单元（mall_map.json 的 units 按 floor_tiers 退台收进）内可建造，其余格（楼外/露台无地板处）
+##   悬停显示红色、放置被 S1 以 not_buildable 拒绝；垂直带还要求相邻层同格也可建。
 ## 命令行：`-- --shot=<path> --view=floor --floor=N`（沿用 MallMap 的截图参数，渲染若干帧后退出）。
 
 const Protocol = preload("res://src/core/protocol.gd")
@@ -480,10 +482,15 @@ func _build() -> void:
 	var econ = _world.get_system("S9_economy")
 	if econ != null and econ.has_method("add_cash"):
 		econ.add_cash(100000)
+	# ---- 可建区域：每层的地板单元（与 gen_map_preview.gd 一致：base units 按 floor_tiers 的 inset 收进）----
+	var rows_list := _floor_rows(map_d, units_w, units_h)
 	var sizes: Array = []
-	for _i in _floors:
+	var masks: Array = []
+	for fi in _floors:
 		sizes.append(Vector2i(_w, _h))
-	if _grid == null or not _grid.reset_layout(sizes):
+		var rows_f: Array = rows_list[fi] if fi < rows_list.size() else (rows_list[rows_list.size() - 1] if not rows_list.is_empty() else [])
+		masks.append(_buildable_mask_for(rows_f, room_size))
+	if _grid == null or not _grid.reset_layout(sizes, masks):
 		push_warning("[belt_preview] 楼层网格重建失败")
 		return
 
@@ -630,6 +637,54 @@ func _spawn_arrow(packed: PackedScene, floor_i: int, local_pos: Vector3, dir: in
 ## 格中心在本层的局部坐标（世界坐标 = 该层节点位置 + 本坐标）。
 func _cell_local(cell: Vector2i) -> Vector3:
 	return Vector3(float(cell.x) - float(_w) / 2.0 + 0.5, 0.0, float(cell.y) - float(_h) / 2.0 + 0.5)
+
+## 按退台收进量生成某层的单元平面（与 tools/gen_map_preview.gd 的 _inset_rows 一致）。
+func _inset_rows(rows: Array, units_w: int, units_h: int, inset: int) -> Array:
+	var out: Array = []
+	for uy in units_h:
+		var src := String(rows[uy]) if uy < rows.size() else ""
+		var line := ""
+		for ux in units_w:
+			var ch := "."
+			if ux >= inset and ux < units_w - inset and uy >= inset and uy < units_h - inset:
+				if ux < src.length() and src[ux] == "#":
+					ch = "#"
+			line += ch
+		out.append(line)
+	return out
+
+## 展开每层的单元平面（按 floor_tiers 的 floors × inset）。
+func _floor_rows(map_d: Dictionary, units_w: int, units_h: int) -> Array:
+	var rows: Array = map_d.get("units", [])
+	var out: Array = []
+	var tiers = map_d.get("floor_tiers", [])
+	if tiers is Array and not tiers.is_empty():
+		for t in tiers:
+			if not (t is Dictionary):
+				continue
+			var fr := _inset_rows(rows, units_w, units_h, maxi(0, int((t as Dictionary).get("inset", 0))))
+			for _k in maxi(1, int((t as Dictionary).get("floors", 1))):
+				out.append(fr)
+	else:
+		out.append(rows)
+	return out
+
+## 某层可建掩码（w*h 的 PackedByteArray：1 = 地板单元内可建，0 = 楼外/非地板单元不可建）。
+func _buildable_mask_for(rows_f: Array, room_size: int) -> PackedByteArray:
+	var mask := PackedByteArray()
+	mask.resize(_w * _h)
+	if room_size <= 0:
+		return mask
+	for y in _h:
+		@warning_ignore("integer_division")
+		var uy: int = y / room_size
+		var line := String(rows_f[uy]) if uy >= 0 and uy < rows_f.size() else ""
+		for x in _w:
+			@warning_ignore("integer_division")
+			var ux: int = x / room_size
+			if ux >= 0 and ux < line.length() and line[ux] == "#":
+				mask[y * _w + x] = 1
+	return mask
 
 # ============================================================================
 # 每帧：推进模拟 + 刷新物品

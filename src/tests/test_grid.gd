@@ -730,3 +730,91 @@ func test_reset_layout_rebuilds_floors() -> void:
 	eq(g.get_floor_count(), 2)
 	eq(g.get_floor_size(0), Vector2i(4, 3))
 	eq(g.get_floor_size(1), Vector2i(6, 5))
+
+func test_buildable_mask_restricts_placement() -> void:
+	var w := _make_world(100000)
+	var g = _grid(w)
+	# 默认整层可建
+	ok(g.is_buildable(0, Vector2i(0, 0)), "default floor is fully buildable")
+	not_ok(g.is_buildable(0, Vector2i(-1, 0)), "out of bounds is not buildable")
+	not_ok(g.is_buildable(5, Vector2i(0, 0)), "invalid floor is not buildable")
+	# 12×8：只让 x in [2,9] 且 y in [1,6] 可建
+	var mask := PackedByteArray()
+	mask.resize(12 * 8)
+	for y in 8:
+		for x in 12:
+			if x >= 2 and x <= 9 and y >= 1 and y <= 6:
+				mask[y * 12 + x] = 1
+	ok(g.set_buildable_mask(0, mask), "set_buildable_mask accepts PackedByteArray")
+	ok(g.is_buildable(0, Vector2i(2, 1)), "masked-in cell is buildable")
+	not_ok(g.is_buildable(0, Vector2i(0, 0)), "masked-out cell is not buildable")
+	not_ok(g.is_buildable(0, Vector2i(10, 4)), "masked-out cell (10,4) is not buildable")
+	# 放置被拒：reason = not_buildable
+	var chk: Dictionary = g.can_place(0, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST, {})
+	not_ok(bool(chk.get("ok", true)), "can_place on non-buildable cell fails")
+	eq(String(chk.get("reason", "")), "not_buildable", "reason should be not_buildable")
+	not_ok(g.place(0, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST), "place on non-buildable cell fails")
+	ok(g.place(0, Vector2i(2, 1), Protocol.TILE_BELT, Protocol.DIR_EAST), "place on buildable cell succeeds")
+	# 货架第二格也须可建：锚点 (9,3) 朝东 → 第二格 (10,3) 不可建
+	not_ok(g.place(0, Vector2i(9, 3), Protocol.TILE_SHELF, Protocol.DIR_EAST), "shelf second cell must be buildable")
+	eq(String(g.can_place(0, Vector2i(9, 3), Protocol.TILE_SHELF, Protocol.DIR_EAST, {}).get("reason", "")), "not_buildable", "shelf second-cell reason")
+	ok(g.place(0, Vector2i(8, 3), Protocol.TILE_SHELF, Protocol.DIR_EAST), "shelf fully inside buildable area succeeds")
+	# 非法掩码不改动现有掩码
+	not_ok(g.set_buildable_mask(0, PackedByteArray([1, 0])), "wrong-size mask rejected")
+	not_ok(g.set_buildable_mask(0, [1, 2, 1]), "mask values must be 0/1")
+	not_ok(g.set_buildable_mask(3, mask), "invalid floor rejected")
+	not_ok(g.is_buildable(0, Vector2i(0, 0)), "mask unchanged after rejected set")
+	ok(g.set_buildable_mask(0, []), "empty mask resets to fully buildable")
+	ok(g.is_buildable(0, Vector2i(0, 0)), "reset mask makes everything buildable again")
+	# reset_layout 第二参数：每层掩码 + 垂直带相邻层同格须可建
+	var all_one := PackedByteArray()
+	all_one.resize(4 * 4)
+	all_one.fill(1)
+	var lower_only := PackedByteArray()
+	lower_only.resize(4 * 4)
+	lower_only[1 * 4 + 1] = 1  # 2F 只有 (1,1) 可建
+	ok(g.reset_layout([Vector2i(4, 4), Vector2i(4, 4)], [all_one, lower_only]), "reset_layout accepts masks")
+	ok(g.is_buildable(0, Vector2i(1, 1)), "floor 0 all buildable (1,1)")
+	ok(g.is_buildable(0, Vector2i(0, 0)), "floor 0 all buildable (0,0)")
+	not_ok(g.is_buildable(1, Vector2i(0, 0)), "floor 1 mask applied")
+	eq(String(g.can_place(0, Vector2i(2, 2), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP, {}).get("reason", "")), "not_buildable", "up vertical belt needs buildable cell on floor above")
+	ok(bool(g.can_place(0, Vector2i(1, 1), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_UP, {}).get("ok", false)), "up vertical belt between two buildable cells is ok")
+	eq(String(g.can_place(1, Vector2i(2, 2), Protocol.TILE_VERTICAL_BELT, Protocol.VERT_DOWN, {}).get("reason", "")), "not_buildable", "down vertical belt on non-buildable floor cell fails")
+	# 掩码非法时 reset_layout 拒绝且不改动状态
+	var before := JSON.stringify(g.to_dict())
+	not_ok(g.reset_layout([Vector2i(4, 4), Vector2i(4, 4)], [all_one]), "mask list length mismatch rejected")
+	not_ok(g.reset_layout([Vector2i(4, 4), Vector2i(4, 4)], [all_one, PackedByteArray([1, 0])]), "mask size mismatch rejected")
+	not_ok(g.reset_layout([Vector2i(4, 4), Vector2i(4, 4)], [all_one, [1, 2, 1]]), "mask bad values rejected")
+	eq(JSON.stringify(g.to_dict()), before, "invalid reset_layout keeps state")
+	# 存档往返保留掩码；整层可建的楼层不写 buildable 字段
+	var snap: Dictionary = g.to_dict()
+	var fl: Array = snap["floors"]
+	ok(not (fl[0] as Dictionary).has("buildable"), "fully buildable floor omits buildable in save")
+	ok((fl[1] as Dictionary).has("buildable"), "masked floor saves buildable")
+	var parsed = JSON.parse_string(JSON.stringify(snap))
+	var w2 := _make_world(1000)
+	var g2 = _grid(w2)
+	ok(g2.from_dict(parsed), "from_dict with buildable mask succeeds")
+	ok(g2.is_buildable(1, Vector2i(1, 1)), "restored mask keeps (1,1) buildable")
+	not_ok(g2.is_buildable(1, Vector2i(0, 0)), "restored mask keeps (0,0) non-buildable")
+	eq(JSON.stringify(g2.to_dict()), JSON.stringify(snap), "roundtrip with masks matches")
+	not_ok(g2.from_dict({"floors": [{"w": 2, "h": 2, "kind": [0, 0, 0, 0], "dir": [0, 0, 0, 0], "occupant": [0, 0, 0, 0], "buildable": [1, 0]}]}), "bad buildable size rejected")
+	# 扩层：整层可建的楼层扩边后新边仍可建
+	var w3 := _make_world(100000)
+	var g3 = _grid(w3)
+	ok(g3.expand_floor(0), "expand default floor")
+	ok(g3.is_buildable(0, Vector2i(0, 0)), "expanded border of unmasked floor is buildable")
+	# 已限定可建区域的楼层扩边后新边不可建，原掩码平移到中心
+	var w4 := _make_world(100000)
+	var g4 = _grid(w4)
+	var m4 := PackedByteArray()
+	m4.resize(12 * 8)
+	m4[1 * 12 + 1] = 1
+	ok(g4.set_buildable_mask(0, m4), "set mask before expand")
+	ok(g4.expand_floor(0), "expand masked floor")
+	ok(g4.is_buildable(0, Vector2i(2 + 1, 2 + 1)), "old (1,1) shifted to (3,3) and stays buildable")
+	not_ok(g4.is_buildable(0, Vector2i(0, 0)), "new border cell is not buildable on masked floor")
+	# 加层：新层复制 1F 的掩码
+	ok(g4.add_floor(), "add floor copies base mask")
+	ok(g4.is_buildable(1, Vector2i(3, 3)), "new floor inherits base mask (buildable cell)")
+	not_ok(g4.is_buildable(1, Vector2i(0, 0)), "new floor inherits base mask (non-buildable cell)")

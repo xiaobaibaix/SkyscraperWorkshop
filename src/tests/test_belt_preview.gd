@@ -546,12 +546,11 @@ func test_belt_preview_place_and_demolish() -> void:
 	ok(down_shaft != null, "down belt shaft VerticalBeltDown_3_43_13 drawn on Floor_2")
 	if down_shaft != null:
 		eq((down_shaft.get_node("Arrow") as Node3D).rotation, Vector3(PI, 0.0, 0.0), "down shaft arrow flipped")
-	# 顶层不能上行、底层不能下行
+	# 顶层不能上行、底层不能下行（(44,17) 在 1F 与顶层 10F 都是地板单元内）
 	inst.rotate_tool()  # 回到 VERT_UP
-	not_ok(inst.place_at(Vector2i(44, 13), 9), "vertical belt up on the top floor should fail")
+	not_ok(inst.place_at(Vector2i(44, 17), 9), "vertical belt up on the top floor should fail")
 	inst.rotate_tool()  # VERT_DOWN
-	not_ok(inst.place_at(Vector2i(44, 13), 0), "vertical belt down on the ground floor should fail")
-	not_ok(inst.place_at(Vector2i(44, 13), 0), "vertical belt down on the ground floor should fail (2)")
+	not_ok(inst.place_at(Vector2i(44, 17), 0), "vertical belt down on the ground floor should fail")
 
 	# 拆除：先拆 3F 的下行带 → Floor_3 的开口与 Floor_2 的立柱都移除
 	var before_dem: int = inst.get_tile_count()
@@ -653,4 +652,67 @@ func test_belt_preview_hover_preview() -> void:
 	inst.select_tool("belt")
 	inst._set_hover(Vector2i(-5, 0))
 	eq(inst.get_hover_cell(), Vector2i(-1, -1), "out-of-bounds hover cleared")
+	inst.free()
+
+## 只能在可建区域（各层地板单元，按 floor_tiers 退台收进）内建造，楼外/露台无地板格不能放。
+func test_belt_preview_buildable_area_only() -> void:
+	var inst = _new_preview()
+	if inst == null:
+		return
+	if not inst.is_built():
+		fail("preview should build")
+		inst.free()
+		return
+	var grid = inst.get_grid()
+	if grid == null:
+		fail("grid should exist")
+		inst.free()
+		return
+	# 1F–4F（inset 0）：地板单元内可建，楼外不可建
+	#   units row0 "..##..##.."：col 0 是 '.'；(41,13) 在 row1 col5 = '#'
+	ok(grid.is_buildable(0, Vector2i(41, 13)), "1F (41,13) is on a floor unit → buildable")
+	ok(grid.is_buildable(0, Vector2i(8, 8)), "1F (8,8) is inside row1 col1 '#' → buildable")
+	not_ok(grid.is_buildable(0, Vector2i(0, 0)), "1F (0,0) is outside the building → not buildable")
+	not_ok(grid.is_buildable(0, Vector2i(79, 47)), "1F (79,47) corner is outside the building → not buildable")
+	not_ok(grid.is_buildable(0, Vector2i(8, 47)), "1F (8,47) row5 col1 is '.' → not buildable")
+	eq(String(grid.can_place(0, Vector2i(0, 0), Protocol.TILE_BELT, Protocol.DIR_EAST, {}).get("reason", "")), "not_buildable", "can_place on non-buildable cell reports not_buildable")
+	eq(String(grid.can_place(0, Vector2i(41, 13), Protocol.TILE_BELT, Protocol.DIR_EAST, {}).get("reason", "")), "", "can_place on buildable empty cell is ok")
+	# 5F–7F（floor index 4–6，inset 1）：四周收 1 个单元 → 外圈单元不可建
+	not_ok(grid.is_buildable(4, Vector2i(0, 0)), "5F outer ring (0,0) is cut by inset 1 → not buildable")
+	not_ok(grid.is_buildable(4, Vector2i(17, 3)), "5F row0 unit (17,3) is cut by inset 1 → not buildable")
+	ok(grid.is_buildable(4, Vector2i(41, 13)), "5F inner unit (41,13) is still buildable")
+	ok(grid.is_buildable(6, Vector2i(41, 13)), "7F inner unit (41,13) is still buildable")
+	# 8F–10F（floor index 7–9，inset 2）：再收 1 圈 → 只有中间 rows 2..3 cols 2..7 的单元
+	not_ok(grid.is_buildable(7, Vector2i(41, 13)), "8F row1 unit is cut by inset 2 → not buildable")
+	ok(grid.is_buildable(7, Vector2i(41, 17)), "8F (41,17) row2 col5 is buildable")
+	ok(grid.is_buildable(9, Vector2i(44, 17)), "10F (44,17) row2 col5 is buildable")
+	# 建造交互：非可建格放置失败、悬停显示红（不可放）
+	inst._mall._floor_index = 0
+	inst.select_tool("belt")
+	not_ok(inst.place_at(Vector2i(0, 0), 0), "place_at outside the building should fail")
+	not_ok(inst.place_at(Vector2i(8, 47), 0), "place_at on a '.' unit should fail")
+	eq(int(grid.get_kind(0, Vector2i(0, 0))), Protocol.TILE_EMPTY, "grid stays empty after rejected place")
+	inst._set_hover(Vector2i(0, 0))
+	ok(not inst.is_hover_valid(), "hover on non-buildable cell shows invalid (red)")
+	inst._set_hover(Vector2i(41, 13))
+	ok(inst.is_hover_valid(), "hover on buildable cell shows valid (green)")
+	# 垂直带要求相邻层同格也可建：4F (17,3) 在 inset 0 的 row0 col2 '#' 内，但 5F 收进 1 圈后不在
+	ok(grid.is_buildable(3, Vector2i(17, 3)), "4F (17,3) is buildable (inset 0)")
+	not_ok(grid.is_buildable(4, Vector2i(17, 3)), "5F (17,3) is not buildable (inset 1 cuts row0)")
+	inst.select_tool("vertical_belt")
+	eq(inst.get_tool_dir(), Protocol.VERT_UP, "vertical belt tool is up")
+	not_ok(inst.place_at(Vector2i(17, 3), 3), "up vertical belt to a non-buildable cell on 5F should fail")
+	eq(int(grid.get_kind(3, Vector2i(17, 3))), Protocol.TILE_EMPTY, "rejected vertical belt leaves grid empty")
+	# 下行：5F (17,3) 本身不可建 → 失败；换成可建格 (41,17) 从 5F 下到 4F 可以
+	not_ok(inst.place_at(Vector2i(17, 3), 4), "vertical belt on non-buildable 5F cell should fail")
+	inst.rotate_tool()
+	eq(inst.get_tool_dir(), Protocol.VERT_DOWN, "vertical belt toggled down")
+	ok(inst.place_at(Vector2i(41, 17), 4), "down vertical belt on buildable 5F cell (41,17) should place")
+	ok(grid.is_buildable(3, Vector2i(41, 17)), "4F (41,17) is buildable for the down shaft")
+	# 拆除不受可建限制（只要求有格）
+	inst.select_tool("demolish")
+	ok(inst.demolish_at(Vector2i(41, 17), 4), "demolish the placed 5F down vertical belt")
+	not_ok(inst.demolish_at(Vector2i(0, 0), 0), "demolishing an empty non-buildable cell fails")
+	# 演示布局全部落在可建区域内
+	eq(inst.get_place_failure_count(), 0, "demo tiles should all be inside buildable areas")
 	inst.free()

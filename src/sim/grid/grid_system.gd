@@ -2,12 +2,14 @@ extends "res://src/sim/system_base.gd"
 ## S1 GridLayout — 楼层、网格、放置合法性、布局命令、存档。
 ##
 ## 数据（floors: Array，每层一个 Dictionary）：
-##   {w, h, kind: PackedByteArray, dir: PackedByteArray, occupant: PackedInt32Array, meta: Dictionary, expansions: int}
+##   {w, h, kind: PackedByteArray, dir: PackedByteArray, occupant: PackedInt32Array, meta: Dictionary, expansions: int, buildable: PackedByteArray}
 ## 格子在线性索引 idx = y * w + x 上存储。
 ## - kind:  Protocol.TILE_*（0 = 空）
 ## - dir:   2D 方向 0..3 / 垂直带 VERT_UP(0) 或 VERT_DOWN(1)；无方向格存 0，get_dir 返回 DIR_NONE
 ## - occupant: 每次放置分配的唯一正整数 ID（0 = 空）；货架 1×2 的两个格共享同一个 occupant
 ## - meta: 以锚点格线性索引为键的 Dictionary；货架的 meta 存放在锚点格，占用第二格通过 get_meta 也能取到
+## - buildable: 每格 1 = 可建、0 = 不可建（默认全 1 = 整层可建）。按地图地板单元设置（reset_layout 第二参数 /
+##   set_buildable_mask）；不可建格 can_place 返回 reason "not_buildable"，货架第二格与垂直带相邻层同格也须可建。
 ##
 ## 货架（TILE_SHELF，1×2）：锚点 = 放置时传入的 cell，第二格 = cell + DIR_VECTORS[dir]（前格）。
 ## 事件约定：
@@ -74,6 +76,36 @@ func in_bounds(floor: int, cell: Vector2i) -> bool:
 	var w := int(f["w"])
 	var h := int(f["h"])
 	return cell.x >= 0 and cell.y >= 0 and cell.x < w and cell.y < h
+
+## 该格是否位于可建区域内（越界/非法楼层返回 false）。
+func is_buildable(floor: int, cell: Vector2i) -> bool:
+	_ensure_init()
+	if not in_bounds(floor, cell):
+		return false
+	var f: Dictionary = floors[floor]
+	var mask: PackedByteArray = f["buildable"]
+	return int(mask[_index(floor, cell)]) != 0
+
+## 设置某层的可建区域掩码（长度必须为 w*h；非 0 = 可建，0 = 不可建）。
+## 传 null 或空数组 = 恢复整层可建。非法输入返回 false 且不改动现有掩码。
+func set_buildable_mask(floor: int, mask) -> bool:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return false
+	var f: Dictionary = floors[floor]
+	var parsed = _parse_mask(mask, int(f["w"]) * int(f["h"]))
+	if parsed == null:
+		return false
+	f["buildable"] = parsed
+	return true
+
+## 取某层可建掩码的副本（长度 w*h；非法楼层返回空数组）。
+func get_buildable_mask(floor: int) -> PackedByteArray:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return PackedByteArray()
+	var mask: PackedByteArray = floors[floor]["buildable"]
+	return mask.duplicate()
 
 func get_kind(floor: int, cell: Vector2i) -> int:
 	if not in_bounds(floor, cell):
@@ -209,6 +241,9 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "invalid_direction"}
 	if not in_bounds(floor, cell):
 		return {"ok": false, "reason": "out_of_bounds"}
+	# 只能在可建区域（地图上的地板单元）内建造。
+	if not is_buildable(floor, cell):
+		return {"ok": false, "reason": "not_buildable"}
 	# 动线格与物流格不能混放：所有非空格（无论哪类）都占用该格。
 	if get_kind(floor, cell) != Protocol.TILE_EMPTY:
 		return {"ok": false, "reason": "occupied"}
@@ -217,6 +252,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 		var second: Vector2i = cell + Protocol.DIR_VECTORS[dir]
 		if not in_bounds(floor, second):
 			return {"ok": false, "reason": "out_of_bounds"}
+		if not is_buildable(floor, second):
+			return {"ok": false, "reason": "not_buildable"}
 		if get_kind(floor, second) != Protocol.TILE_EMPTY:
 			return {"ok": false, "reason": "occupied"}
 	elif kind == Protocol.TILE_VERTICAL_BELT:
@@ -225,6 +262,8 @@ func can_place(floor: int, cell: Vector2i, kind: int, dir: int, meta: Dictionary
 			return {"ok": false, "reason": "no_adjacent_floor"}
 		if not in_bounds(adj, cell):
 			return {"ok": false, "reason": "no_adjacent_floor"}
+		if not is_buildable(adj, cell):
+			return {"ok": false, "reason": "not_buildable"}
 	elif kind == Protocol.TILE_MACHINE:
 		var mid := _machine_id_from_meta(meta)
 		if mid == "" or mid == "shelf":
@@ -269,12 +308,16 @@ func expand_floor(floor: int) -> bool:
 
 ## 以给定尺寸重建全部楼层（清空所有楼层内容与占用者；用于载入地图布局/演示场景，不扣费）。
 ## floor_sizes: Array，下标即楼层号（0 = 1F），每项为 Vector2i(w, h) 或 [w, h]。
-## 尺寸非法/列表为空时返回 false 且不改动现有楼层。成功返回 true。
-func reset_layout(floor_sizes: Array) -> bool:
+## buildable_masks: 可选，与 floor_sizes 等长；每项为该层的可建掩码（见 set_buildable_mask，null/空 = 整层可建）。
+## 尺寸/掩码非法或列表为空时返回 false 且不改动现有楼层。成功返回 true。
+func reset_layout(floor_sizes: Array, buildable_masks: Array = []) -> bool:
 	if floor_sizes.is_empty():
 		return false
+	if not buildable_masks.is_empty() and buildable_masks.size() != floor_sizes.size():
+		return false
 	var parsed: Array = []
-	for s in floor_sizes:
+	for i in floor_sizes.size():
+		var s = floor_sizes[i]
 		var w := 0
 		var h := 0
 		if s is Vector2i:
@@ -288,7 +331,13 @@ func reset_layout(floor_sizes: Array) -> bool:
 			h = int(s[1])
 		if w <= 0 or h <= 0 or w * h > 65536:
 			return false
-		parsed.append(_make_floor(w, h))
+		var nf := _make_floor(w, h)
+		if not buildable_masks.is_empty():
+			var parsed_mask = _parse_mask(buildable_masks[i], w * h)
+			if parsed_mask == null:
+				return false
+			nf["buildable"] = parsed_mask
+		parsed.append(nf)
 	floors = parsed
 	_dirty_floors.clear()
 	_next_occupant = 1
@@ -376,7 +425,13 @@ func to_dict() -> Dictionary:
 			var val = meta_in[key]
 			if val is Dictionary and not (val as Dictionary).is_empty():
 				meta_out[str(int(key))] = (val as Dictionary).duplicate(true)
-		out_floors.append({
+		var mask_p: PackedByteArray = f["buildable"]
+		var all_buildable := true
+		for i in n:
+			if mask_p[i] == 0:
+				all_buildable = false
+				break
+		var floor_out := {
 			"w": w,
 			"h": h,
 			"kind": kind_arr,
@@ -384,7 +439,15 @@ func to_dict() -> Dictionary:
 			"occupant": occ_arr,
 			"meta": meta_out,
 			"expansions": int(f.get("expansions", 0)),
-		})
+		}
+		# 整层可建（默认）时不写 buildable，保持旧存档格式不变
+		if not all_buildable:
+			var mask_arr: Array = []
+			mask_arr.resize(n)
+			for i in n:
+				mask_arr[i] = int(mask_p[i])
+			floor_out["buildable"] = mask_arr
+		out_floors.append(floor_out)
 	return {
 		"version": SAVE_VERSION,
 		"next_occupant": _next_occupant,
@@ -459,6 +522,18 @@ func from_dict(d: Dictionary) -> bool:
 		var exp := int(fd.get("expansions", 0))
 		if exp < 0:
 			return false
+		var mask_out := PackedByteArray()
+		mask_out.resize(n)
+		mask_out.fill(1)
+		if fd.has("buildable"):
+			var b_list = _to_int_list(fd["buildable"])
+			if b_list == null or (b_list as Array).size() != n:
+				return false
+			for i in n:
+				var bv := int(b_list[i])
+				if bv < 0 or bv > 255:
+					return false
+				mask_out[i] = bv
 		parsed_floors.append({
 			"w": w,
 			"h": h,
@@ -467,6 +542,7 @@ func from_dict(d: Dictionary) -> bool:
 			"occupant": occ_p,
 			"meta": meta_out,
 			"expansions": exp,
+			"buildable": mask_out,
 		})
 	var next_occ := int(d.get("next_occupant", max_occ + 1))
 	if next_occ <= max_occ:
@@ -652,6 +728,8 @@ func _add_floor_checked() -> String:
 		return "no_cash"
 	var base: Dictionary = floors[0]
 	var nf := _make_floor(int(base["w"]), int(base["h"]))
+	var base_mask: PackedByteArray = base["buildable"]
+	nf["buildable"] = base_mask.duplicate()
 	floors.append(nf)
 	var idx := floors.size() - 1
 	_mark_dirty(idx)
@@ -697,6 +775,21 @@ func _expand_floor_checked(floor: int) -> String:
 	nf["dir"] = ndir
 	nf["occupant"] = nocc
 	nf["meta"] = nmeta
+	# 可建掩码：整层可建的楼层扩出的新边仍整层可建；已限定可建区域的楼层新边（未规划单元）不可建
+	var old_mask: PackedByteArray = old["buildable"]
+	var old_all := true
+	for v in old_mask:
+		if v == 0:
+			old_all = false
+			break
+	var nmask := PackedByteArray()
+	nmask.resize(nw * nh)
+	nmask.fill(1 if old_all else 0)
+	if not old_all:
+		for y in oh:
+			for x in ow:
+				nmask[(y + EXPAND_BORDER) * nw + (x + EXPAND_BORDER)] = old_mask[y * ow + x]
+	nf["buildable"] = nmask
 	nf["expansions"] = int(old.get("expansions", 0)) + 1
 	floors[floor] = nf
 	_mark_dirty(floor)
@@ -726,6 +819,9 @@ func _make_floor(w: int, h: int) -> Dictionary:
 	d.resize(n)
 	var o := PackedInt32Array()
 	o.resize(n)
+	var b := PackedByteArray()
+	b.resize(n)
+	b.fill(1)
 	return {
 		"w": w,
 		"h": h,
@@ -734,7 +830,44 @@ func _make_floor(w: int, h: int) -> Dictionary:
 		"occupant": o,
 		"meta": {},
 		"expansions": 0,
+		"buildable": b,
 	}
+
+## 解析可建掩码：null / 空数组 = 整层可建；PackedByteArray / Array（int/bool/float 0|1）长度必须为 n。
+## 合法返回 PackedByteArray，非法返回 null。
+func _parse_mask(mask, n: int):
+	var all_one := PackedByteArray()
+	all_one.resize(n)
+	all_one.fill(1)
+	if mask == null:
+		return all_one
+	if mask is PackedByteArray:
+		var pb: PackedByteArray = mask
+		if pb.is_empty():
+			return all_one
+		if pb.size() != n:
+			return null
+		return pb.duplicate()
+	if mask is Array or mask is PackedInt32Array or mask is PackedInt64Array:
+		if mask.size() == 0:
+			return all_one
+		if mask.size() != n:
+			return null
+		var out := PackedByteArray()
+		out.resize(n)
+		for i in n:
+			var e = mask[i]
+			if e is bool:
+				out[i] = 1 if e else 0
+			elif e is int or e is float:
+				var iv := int(e)
+				if iv != 0 and iv != 1:
+					return null
+				out[i] = iv
+			else:
+				return null
+		return out
+	return null
 
 func _valid_floor(floor: int) -> bool:
 	return floor >= 0 and floor < floors.size()
