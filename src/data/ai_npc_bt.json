@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "description": "行为树 AI NPC 配置：Root 是 Selector，按优先级依次尝试 逛店 → 闲逛 → 收银 → 离开 → 兜底 Idle。condition/action 的 id 对应 S12_ai_npc 中的 _cond_<id> / _act_<id> 方法。",
+  "root": {
+    "type": "selector",
+    "name": "Root",
+    "children": [
+      {
+        "type": "sequence",
+        "name": "ShopFlow 逛店",
+        "children": [
+          { "type": "condition", "id": "wants_shop", "name": "想逛店？(shopping_left>0 且未离开/未超耐心)" },
+          {
+            "type": "selector",
+            "name": "已有目标或有空选店",
+            "children": [
+              {
+                "type": "sequence",
+                "name": "继续当前目标",
+                "children": [
+                  { "type": "condition", "id": "has_shop_target", "name": "目标店仍有库存？" },
+                  { "type": "action", "id": "move_to_shop", "name": "走向店铺并购买" }
+                ]
+              },
+              {
+                "type": "sequence",
+                "name": "选择新店铺",
+                "children": [
+                  { "type": "action", "id": "pick_shop", "name": "按库存/销量/价格/距离/随机选店并寻路" },
+                  { "type": "action", "id": "move_to_shop", "name": "走向店铺并购买" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "sequence",
+        "name": "WanderFlow 闲逛",
+        "children": [
+          { "type": "condition", "id": "wants_wander", "name": "想闲逛？(购物完成且 wander_left>0)" },
+          {
+            "type": "selector",
+            "name": "已有闲逛目标或随机选点",
+            "children": [
+              {
+                "type": "sequence",
+                "name": "继续闲逛目标",
+                "children": [
+                  { "type": "condition", "id": "has_wander_target", "name": "已有闲逛目标？" },
+                  { "type": "action", "id": "move_to_wander", "name": "走向闲逛点" }
+                ]
+              },
+              {
+                "type": "sequence",
+                "name": "选择闲逛点",
+                "children": [
+                  { "type": "action", "id": "pick_wander", "name": "随机挑附近可走格并寻路" },
+                  { "type": "action", "id": "move_to_wander", "name": "走向闲逛点" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "sequence",
+        "name": "CheckoutFlow 收银",
+        "children": [
+          { "type": "condition", "id": "needs_checkout", "name": "有商品未结账且场内有收银设施？" },
+          {
+            "type": "selector",
+            "name": "已有收银目标或选最近收银格",
+            "children": [
+              {
+                "type": "sequence",
+                "name": "继续当前收银目标",
+                "children": [
+                  { "type": "condition", "id": "has_checkout_target", "name": "已有收银目标？" },
+                  { "type": "action", "id": "move_to_checkout", "name": "走向收银格并请求收银" }
+                ]
+              },
+              {
+                "type": "sequence",
+                "name": "选择收银台",
+                "children": [
+                  { "type": "action", "id": "ensure_checkout_target", "name": "选最近收银格并寻路" },
+                  { "type": "action", "id": "move_to_checkout", "name": "走向收银格并请求收银" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "sequence",
+        "name": "LeaveFlow 离开",
+        "children": [
+          { "type": "condition", "id": "should_leave", "name": "该离开了？(leaving/超耐心/无目标)" },
+          { "type": "action", "id": "leave", "name": "走向最近出口并离场" }
+        ]
+      },
+      { "type": "action", "id": "idle", "name": "兜底 Idle（无目标则置 leaving）" }
+    ]
+  }
+}

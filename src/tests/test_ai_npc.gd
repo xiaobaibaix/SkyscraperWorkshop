@@ -7,6 +7,7 @@ extends "res://src/tests/test_base.gd"
 const Protocol = preload("res://src/core/protocol.gd")
 const SimWorld = preload("res://src/sim/world.gd")
 const BT = preload("res://src/sim/ai/behavior_tree.gd")
+const DataRegistry = preload("res://src/core/data_registry.gd")
 
 func _make_world() -> SimWorld:
 	var w = SimWorld.new(1)
@@ -238,3 +239,57 @@ func test_ai_npc_night_eviction_and_save_roundtrip() -> void:
 			found_night = true
 	ok(found_night, "night eviction carries npc_id and reason night")
 	eq(s12.get_npc_count(), 0, "no AI NPCs remain at night")
+
+func test_behavior_tree_is_config_driven() -> void:
+	# 数据层：DataRegistry 读取 ai_npc_bt.json
+	var reg := DataRegistry.new()
+	ok(reg.load_all("res://src/data"), "data load failed: " + str(reg.errors))
+	var cfg: Dictionary = reg.get_ai_npc_bt()
+	ok(not cfg.is_empty(), "ai_npc_bt.json loaded")
+	var root_cfg: Dictionary = cfg.get("root", {})
+	eq(String(root_cfg.get("type", "")), "selector", "configured root is a selector")
+	var top_children: Array = root_cfg.get("children", [])
+	eq(top_children.size(), 5, "config root has 5 flows (shop/wander/checkout/leave/idle)")
+	var flow_names: Array = []
+	for ch in top_children:
+		flow_names.append(String((ch as Dictionary).get("name", "")))
+	ok(String(flow_names[0]).contains("ShopFlow"), "first flow is ShopFlow")
+	ok(String(flow_names[1]).contains("WanderFlow"), "second flow is WanderFlow")
+	ok(String(flow_names[2]).contains("CheckoutFlow"), "third flow is CheckoutFlow")
+	ok(String(flow_names[3]).contains("LeaveFlow"), "fourth flow is LeaveFlow")
+	ok(String(flow_names[4]).contains("Idle"), "last fallback is Idle")
+	# S12 使用配置构建出的树：文本结构可读，包含各流程与叶子 id
+	var w := _make_world()
+	_setup_street(w, false)
+	_set_day(w, 200, 20)
+	w.step()
+	w.drain_events()
+	var s12 = _s12(w)
+	var text: String = s12.get_behavior_tree_text()
+	ok(text.contains("Root") and text.contains("Selector"), "tree text starts from Root Selector")
+	for key in ["ShopFlow", "pick_shop", "move_to_shop", "WanderFlow", "pick_wander", "CheckoutFlow", "move_to_checkout", "LeaveFlow", "leave", "idle"]:
+		ok(text.contains(key), "tree text contains %s" % key)
+	# 自定义配置确实决定执行路径：只配 selector[condition wants_shop, action idle]
+	var custom := {
+		"root": {
+			"type": "selector",
+			"name": "CustomRoot",
+			"children": [
+				{"type": "condition", "id": "wants_shop", "name": "C"},
+				{"type": "action", "id": "idle", "name": "A"},
+			],
+		}
+	}
+	var custom_root = s12._build_tree_from_config(custom)
+	ok(custom_root != null, "custom config builds a tree")
+	if custom_root != null:
+		var npc_a := {"shopping_left": 1, "wander_left": 0, "leaving": false, "ticks_alive": 0, "patience": 100}
+		eq(int(custom_root.tick({"npc": npc_a})), BT.SUCCESS, "condition branch succeeds first")
+		ok(not bool(npc_a.get("leaving", false)), "idle action not reached when condition true")
+		var npc_b := {"shopping_left": 0, "wander_left": 0, "leaving": false, "ticks_alive": 0, "patience": 100}
+		eq(int(custom_root.tick({"npc": npc_b})), BT.SUCCESS, "falls through to idle action")
+		ok(bool(npc_b.get("leaving", false)), "idle action ran from config")
+	# 非法配置：未知节点类型 / 未知条件 id → 构建失败（S12 会退回默认树）
+	eq(s12._build_tree_from_config({"root": {"type": "bogus"}}), null, "unknown node type rejected")
+	eq(s12._build_tree_from_config({"root": {"type": "condition", "id": "no_such_condition"}}), null, "unknown condition id rejected")
+	eq(s12._build_tree_from_config({"root": {"type": "action", "id": "no_such_action"}}), null, "unknown action id rejected")

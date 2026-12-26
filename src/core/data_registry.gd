@@ -8,6 +8,7 @@ const FILES := {
 	"route_tiles": "route_tiles.json",
 	"balance": "balance.json",
 	"npcs": "npcs.json",
+	"ai_npc_bt": "ai_npc_bt.json",
 }
 
 var errors: Array[String] = []
@@ -17,6 +18,7 @@ var _machines: Dictionary = {}
 var _route_tiles: Dictionary = {}
 var _balance: Dictionary = {}
 var _npcs: Dictionary = {}
+var _ai_npc_bt: Dictionary = {}
 var _loaded: bool = false
 
 func load_all(root: String = "res://src/data") -> bool:
@@ -28,6 +30,7 @@ func load_all(root: String = "res://src/data") -> bool:
 	_route_tiles.clear()
 	_balance.clear()
 	_npcs.clear()
+	_ai_npc_bt.clear()
 	var ok := true
 	var raw := {}
 	for key in FILES.keys():
@@ -51,6 +54,12 @@ func load_all(root: String = "res://src/data") -> bool:
 			ok = false
 	if raw.has("npcs"):
 		if not _index_list(raw["npcs"], "npcs", _npcs, ["id", "name", "cost"]):
+			ok = false
+	if raw.has("ai_npc_bt"):
+		if raw["ai_npc_bt"] is Dictionary:
+			_ai_npc_bt = (raw["ai_npc_bt"] as Dictionary).duplicate(true)
+		else:
+			errors.append("ai_npc_bt.json 结构错误")
 			ok = false
 	if raw.has("balance"):
 		var bal_doc = raw["balance"]
@@ -104,6 +113,9 @@ func get_npc(id: String) -> Dictionary:
 
 func get_all_npcs() -> Dictionary:
 	return _npcs
+
+func get_ai_npc_bt() -> Dictionary:
+	return _ai_npc_bt
 
 func _read_json(path: String):
 	if not FileAccess.file_exists(path):

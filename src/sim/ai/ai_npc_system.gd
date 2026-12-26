@@ -72,7 +72,7 @@ func setup(world) -> void:
 			var bal = data.get_balance()
 			if bal is Dictionary and not (bal as Dictionary).is_empty():
 				_tick_rate = maxi(1, int((bal as Dictionary).get("tick_rate", DEFAULT_TICK_RATE)))
-	_build_tree()
+	_build_tree_from_data()
 
 func step(_tick: int) -> void:
 	if _world == null or _root == null:
@@ -110,7 +110,93 @@ func handle_command(_type: StringName, _payload: Dictionary) -> bool:
 # 行为树
 # ============================================================================
 
-func _build_tree() -> void:
+## 从 src/data/ai_npc_bt.json 读取行为树配置构建节点；缺失/非法时退回内置默认树。
+func _build_tree_from_data() -> void:
+	var cfg = null
+	if _world != null:
+		var data = _world.get("data")
+		if data != null and data.has_method("get_ai_npc_bt"):
+			cfg = data.get_ai_npc_bt()
+	var built = _build_tree_from_config(cfg)
+	if built != null:
+		_root = built
+		return
+	_root = _build_default_tree()
+
+func _build_tree_from_config(cfg) -> Variant:
+	if not (cfg is Dictionary) or (cfg as Dictionary).is_empty():
+		return null
+	var root_cfg = (cfg as Dictionary).get("root", cfg)
+	var node = _build_node_from_config(root_cfg)
+	return node
+
+func _build_node_from_config(node_cfg) -> Variant:
+	if not (node_cfg is Dictionary):
+		return null
+	var d: Dictionary = node_cfg
+	var type := String(d.get("type", "")).to_lower()
+	var nm := String(d.get("name", ""))
+	match type:
+		"selector", "sequence", "inverter":
+			var kids_cfg = d.get("children", [])
+			if type == "inverter":
+				var child_cfg = d.get("child", null)
+				if child_cfg == null and kids_cfg is Array and (kids_cfg as Array).size() >= 1:
+					child_cfg = (kids_cfg as Array)[0]
+				var child_node = _build_node_from_config(child_cfg)
+				if child_node == null:
+					return null
+				var inv = BT.Inverter.new(child_node)
+				inv.node_name = nm
+				return inv
+			if not (kids_cfg is Array):
+				return null
+			var children: Array = []
+			for kc in kids_cfg:
+				var cn = _build_node_from_config(kc)
+				if cn == null:
+					return null
+				children.append(cn)
+			if type == "selector":
+				var sel = BT.Selector.new(children)
+				sel.node_name = nm
+				return sel
+			var seq = BT.Sequence.new(children)
+			seq.node_name = nm
+			return seq
+		"condition":
+			var cid := String(d.get("id", ""))
+			if cid == "":
+				return null
+			var method := "_cond_" + cid
+			if not has_method(method):
+				push_warning("[S12_ai_npc] 行为树配置引用了未知条件: %s" % cid)
+				return null
+			var cond = BT.Condition.new(Callable(self, method))
+			cond.node_name = ("%s [%s]" % [nm, cid]) if nm != "" else cid
+			return cond
+		"action":
+			var aid := String(d.get("id", ""))
+			if aid == "":
+				return null
+			var amethod := "_act_" + aid
+			if not has_method(amethod):
+				push_warning("[S12_ai_npc] 行为树配置引用了未知动作: %s" % aid)
+				return null
+			var act = BT.Action.new(Callable(self, amethod))
+			act.node_name = ("%s [%s]" % [nm, aid]) if nm != "" else aid
+			return act
+	push_warning("[S12_ai_npc] 行为树配置未知节点类型: %s" % type)
+	return null
+
+## 行为树文本结构（调试/测试用）。
+func get_behavior_tree_text() -> String:
+	if _root == null:
+		return ""
+	return String(_root.describe())
+
+## 内置默认行为树（ai_npc_bt.json 缺失/非法时的回退，结构与配置文件一致）。
+func _build_default_tree():
 	var shop_flow = BT.Sequence.new([
 		BT.Condition.new(Callable(self, "_cond_wants_shop")),
 		BT.Selector.new([
@@ -154,7 +240,7 @@ func _build_tree() -> void:
 		BT.Condition.new(Callable(self, "_cond_should_leave")),
 		BT.Action.new(Callable(self, "_act_leave")),
 	])
-	_root = BT.Selector.new([
+	return BT.Selector.new([
 		shop_flow,
 		wander_flow,
 		checkout_flow,
