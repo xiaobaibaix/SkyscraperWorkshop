@@ -54,6 +54,26 @@
         24
       ],
       "width": 8
+    },
+    {
+      "id": "east_gate",
+      "floor": 0,
+      "side": "east",
+      "center": [
+        40,
+        0
+      ],
+      "width": 8
+    },
+    {
+      "id": "north_gate",
+      "floor": 0,
+      "side": "north",
+      "center": [
+        16,
+        -24
+      ],
+      "width": 8
     }
   ]
 }

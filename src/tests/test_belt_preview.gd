@@ -30,6 +30,8 @@ const KIND_NAMES := {
 	"merger": Protocol.TILE_MERGER,
 	"vertical_belt": Protocol.TILE_VERTICAL_BELT,
 	"bridge_belt": Protocol.TILE_BRIDGE_BELT,
+	"elevator": Protocol.TILE_ELEVATOR,
+	"stairs": Protocol.TILE_STAIRS,
 }
 
 func _load_json(path: String) -> Dictionary:
@@ -152,6 +154,11 @@ func test_belt_demo_data_is_valid() -> void:
 				eq(int(seen[Vector3i(vk.x - 1, vk.y, vk.z)]), Protocol.TILE_VERTICAL_BELT, "corresponding cell below a down belt may only hold a vertical belt")
 	ok(has_up, "demo should include an up vertical belt")
 	ok(has_down, "demo should include a down vertical belt")
+	# 默认初始竖向交通：2 个电梯竖井 + 1 个楼梯间
+	ok(kinds.has(Protocol.TILE_ELEVATOR), "demo should include default elevator shafts")
+	ok(kinds.has(Protocol.TILE_STAIRS), "demo should include default stairs")
+	eq(int(kinds.get(Protocol.TILE_ELEVATOR, 0)), 2, "demo should place two elevator shafts")
+	eq(int(kinds.get(Protocol.TILE_STAIRS, 0)), 1, "demo should place one stairs")
 	# 注入点落在带格上
 	var feeds: Array = demo.get("feeds", [])
 	ok(feeds.size() >= 1, "demo should have at least one feed")
@@ -365,10 +372,20 @@ func test_belt_preview_scene_builds() -> void:
 			ok(absf(f1.position.y) < 1e-4, "Floor_1 at y=0")
 			ok(absf(f2.position.y - 1.68) < 1e-4, "Floor_2 at y=story_height (1.68)")
 			# 1F：31 条平带 + 分流器 + 合流器 + 跨带 3 块（上坡 + 平跨 + 下坡）+ 上行竖井下格（1 根）+ 下行竖井下格（画在 1F，1 根）= 38，
-			# 加上默认 NPC 步行街路线 632 块步行街地板（npc_route 矩形去重后）= 670
-			eq(f1.get_child_count(), 38 + 632, "Floor_1 should hold 38 belt/bridge/vertical pieces + 632 default NPC walkway tiles")
-			# 2F：4 条平带（42..45,11）+ 下行带开口 (46,11) + 1F 上行带在上层的开口 (41,11) = 6
-			eq(f2.get_child_count(), 6, "Floor_2 should hold 4 belts + down opening (46,11) + up opening (41,11)")
+			# 38 基础传送带件 + 632 默认 NPC 步行街地板 + 1 楼梯间 + 2 电梯竖井 = 673
+			eq(f1.get_child_count(), 38 + 632 + 3, "Floor_1 should hold 38 belt pieces + 632 default walkway tiles + 1 stairs + 2 elevators")
+			# 2F：4 条平带（42..45,11）+ 下行带开口 (46,11) + 1F 上行带在上层的开口 (41,11) = 6；
+			# 再加默认楼梯间在 2F 的开口 + 2 个电梯竖井 = 9
+			eq(f2.get_child_count(), 6 + 3, "Floor_2 should hold 4 belts + 2 belt openings + stairs opening + 2 elevator shafts")
+			ok(f1.get_node_or_null("Stairs_1_51_22") != null, "default stairs spawned on Floor_1 at (51,22)")
+			ok(f1.get_node_or_null("Elevator_1_51_18") != null, "default elevator 1 spawned on Floor_1 at (51,18)")
+			ok(f1.get_node_or_null("Elevator_1_51_20") != null, "default elevator 2 spawned on Floor_1 at (51,20)")
+			ok(f2.get_node_or_null("StairsOpening_1_51_22") != null, "default stairs opening spawned on Floor_2")
+			ok(f2.get_node_or_null("Elevator_2_51_18") != null, "default elevator 1 passes through Floor_2")
+			ok(f2.get_node_or_null("Elevator_2_51_20") != null, "default elevator 2 passes through Floor_2")
+			var f10 := root3.get_node_or_null("Floor_10") as Node3D
+			ok(f10 != null and f10.get_node_or_null("Elevator_10_51_18") != null, "default elevator shaft reaches Floor_10")
+			eq(inst.get_tile_count(), 675, "default scene has 675 logical tiles (672 + 2 elevators + 1 stairs)")
 			var up_shaft := f1.get_node_or_null("VerticalBeltUp_1_41_11") as Node3D
 			var down_shaft := f1.get_node_or_null("VerticalBeltDown_2_46_11") as Node3D
 			var down_hole := f2.get_node_or_null("VerticalBeltHole_2_46_11") as Node3D

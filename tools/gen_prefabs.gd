@@ -702,21 +702,32 @@ func _gen_stairs_opening() -> void:
 	_box(r, "Rail_N", Vector3(0.5, 0.11, -0.44), Vector3(1.86, 0.14, 0.06), COL_STAIRS_FRAME.lightened(0.18))
 	_save(r, "retail/stairs_opening.tscn")
 
+# 电梯竖井（retail/elevator.tscn）：2×3 建筑（锚点左上角格，footprint x∈[-0.5,1.5], z∈[-0.5,2.5]），
+# 井道四壁/角柱高 1.56（= 墙/柱高，上下层无缝叠成贯穿所有楼层的竖井）；内部是青色电梯轿厢，
+# 北侧（本地 -Z）为发光双开门 + 门楣，顶部有指示灯。dir 与楼梯间一致（偶数 2 宽×3 深，奇数 3 宽×2 深）。
 func _gen_elevator() -> void:
 	var r := _root("Elevator")
 	r.set_meta("kind", "elevator")
-	_box(r, "Base", Vector3(0.0, 0.025, 0.0), Vector3(0.90, 0.05, 0.90), COL_ELEVATOR_DARK)
+	r.set_meta("footprint", "2x3")
+	# footprint 范围：x ∈ [-0.5, 1.5]（宽 2），z ∈ [-0.5, 2.5]（深 3）；中心 (0.5, 1.0)
+	_box(r, "Base", Vector3(0.5, 0.025, 1.0), Vector3(1.94, 0.05, 2.94), COL_ELEVATOR_DARK)
+	# 井道三面壁（西/东/南）+ 四角柱，高度 1.56 与商场墙柱齐平 → 每层同位置叠起来就是竖贯全楼的井道
+	var wall_col := COL_ELEVATOR_FRAME.darkened(0.12)
+	_box(r, "Wall_W", Vector3(-0.46, 0.78, 1.0), Vector3(0.08, 1.56, 2.80), wall_col)
+	_box(r, "Wall_E", Vector3(1.46, 0.78, 1.0), Vector3(0.08, 1.56, 2.80), wall_col)
+	_box(r, "Wall_S", Vector3(0.5, 0.78, 2.46), Vector3(1.84, 1.56, 0.08), wall_col)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var nm := "Post_%s%s" % ["N" if sz < 0.0 else "S", "W" if sx < 0.0 else "E"]
-			_box(r, nm, Vector3(sx * 0.38, 0.72, sz * 0.38), Vector3(0.08, 1.40, 0.08), COL_ELEVATOR_FRAME)
-	_box(r, "Body", Vector3(0.0, 0.52, 0.0), Vector3(0.56, 0.96, 0.56), COL_ELEVATOR_BODY)
-	_box(r, "AccentTop", Vector3(0.0, 1.02, 0.0), Vector3(0.64, 0.06, 0.64), COL_ELEVATOR_ACCENT, 0.10)
-	_box(r, "AccentDoorN", Vector3(0.0, 0.52, -0.30), Vector3(0.34, 0.70, 0.03), COL_ELEVATOR_ACCENT, 0.08)
-	_box(r, "AccentDoorS", Vector3(0.0, 0.52, 0.30), Vector3(0.34, 0.70, 0.03), COL_ELEVATOR_ACCENT, 0.08)
-	_box(r, "AccentDoorE", Vector3(0.30, 0.52, 0.0), Vector3(0.03, 0.70, 0.34), COL_ELEVATOR_ACCENT, 0.08)
-	_box(r, "AccentDoorW", Vector3(-0.30, 0.52, 0.0), Vector3(0.03, 0.70, 0.34), COL_ELEVATOR_ACCENT, 0.08)
-	_box(r, "AccentLamp", Vector3(0.0, 1.40, 0.0), Vector3(0.24, 0.08, 0.24), COL_ELEVATOR_ACCENT.lightened(0.2), 0.30)
+			_box(r, nm, Vector3(0.5 + sx * 0.94, 0.78, 1.0 + sz * 1.44), Vector3(0.12, 1.56, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
+	# 电梯轿厢（青色）+ 顶盖 + 顶部指示灯
+	_box(r, "Body", Vector3(0.5, 0.60, 1.0), Vector3(1.24, 1.16, 2.12), COL_ELEVATOR_BODY)
+	_box(r, "AccentTop", Vector3(0.5, 1.21, 1.0), Vector3(1.36, 0.06, 2.24), COL_ELEVATOR_ACCENT, 0.10)
+	_box(r, "AccentLamp", Vector3(0.5, 1.30, 1.0), Vector3(0.30, 0.08, 0.30), COL_ELEVATOR_ACCENT.lightened(0.2), 0.30)
+	# 北侧（本地 -Z）双开门：发光门板 + 中缝 + 门楣
+	_box(r, "AccentDoorN", Vector3(0.5, 0.64, -0.44), Vector3(1.20, 1.18, 0.06), COL_ELEVATOR_ACCENT, 0.08)
+	_box(r, "DoorSeam", Vector3(0.5, 0.64, -0.475), Vector3(0.04, 1.18, 0.02), COL_ELEVATOR_DARK)
+	_box(r, "Lintel_N", Vector3(0.5, 1.42, -0.44), Vector3(1.52, 0.20, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
 	_save(r, "retail/elevator.tscn")
 
 func _gen_hover_demolish() -> void:

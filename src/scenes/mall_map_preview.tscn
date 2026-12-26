@@ -391,12 +391,6 @@ script = ExtResource("5_fb3vm")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_N_6_0_B" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=1075850354 instance=ExtResource("4_bsnyc")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, -24)
-script = ExtResource("5_fb3vm")
-metadata/kind = "wall"
-metadata/length_cells = 4
-
 [node name="OuterWall_W_6_0_A" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=428433238 instance=ExtResource("4_bsnyc")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 8, 0, -22)
 script = ExtResource("5_fb3vm")
@@ -405,12 +399,6 @@ metadata/length_cells = 4
 
 [node name="OuterWall_W_6_0_B" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=1053711949 instance=ExtResource("4_bsnyc")]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 8, 0, -18)
-script = ExtResource("5_fb3vm")
-metadata/kind = "wall"
-metadata/length_cells = 4
-
-[node name="OuterWall_N_7_0_A" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=34753025 instance=ExtResource("4_bsnyc")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0, -24)
 script = ExtResource("5_fb3vm")
 metadata/kind = "wall"
 metadata/length_cells = 4
@@ -547,12 +535,6 @@ script = ExtResource("5_fb3vm")
 metadata/kind = "wall"
 metadata/length_cells = 4
 
-[node name="OuterWall_E_9_2_B" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=1477950327 instance=ExtResource("4_bsnyc")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, -2)
-script = ExtResource("5_fb3vm")
-metadata/kind = "wall"
-metadata/length_cells = 4
-
 [node name="OuterWall_S_0_3_A" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=856057909 instance=ExtResource("4_bsnyc")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -38, 0, 8)
 script = ExtResource("5_fb3vm")
@@ -585,12 +567,6 @@ metadata/length_cells = 4
 
 [node name="OuterWall_S_9_3_B" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=1828842070 instance=ExtResource("4_bsnyc")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38, 0, 8)
-script = ExtResource("5_fb3vm")
-metadata/kind = "wall"
-metadata/length_cells = 4
-
-[node name="OuterWall_E_9_3_A" type="Node3D" parent="Map/Floors/Floor_1/OuterWalls" unique_id=2140621667 instance=ExtResource("4_bsnyc")]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, 2)
 script = ExtResource("5_fb3vm")
 metadata/kind = "wall"
 metadata/length_cells = 4
@@ -737,6 +713,18 @@ metadata/length_cells = 4
 
 [node name="Gate_main_gate" type="Node3D" parent="Map/Floors/Floor_1" unique_id=1893754358 instance=ExtResource("6_usjwc")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 24)
+script = ExtResource("5_fb3vm")
+metadata/kind = "gate"
+metadata/length_cells = 8
+
+[node name="Gate_east_gate" type="Node3D" parent="Map/Floors/Floor_1" unique_id=1969025679 instance=ExtResource("6_usjwc")]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 40, 0, 0)
+script = ExtResource("5_fb3vm")
+metadata/kind = "gate"
+metadata/length_cells = 8
+
+[node name="Gate_north_gate" type="Node3D" parent="Map/Floors/Floor_1" unique_id=1554436043 instance=ExtResource("6_usjwc")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 16, 0, -24)
 script = ExtResource("5_fb3vm")
 metadata/kind = "gate"
 metadata/length_cells = 8
