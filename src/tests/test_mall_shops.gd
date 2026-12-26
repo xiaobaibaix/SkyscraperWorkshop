@@ -1005,12 +1005,17 @@ func test_belt_preview_stairs_rotation() -> void:
 		ok(fm73.material_override is ShaderMaterial, "floor above uses hole-cutting shader material")
 		if fm73.material_override is ShaderMaterial:
 			var hole_mat: ShaderMaterial = fm73.material_override
-			eq(int(hole_mat.get_shader_parameter("hole_count")), 1, "one hole rectangle on floor above")
+			# 默认初始布局在 3F 已有左右两个楼梯洞口（来自 2F 左右楼梯），加上测试楼梯 = 3 个
+			eq(int(hole_mat.get_shader_parameter("hole_count")), 3, "three hole rectangles on floor above (2 default + test stairs)")
 			var hr_arr = hole_mat.get_shader_parameter("holes")
-			ok(hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 1, "holes array has one rect")
-			if hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 1:
-				var rect: Vector4 = (hr_arr as PackedVector4Array)[0]
-				ok(absf(rect.x - 20.0) < 1e-3 and absf(rect.y - 6.0) < 1e-3 and absf(rect.z - 23.0) < 1e-3 and absf(rect.w - 8.0) < 1e-3, "hole rect matches 3x2 footprint world bounds, got %s" % str(rect))
+			ok(hr_arr is PackedVector4Array and (hr_arr as PackedVector4Array).size() == 3, "holes array has three rects")
+			var found_rect := false
+			if hr_arr is PackedVector4Array:
+				for h in hr_arr:
+					var rect: Vector4 = h
+					if absf(rect.x - 20.0) < 1e-3 and absf(rect.y - 6.0) < 1e-3 and absf(rect.z - 23.0) < 1e-3 and absf(rect.w - 8.0) < 1e-3:
+						found_rect = true
+			ok(found_rect, "hole rect matches test stairs 3x2 footprint world bounds (20..23, 6..8)")
 	# 重选工具复位为默认 2×3
 	inst.select_tool("stairs")
 	eq(inst.get_tool_dir(), Protocol.DIR_NORTH, "reselecting stairs resets dir 0")
@@ -1020,7 +1025,18 @@ func test_belt_preview_stairs_rotation() -> void:
 	ok(f2.get_node_or_null("Stairs_2_60_30") == null, "rotated stairs node removed")
 	ok(f3.get_node_or_null("StairsOpening_2_60_30") == null, "rotated opening node removed")
 	if fm73 != null:
-		ok(not (fm73.material_override is ShaderMaterial), "floor above restores original material after stairs removed")
+		ok(fm73.material_override is ShaderMaterial, "floor above keeps shader material for default stairs holes")
+		if fm73.material_override is ShaderMaterial:
+			var hm2: ShaderMaterial = fm73.material_override
+			eq(int(hm2.get_shader_parameter("hole_count")), 2, "test stairs hole removed, 2 default holes remain on 3F")
+			var hr2 = hm2.get_shader_parameter("holes")
+			var still_test := false
+			if hr2 is PackedVector4Array:
+				for h2 in hr2:
+					var rect2: Vector4 = h2
+					if absf(rect2.x - 20.0) < 1e-3 and absf(rect2.y - 6.0) < 1e-3 and absf(rect2.z - 23.0) < 1e-3 and absf(rect2.w - 8.0) < 1e-3:
+						still_test = true
+			ok(not still_test, "test stairs hole rect removed from floor above")
 	eq(inst.get_tile_count(), count0, "tile count restored")
 	inst.free()
 
@@ -1502,46 +1518,77 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 	var f1 := root3.get_node("Floor_1") as Node3D
 	var f2 := root3.get_node("Floor_2") as Node3D
 
-	# 默认楼梯：锚点 (51,22) 朝东 → 3×2 占 (51..53, 22..23)，上一层 (2F) 同 footprint 去楼板
-	eq(grid.get_kind(0, Vector2i(51, 22)), Protocol.TILE_STAIRS, "default stairs on 1F at (51,22)")
-	eq(grid.get_dir(0, Vector2i(51, 22)), Protocol.DIR_EAST, "default stairs low end faces east")
-	var st_cells: Array[Vector2i] = grid.get_cells(0, Vector2i(51, 22))
-	eq(st_cells.size(), 6, "default stairs occupies 3x2 = 6 cells")
-	ok(st_cells.has(Vector2i(53, 22)) and st_cells.has(Vector2i(53, 23)), "default stairs reaches walkway-side column x=53")
-	for c in st_cells:
-		ok(grid.is_stairwell_opening(1, c), "default stairs opens 2F floor at %s" % str(c))
-	ok(f1.get_node_or_null("Stairs_1_51_22") != null, "default stairs prefab on Floor_1")
-	ok(f2.get_node_or_null("StairsOpening_1_51_22") != null, "default stairs opening on Floor_2")
+	# 默认楼梯：左右对称两组核心筒，各自铺满 0..8 层（9 段，通向 10F），每层方向交替翻转
+	for f in 9:
+		var right_dir := Protocol.DIR_EAST if f % 2 == 0 else Protocol.DIR_WEST
+		var left_dir := Protocol.DIR_WEST if f % 2 == 0 else Protocol.DIR_EAST
+		eq(grid.get_kind(f, Vector2i(51, 22)), Protocol.TILE_STAIRS, "right stairs on floor %d" % f)
+		eq(grid.get_dir(f, Vector2i(51, 22)), right_dir, "right stairs dir alternates on floor %d" % f)
+		eq(grid.get_kind(f, Vector2i(26, 22)), Protocol.TILE_STAIRS, "left stairs on floor %d" % f)
+		eq(grid.get_dir(f, Vector2i(26, 22)), left_dir, "left stairs dir alternates on floor %d" % f)
+		var rcells: Array[Vector2i] = grid.get_cells(f, Vector2i(51, 22))
+		var lcells: Array[Vector2i] = grid.get_cells(f, Vector2i(26, 22))
+		eq(rcells.size(), 6, "right stairs floor %d occupies 3x2" % f)
+		eq(lcells.size(), 6, "left stairs floor %d occupies 3x2" % f)
+		ok(rcells.has(Vector2i(53, 22)) and rcells.has(Vector2i(53, 23)), "right stairs floor %d reaches walkway column x=53" % f)
+		ok(lcells.has(Vector2i(26, 22)) and lcells.has(Vector2i(26, 23)), "left stairs floor %d reaches walkway column x=26" % f)
+		var rn := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("Stairs_%d_51_22" % (f + 1)) as Node3D
+		var ln := root3.get_node("Floor_%d" % (f + 1)).get_node_or_null("Stairs_%d_26_22" % (f + 1)) as Node3D
+		ok(rn != null, "right stairs prefab on Floor_%d" % (f + 1))
+		ok(ln != null, "left stairs prefab on Floor_%d" % (f + 1))
+		# 上一层对应 footprint 的楼板被去掉（openings）
+		ok(grid.is_stairwell_opening(f + 1, Vector2i(51, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(53, 23)), "right stairs floor %d opens floor %d" % [f, f + 1])
+		ok(grid.is_stairwell_opening(f + 1, Vector2i(26, 22)) and grid.is_stairwell_opening(f + 1, Vector2i(28, 23)), "left stairs floor %d opens floor %d" % [f, f + 1])
+	eq(grid.get_kind(9, Vector2i(51, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) right")
+	eq(grid.get_kind(9, Vector2i(26, 22)), Protocol.TILE_EMPTY, "no stairs on top floor (10F) left")
+	var f10 := root3.get_node("Floor_10") as Node3D
+	ok(f10.get_node_or_null("StairsOpening_9_51_22") != null, "top-floor right stairs opening on Floor_10")
+	ok(f10.get_node_or_null("StairsOpening_9_26_22") != null, "top-floor left stairs opening on Floor_10")
+	ok(f2.get_node_or_null("StairsOpening_1_51_22") == null, "Floor_2 shows no opening frame where Floor_2 stairs covers it")
 
-	# 默认两个电梯：锚点 (51,18) 与 (51,20) 朝东 → 3×2，竖向排列在楼梯上方，且贯穿 10 层
-	var elev_anchors := [Vector2i(51, 18), Vector2i(51, 20)]
-	for ea in elev_anchors:
+	# 默认四个电梯：左右各两个 3×2 竖井，竖向排列在楼梯上方，贯穿 10 层；右侧门朝东、左侧门朝西
+	var elev_defs := [
+		[Vector2i(51, 18), Protocol.DIR_EAST, 51, 18],
+		[Vector2i(51, 20), Protocol.DIR_EAST, 51, 20],
+		[Vector2i(26, 18), Protocol.DIR_WEST, 26, 18],
+		[Vector2i(26, 20), Protocol.DIR_WEST, 26, 20],
+	]
+	for ed in elev_defs:
+		var ea: Vector2i = ed[0]
+		var edir: int = int(ed[1])
+		eq(grid.get_dir(0, ea), edir, "default elevator %s faces %d" % [str(ea), edir])
 		var ecells: Array[Vector2i] = grid.get_cells(0, ea)
 		eq(ecells.size(), 6, "default elevator %s occupies 3x2 = 6 cells" % str(ea))
-		ok(ecells.has(Vector2i(53, ea.y)) and ecells.has(Vector2i(53, ea.y + 1)), "default elevator %s touches walkway column x=53" % str(ea))
 		for fi in 10:
 			for c in ecells:
 				eq(int(grid.get_kind(fi, c)), Protocol.TILE_ELEVATOR, "elevator %s cell %s on floor %d" % [str(ea), str(c), fi])
 			var en := root3.get_node("Floor_%d" % (fi + 1)).get_node_or_null("Elevator_%d_%d_%d" % [fi + 1, ea.x, ea.y]) as Node3D
 			ok(en != null and en.scene_file_path == ELEVATOR_PREFAB, "elevator %s prefab on Floor_%d" % [str(ea), fi + 1])
-	# 第二个电梯底部 (row 21) 紧邻楼梯顶部开口行 (row 22)：2F 出楼梯即可进电梯
-	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "2F stairs opening row is adjacent to elevator shaft cell row")
-	# 竖井高度衔接：1F 电梯井道顶 1.56 + 2F 楼板厚 0.12 = 层高 1.68，2F 电梯从 1.68 起 → 连续贯穿
+	# 两侧：下排电梯底部 (row 21) 紧邻楼梯顶部开口行 (row 22)
+	ok(grid.is_stairwell_opening(1, Vector2i(51, 22)) and int(grid.get_kind(1, Vector2i(51, 21))) == Protocol.TILE_ELEVATOR, "right 2F stairs opening row adjacent to elevator shaft row")
+	ok(grid.is_stairwell_opening(1, Vector2i(26, 22)) and int(grid.get_kind(1, Vector2i(26, 21))) == Protocol.TILE_ELEVATOR, "left 2F stairs opening row adjacent to elevator shaft row")
+	# 竖井高度衔接 + 左右朝向视觉对齐
 	var e1 := f1.get_node_or_null("Elevator_1_51_18") as Node3D
 	var e2 := f2.get_node_or_null("Elevator_2_51_18") as Node3D
 	ok(e1 != null and e2 != null, "elevator nodes on Floor_1 and Floor_2")
 	if e1 != null and e2 != null:
-		# 每层节点都在各自楼层根节点下（局部 y=0）：1F 井道顶 1.56 + 楼板厚 0.12 = 层高 1.68 = 2F 电梯底
 		var e1_top_world: float = f1.position.y + e1.position.y + 1.56 + 0.12
 		var e2_bottom_world: float = f2.position.y + e2.position.y
 		ok(absf(e1_top_world - e2_bottom_world) < 1e-4, "elevator shaft stacks seamlessly across floor slab (%.3f vs %.3f)" % [e1_top_world, e2_bottom_world])
-		# 朝东 3×2：节点位置 = 锚点 + (2, 0, 0)，yaw -90°，本地 2×3 六格中心对齐 footprint 六格
 		ok(absf(e1.rotation.y - (-PI * 0.5)) < 1e-4, "east-facing elevator yaw -90°")
 		for lx in [0, 1]:
 			for lz in [0, 1, 2]:
 				var wp: Vector3 = e1.transform * Vector3(float(lx), 0.0, float(lz))
 				var want_lp: Vector3 = inst._cell_local(Vector2i(51 + 2 - lz, 18 + lx))
-				ok(wp.distance_to(want_lp) < 1e-3, "elevator visual cell (%d,%d) aligns with footprint, got %s want %s" % [lx, lz, str(wp), str(want_lp)])
+				ok(wp.distance_to(want_lp) < 1e-3, "right elevator visual cell (%d,%d) aligns with footprint" % [lx, lz])
+	var el := f1.get_node_or_null("Elevator_1_26_18") as Node3D
+	if el != null:
+		ok(absf(el.rotation.y - (PI * 0.5)) < 1e-4, "west-facing elevator yaw +90°")
+		for lx in [0, 1]:
+			for lz in [0, 1, 2]:
+				var wp2: Vector3 = el.transform * Vector3(float(lx), 0.0, float(lz))
+				var want_lp2: Vector3 = inst._cell_local(Vector2i(26 + lz, 18 + 1 - lx))
+				ok(wp2.distance_to(want_lp2) < 1e-3, "left elevator visual cell (%d,%d) aligns with footprint" % [lx, lz])
 
 	# 工具旋转：电梯默认 2×3，R 在 2×3 ↔ 3×2 间切换（与楼梯一致）
 	inst.select_tool("elevator")
@@ -1552,37 +1599,45 @@ func test_elevator_shaft_vertical_and_default_layout() -> void:
 		inst.rotate_tool()
 	inst.select_tool("")
 
-	# 副门：东侧与北侧外圈墙各开一个 8 格宽副门（数据 + 场景节点）
+	# 副门：东/西/北（东段、西段）外圈墙各开一个 8 格宽副门（数据 + 场景节点）
 	var doc: Dictionary = inst._read_json("res://src/data/mall_map.json")
 	var gates: Array = doc.get("gates", []) if doc is Dictionary else []
 	var gate_ids := {}
 	for gt in gates:
 		if gt is Dictionary:
 			gate_ids[String((gt as Dictionary).get("id", ""))] = gt
-	ok(gate_ids.has("east_gate") and gate_ids.has("north_gate"), "mall_map.json defines east_gate and north_gate")
-	if gate_ids.has("east_gate"):
-		var egd: Dictionary = gate_ids["east_gate"]
-		eq(String(egd.get("side", "")), "east", "east_gate on east side")
-		var egc = egd.get("center", [])
-		ok(egc is Array and (egc as Array).size() == 2 and absf(float(egc[0]) - 40.0) < 1e-4 and absf(float(egc[1]) - 0.0) < 1e-4, "east_gate at right walkway end (40,0)")
-	if gate_ids.has("north_gate"):
-		var ngd: Dictionary = gate_ids["north_gate"]
-		eq(String(ngd.get("side", "")), "north", "north_gate on north side")
-		var ngc = ngd.get("center", [])
-		ok(ngc is Array and (ngc as Array).size() == 2 and absf(float(ngc[0]) - 16.0) < 1e-4 and absf(float(ngc[1]) + 24.0) < 1e-4, "north_gate at top walkway end (16,-24)")
+	for gid in ["east_gate", "west_gate", "north_gate", "north_gate_west"]:
+		ok(gate_ids.has(gid), "mall_map.json defines %s" % gid)
+	var gate_expect := {
+		"east_gate": [40.0, 0.0],
+		"west_gate": [-40.0, 0.0],
+		"north_gate": [16.0, -24.0],
+		"north_gate_west": [-16.0, -24.0],
+	}
+	for gid2 in gate_expect.keys():
+		if gate_ids.has(gid2):
+			var gd: Dictionary = gate_ids[gid2]
+			var gc = gd.get("center", [])
+			var want_c: Array = gate_expect[gid2]
+			ok(gc is Array and (gc as Array).size() == 2 and absf(float(gc[0]) - float(want_c[0])) < 1e-4 and absf(float(gc[1]) - float(want_c[1])) < 1e-4, "%s center at walkway end %s" % [gid2, str(want_c)])
 	var map_scene = load("res://src/scenes/mall_map_preview.tscn")
 	if map_scene is PackedScene:
 		var mm = (map_scene as PackedScene).instantiate()
 		var mf1 := mm.get_node_or_null("Map/Floors/Floor_1") as Node3D
 		ok(mf1 != null, "map preview has Floor_1")
 		if mf1 != null:
-			var eg := mf1.get_node_or_null("Gate_east_gate") as Node3D
-			var ng := mf1.get_node_or_null("Gate_north_gate") as Node3D
-			ok(eg != null and eg.position.distance_to(Vector3(40.0, 0.0, 0.0)) < 1e-3, "Gate_east_gate at east walkway end")
-			ok(ng != null and ng.position.distance_to(Vector3(16.0, 0.0, -24.0)) < 1e-3, "Gate_north_gate at north walkway end")
-			if eg != null:
-				ok(absf(eg.rotation.y - PI * 0.5) < 1e-4, "east gate opens outward to +X")
-			if ng != null:
-				ok(absf(absf(ng.rotation.y) - PI) < 1e-4, "north gate opens outward to -Z")
+			for gid3 in gate_expect.keys():
+				var gn := mf1.get_node_or_null("Gate_%s" % gid3) as Node3D
+				var wc: Array = gate_expect[gid3]
+				ok(gn != null and gn.position.distance_to(Vector3(float(wc[0]), 0.0, float(wc[1]))) < 1e-3, "Gate_%s at walkway end" % gid3)
+				if gn != null:
+					if gid3 == "east_gate":
+						ok(absf(gn.rotation.y - PI * 0.5) < 1e-4, "east gate opens outward to +X")
+					elif gid3 == "west_gate":
+						ok(absf(gn.rotation.y - (-PI * 0.5)) < 1e-4, "west gate opens outward to -X")
+					elif gid3 == "north_gate":
+						ok(absf(absf(gn.rotation.y) - PI) < 1e-4, "north gate opens outward to -Z")
+					elif gid3 == "north_gate_west":
+						ok(absf(absf(gn.rotation.y) - PI) < 1e-4, "north-west gate opens outward to -Z")
 		mm.free()
 	inst.free()
