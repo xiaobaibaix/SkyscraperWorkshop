@@ -1,17 +1,18 @@
 extends Node3D
 ## 调试小人控制器（预制体 src/prefabs/retail/debug_walker.tscn）。
 ##
-## 用途：第三人称可操控角色，在商场楼体里自由行走观察场景（楼梯、电梯、外墙、店铺、传送带等）。
+## 用途：第一人称可操控调试视角，在商场楼体里自由行走观察场景（楼梯、电梯、外墙、店铺、传送带等）。
+##       角色模型在进入模式时隐藏，镜头放在眼睛高度（EYE_HEIGHT）；碰撞仍用圆柱体（半径/高度）。
 ## 碰撞世界在首次进入小人模式时从场景实际网格（MallMap 楼层 + BeltLayer 建筑/预制体）的 AABB 生成：
 ##   - 楼板用解析平面（按 mall_map 单元布局 + 楼梯开口，避开视觉挖洞但网格仍在的楼板）；
 ##   - 墙体 / 柱 / 店铺 / 楼梯台阶 / 楼梯井墙 / 电梯井等用网格 AABB 盒，空间哈希加速查询；
 ##   - 角色为竖直圆柱（半径 BODY_RADIUS、高 BODY_HEIGHT），台阶高度 ≤ STEP_UP 可直接迈上，
 ##     下台阶/下路沿 ≤ STEP_DOWN 自动贴地；没有支撑或撞到高障碍则挡住（不会掉出楼外）。
-## 操作（进入小人模式后由 belt_preview._input 转发输入）：
-##   - WASD / 方向键：相对镜头方向行走；Shift：奔跑；
-##   - 左键 / 右键 / 中键拖拽：环绕旋转镜头；滚轮：拉近/拉远；
+## 操作（进入第一人称调试模式后由 belt_preview._input 转发输入）：
+##   - WASD / 方向键：相对镜头朝向行走；Shift：奔跑；
+##   - 左键 / 右键 / 中键拖拽：转动第一人称视角（鼠标下移 = 低头，上移 = 抬头）；滚轮：缩放视野 FOV；
 ##   - 电梯旁 Q / E：乘电梯下一层 / 上一层（同 XZ 位置平移到目标层，要求目标层有地面）；
-##   - G：退出小人模式（回到进入前的机位）。
+##   - G：退出第一人称调试模式（回到进入前的机位）。
 ## 测试接口：setup(controller) / set_active(on) / teleport_to(pos) / teleport_to_cell(cell, floor) /
 ##   simulate_walk(world_dir, seconds, run) / ride_elevator(delta_floor) / get_feet_position() /
 ##   get_current_floor() / get_camera() / get_status_text()。
@@ -29,23 +30,21 @@ const STEP_UP := 0.30
 const STEP_DOWN := 0.32
 const MAX_SUBSTEP := 0.08
 
-## 第三人称镜头。
-const CAM_PITCH_MIN := 0.05
-const CAM_PITCH_MAX := 1.25
-const CAM_DIST_MIN := 1.2
-const CAM_DIST_MAX := 10.0
-const CAM_DIST_DEFAULT := 2.8
-const CAM_ZOOM_STEP := 1.14
-const CAM_ORBIT_SENS := 0.005
-const CAM_FOCUS_HEIGHT := 0.62
-## 镜头相对当前楼层地面的高度限制：避免第三人称镜头穿进上一层楼板/天花板。
-const CAM_MIN_ABOVE_FLOOR := 0.25
-const CAM_MAX_ABOVE_FLOOR := 1.44
+## 第一人称镜头：眼睛高度、俯仰限制、视角灵敏度、视野 FOV 缩放范围。
+## 眼睛高度 0.70 低于商场门楣底面 0.86，能正常穿过门洞。
+const EYE_HEIGHT := 0.70
+const LOOK_PITCH_MIN := -1.15
+const LOOK_PITCH_MAX := 1.15
+const LOOK_SENS := 0.0045
+const CAM_FOV_DEFAULT := 70.0
+const CAM_FOV_MIN := 35.0
+const CAM_FOV_MAX := 100.0
+const CAM_FOV_STEP := 1.12
 
-## 初始出生点：1F 南侧主大门内的 NPC 步行街中央走廊（格中心），面朝北（进楼方向）。
+## 初始出生点：1F 南侧主大门内的 NPC 步行街中央走廊（格中心），面朝北（进楼方向），平视。
 const SPAWN_CELL := Vector2i(40, 42)
 const SPAWN_YAW := 0.0
-const SPAWN_PITCH := 0.24
+const SPAWN_PITCH := 0.0
 
 ## 碰撞空间哈希单元边长（米）。
 const HASH_CELL := 2.0
@@ -77,11 +76,8 @@ var _arm_l: Node3D = null
 var _arm_r: Node3D = null
 var _cam_yaw: float = SPAWN_YAW
 var _cam_pitch: float = SPAWN_PITCH
-var _cam_dist: float = CAM_DIST_DEFAULT
-var _cam_actual_dist: float = CAM_DIST_DEFAULT
-var _cam_ceiling_y: float = CAM_MAX_ABOVE_FLOOR
-var _cam_focus: Vector3 = Vector3.ZERO
-## 平滑后的视觉脚底高度（楼梯/地砖高度离散跳变时只影响模型和相机，不影响碰撞）。
+var _cam_fov: float = CAM_FOV_DEFAULT
+## 平滑后的视觉脚底高度（楼梯/地砖高度离散跳变时只影响镜头高度，不影响碰撞）。
 var _visual_y: float = 0.0
 var _orbiting: bool = false
 
@@ -111,6 +107,9 @@ func _resolve_nodes() -> void:
 	_arm_r = get_node_or_null("Model/Arm_R") as Node3D
 	if _cam != null:
 		_cam.current = false
+		_cam.fov = _cam_fov
+	if _model != null:
+		_model.visible = not _active
 
 ## 由 belt_preview 在实例化后调用：注入控制器，读取地图/网格信息。
 func setup(controller) -> void:
@@ -151,15 +150,20 @@ func get_current_floor() -> int:
 	return clampi(f, 0, _floors - 1)
 
 func get_status_text() -> String:
-	return "调试小人：%dF  位置 (%.1f, %.1f)  电梯旁 Q 下楼 / E 上楼  G 退出" % [get_current_floor() + 1, _feet.x, _feet.z]
+	return "第一人称调试：%dF  位置 (%.1f, %.1f)  电梯旁 Q 下楼 / E 上楼  G 退出" % [get_current_floor() + 1, _feet.x, _feet.z]
 
-## 进入/退出小人模式：进入时重建碰撞世界并让角色可见；退出时隐藏角色并关闭相机。
+func get_camera_fov() -> float:
+	return _cam_fov
+
+## 进入/退出第一人称调试模式：进入时重建碰撞世界、隐藏角色模型并启用第一人称相机；退出时恢复。
 func set_active(active: bool) -> void:
 	if active == _active:
 		if not active:
 			visible = false
 			if _cam != null:
 				_cam.current = false
+			if _model != null:
+				_model.visible = true
 		return
 	_active = active
 	visible = active
@@ -167,6 +171,8 @@ func set_active(active: bool) -> void:
 	if not active:
 		if _cam != null:
 			_cam.current = false
+		if _model != null:
+			_model.visible = true
 		_restore_floor_visibility()
 		return
 	_build_collision_world()
@@ -174,8 +180,9 @@ func set_active(active: bool) -> void:
 		reset_to_spawn()
 	elif not _snap_current():
 		reset_to_spawn()
+	if _model != null:
+		_model.visible = false
 	_update_camera(0.0, true)
-	_apply_model_pose()
 
 ## 取消当前鼠标拖拽状态（窗口失焦时调用）。
 func cancel_input() -> void:
@@ -215,8 +222,7 @@ func reset_to_spawn() -> void:
 	_target_yaw = 0.0
 	_cam_yaw = SPAWN_YAW
 	_cam_pitch = SPAWN_PITCH
-	_cam_dist = CAM_DIST_DEFAULT
-	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
+	_cam_fov = CAM_FOV_DEFAULT
 	_visual_y = _feet.y
 	_walk_phase = 0.0
 	_moving = false
@@ -232,7 +238,6 @@ func teleport_to(pos: Vector3) -> bool:
 		return false
 	_feet = Vector3(pos.x, sup, pos.z)
 	_has_spawned = true
-	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
 	_visual_y = _feet.y
 	_update_camera(0.0, true)
 	return true
@@ -244,13 +249,13 @@ func teleport_to_cell(cell: Vector2i, floor: int = 0) -> bool:
 	var z := float(cell.y) - float(_h) * 0.5 + 0.5
 	return teleport_to(Vector3(x, float(f) * _story, z))
 
-## 设置镜头环绕参数（测试/截图用；dist < 0 保持当前距离）。
-func set_camera_orbit(yaw_rad: float, pitch_rad: float = NAN, dist: float = -1.0) -> void:
+## 设置第一人称视角参数（测试/截图用；fov <= 0 保持当前 FOV）。
+func set_camera_look(yaw_rad: float, pitch_rad: float = NAN, fov: float = -1.0) -> void:
 	_cam_yaw = yaw_rad
 	if not is_nan(pitch_rad):
-		_cam_pitch = clampf(pitch_rad, CAM_PITCH_MIN, CAM_PITCH_MAX)
-	if dist > 0.0:
-		_cam_dist = clampf(dist, CAM_DIST_MIN, CAM_DIST_MAX)
+		_cam_pitch = clampf(pitch_rad, LOOK_PITCH_MIN, LOOK_PITCH_MAX)
+	if fov > 0.0:
+		_cam_fov = clampf(fov, CAM_FOV_MIN, CAM_FOV_MAX)
 	_update_camera(0.0, true)
 
 ## 模拟沿世界方向行走（测试用）：world_dir 只需给出水平方向。
@@ -281,7 +286,6 @@ func ride_elevator(delta_floor: int) -> bool:
 	if is_nan(sup):
 		return false
 	_feet.y = sup
-	_cam_focus = _feet + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
 	_visual_y = _feet.y
 	_update_camera(0.0, true)
 	print("[debug_walker] 电梯 %dF -> %dF" % [f + 1, target + 1])
@@ -291,18 +295,18 @@ func ride_elevator(delta_floor: int) -> bool:
 # 输入（由 belt_preview 转发）
 # ============================================================================
 
-## 鼠标：左/右/中键拖拽环绕，滚轮缩放。
+## 鼠标：左/右/中键拖拽转动第一人称视角，滚轮缩放视野 FOV。
 func handle_input_event(event: InputEvent) -> bool:
 	if not _active:
 		return false
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_cam_dist = clampf(_cam_dist / CAM_ZOOM_STEP, CAM_DIST_MIN, CAM_DIST_MAX)
+			_cam_fov = clampf(_cam_fov / CAM_FOV_STEP, CAM_FOV_MIN, CAM_FOV_MAX)
 			_update_camera(0.0, true)
 			return true
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_cam_dist = clampf(_cam_dist * CAM_ZOOM_STEP, CAM_DIST_MIN, CAM_DIST_MAX)
+			_cam_fov = clampf(_cam_fov * CAM_FOV_STEP, CAM_FOV_MIN, CAM_FOV_MAX)
 			_update_camera(0.0, true)
 			return true
 		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
@@ -310,8 +314,8 @@ func handle_input_event(event: InputEvent) -> bool:
 			return true
 	elif event is InputEventMouseMotion and _orbiting:
 		var mm: InputEventMouseMotion = event
-		_cam_yaw -= mm.relative.x * CAM_ORBIT_SENS
-		_cam_pitch = clampf(_cam_pitch + mm.relative.y * CAM_ORBIT_SENS, CAM_PITCH_MIN, CAM_PITCH_MAX)
+		_cam_yaw -= mm.relative.x * LOOK_SENS
+		_cam_pitch = clampf(_cam_pitch + mm.relative.y * LOOK_SENS, LOOK_PITCH_MIN, LOOK_PITCH_MAX)
 		_update_camera(0.0, true)
 		return true
 	return false
@@ -682,6 +686,13 @@ func _xform_aabb(xf: Transform3D, aabb: AABB) -> AABB:
 		mx = Vector3(maxf(mx.x, p.x), maxf(mx.y, p.y), maxf(mx.z, p.z))
 	return AABB(mn, mx - mn)
 
+func _circle_hits_aabb_xz(x: float, z: float, radius: float, b: AABB) -> bool:
+	var cx := clampf(x, b.position.x, b.end.x)
+	var cz := clampf(z, b.position.z, b.end.z)
+	var dx := x - cx
+	var dz := z - cz
+	return dx * dx + dz * dz <= radius * radius
+
 func _query_box_indices(x: float, z: float, radius: float) -> Array:
 	var out: Array = []
 	if _boxes.is_empty():
@@ -704,148 +715,26 @@ func _query_box_indices(x: float, z: float, radius: float) -> Array:
 				out.append(idx)
 	return out
 
-func _query_box_indices_rect(minx: float, maxx: float, minz: float, maxz: float) -> Array:
-	var out: Array = []
-	if _boxes.is_empty():
-		return out
-	_query_stamp += 1
-	var qid := _query_stamp
-	var x0 := int(floor(minx / HASH_CELL))
-	var x1 := int(floor(maxx / HASH_CELL))
-	var z0 := int(floor(minz / HASH_CELL))
-	var z1 := int(floor(maxz / HASH_CELL))
-	for cx in range(x0, x1 + 1):
-		for cz in range(z0, z1 + 1):
-			var arr = _cell_boxes.get(Vector2i(cx, cz), null)
-			if arr == null:
-				continue
-			for idx in arr:
-				if _box_stamp[idx] == qid:
-					continue
-				_box_stamp[idx] = qid
-				out.append(idx)
-	return out
-
-func _circle_hits_aabb_xz(x: float, z: float, radius: float, b: AABB) -> bool:
-	var cx := clampf(x, b.position.x, b.end.x)
-	var cz := clampf(z, b.position.z, b.end.z)
-	var dx := x - cx
-	var dz := z - cz
-	return dx * dx + dz * dz <= radius * radius
-
-func _point_blocked(p: Vector3, margin: float) -> bool:
-	for idx in _query_box_indices(p.x, p.z, margin):
-		var b: AABB = _boxes[idx]
-		if p.x < b.position.x - margin or p.x > b.end.x + margin:
-			continue
-		if p.z < b.position.z - margin or p.z > b.end.z + margin:
-			continue
-		if p.y < b.position.y - margin or p.y > b.end.y + margin:
-			continue
-		return true
-	return false
-
 # ============================================================================
 # 镜头与角色动画
 # ============================================================================
 
 func _update_camera(delta: float, snap: bool = false) -> void:
-	if _cam == null:
-		_visual_y = _feet.y
-		position = _feet
-		return
-	# 视觉高度平滑：迈上/迈下楼梯台阶或地砖边缘时脚底高度会离散跳变，模型和相机跟随平滑后的高度，避免一抖一抖。
+	# 视觉高度平滑：迈上/迈下楼梯台阶或地砖边缘时脚底高度会离散跳变，镜头跟随平滑后的高度，避免画面上下抖。
 	if snap or delta <= 0.0:
 		_visual_y = _feet.y
 	else:
 		_visual_y = lerpf(_visual_y, _feet.y, 1.0 - exp(-20.0 * delta))
-	# 根节点跟随脚底位置（只平移不旋转，模型朝向由 Model.rotation.y 负责；相机 top_level 不受影响）。
+	# 根节点跟随脚底位置（模型朝向仍由 Model.rotation.y 维护；第一人称模式下模型隐藏）。
 	position = Vector3(_feet.x, _visual_y, _feet.z)
 	_update_floor_visibility()
-	var target := Vector3(_feet.x, _visual_y, _feet.z) + Vector3(0.0, CAM_FOCUS_HEIGHT, 0.0)
-	if snap or delta <= 0.0:
-		_cam_focus = target
-	else:
-		var k := 1.0 - exp(-14.0 * delta)
-		_cam_focus = _cam_focus.lerp(target, k)
+	if _cam == null:
+		return
+	var eye := Vector3(_feet.x, _visual_y + EYE_HEIGHT, _feet.z)
 	var cp := cos(_cam_pitch)
 	var fwd := Vector3(-sin(_cam_yaw) * cp, -sin(_cam_pitch), -cos(_cam_yaw) * cp).normalized()
-	var back := -fwd
-	var dist_limit := _clamp_camera_distance(_cam_focus, back, _cam_dist)
-	# 镜头遮挡距离平滑：被遮挡时较快收近（避免穿墙），离开遮挡后缓慢拉回（避免突然弹开造成一顿一顿）。
-	if snap or delta <= 0.0:
-		_cam_actual_dist = dist_limit
-	elif _cam_actual_dist > dist_limit:
-		# 收近限速（约 7 m/s）：即使一整面墙突然挡在镜头前也平滑滑近，不会单帧猛跳。
-		_cam_actual_dist = maxf(dist_limit, _cam_actual_dist - 7.0 * delta)
-	else:
-		# 离开遮挡后缓慢拉回（约 3.5 m/s）。
-		_cam_actual_dist = minf(dist_limit, _cam_actual_dist + 3.5 * delta)
-	_cam_actual_dist = clampf(_cam_actual_dist, 0.55, _cam_dist)
-	var cam_pos := _cam_focus + back * _cam_actual_dist
-	# 室内层高只有 1.68m（楼板底 1.56）：把镜头压在当前空间的地面与天花板之间，避免穿到上一层楼板上面；
-	# 天花板限制同样平滑过渡（上下楼跨过楼层分界时不会突然跳高/跳低）。
-	var space_base := float(int(floor((_feet.y + 0.20) / maxf(_story, 0.01)))) * _story
-	var target_ceiling := space_base + CAM_MAX_ABOVE_FLOOR
-	if snap or delta <= 0.0:
-		_cam_ceiling_y = target_ceiling
-	else:
-		_cam_ceiling_y = lerpf(_cam_ceiling_y, target_ceiling, 1.0 - exp(-6.0 * delta))
-	var min_y := _visual_y + CAM_MIN_ABOVE_FLOOR
-	cam_pos.y = clampf(cam_pos.y, min_y, maxf(min_y, _cam_ceiling_y))
-	var look_dir := _cam_focus - cam_pos
-	if look_dir.length_squared() < 1e-8:
-		look_dir = fwd
-	look_dir = look_dir.normalized()
-	_cam.transform = Transform3D(Basis.looking_at(look_dir, Vector3.UP), cam_pos)
-
-## 镜头遮挡：从注视点沿 -back 方向对附近的 AABB 做射线求交，返回不穿墙的最大距离。
-## 细小障碍（柱子/门柱/电梯角柱：水平两向都 < 0.8m）不挡镜头，避免走过柱列时镜头反复抽近抽远。
-func _clamp_camera_distance(focus: Vector3, back: Vector3, desired: float) -> float:
-	if not _collision_built or _boxes.is_empty():
-		return desired
-	var end := focus + back * desired
-	var best := desired
-	var idxs := _query_box_indices_rect(
-		minf(focus.x, end.x) - 0.12, maxf(focus.x, end.x) + 0.12,
-		minf(focus.z, end.z) - 0.12, maxf(focus.z, end.z) + 0.12
-	)
-	for idx in idxs:
-		var b: AABB = _boxes[idx]
-		# 薄水平板（楼梯底座、地砖）与细小柱状障碍不参与镜头遮挡。
-		if b.size.y <= 0.08:
-			continue
-		if b.size.x < 0.8 and b.size.z < 0.8:
-			continue
-		var t := _ray_aabb(focus, back, b.grow(0.10), 0.30, desired)
-		if t >= 0.0 and t < best:
-			best = t
-	return maxf(0.55, best - 0.06)
-
-func _ray_aabb(origin: Vector3, dir: Vector3, b: AABB, tmin: float, tmax: float) -> float:
-	var t0 := tmin
-	var t1 := tmax
-	for axis in 3:
-		var o: float = origin[axis]
-		var d: float = dir[axis]
-		var mn: float = b.position[axis]
-		var mx: float = b.end[axis]
-		if absf(d) < 1e-6:
-			if o < mn or o > mx:
-				return -1.0
-		else:
-			var inv := 1.0 / d
-			var ta := (mn - o) * inv
-			var tb := (mx - o) * inv
-			if ta > tb:
-				var tmp := ta
-				ta = tb
-				tb = tmp
-			t0 = maxf(t0, ta)
-			t1 = minf(t1, tb)
-			if t0 > t1:
-				return -1.0
-	return t0
+	_cam.fov = _cam_fov
+	_cam.transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), eye)
 
 func _apply_model_pose() -> void:
 	if _model != null:

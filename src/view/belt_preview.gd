@@ -265,7 +265,7 @@ var _hover_valid: bool = false
 var _hover_mats: Dictionary = {}
 var _last_view_floor: int = -1
 var _last_view_mode: String = ""
-## 调试小人（第三人称漫游）：预制体实例 + 模式状态。
+## 第一人称调试（漫游）：预制体实例 + 模式状态。
 var _walker: Node3D = null
 var _walk_mode: bool = false
 var _walk_prev_view: String = "floor"
@@ -324,7 +324,7 @@ func get_walker_floor() -> int:
 func get_walker_status() -> String:
 	if _walker != null and is_instance_valid(_walker) and _walker.has_method("get_status_text"):
 		return String(_walker.call("get_status_text"))
-	return "调试小人"
+	return "第一人称调试"
 
 func toggle_walk_mode() -> void:
 	if _walk_mode:
@@ -332,7 +332,7 @@ func toggle_walk_mode() -> void:
 	else:
 		set_walk_mode(true)
 
-## 进入/退出调试小人漫游模式：进入时切到小人第三人称相机，退出时回到进入前的视角并跳到小人所在楼层。
+## 进入/退出第一人称调试模式：进入时切到第一人称眼睛高度相机，退出时回到进入前的视角并跳到所在楼层。
 func set_walk_mode(on: bool) -> void:
 	if on == _walk_mode:
 		return
@@ -360,7 +360,7 @@ func set_walk_mode(on: bool) -> void:
 				_mall.call("set_walk_camera", _walker.call("get_camera"))
 			if _mall.has_method("set_view_mode"):
 				_mall.call("set_view_mode", "walk")
-		print("[belt_preview] 进入调试小人模式：WASD 移动 Shift 奔跑 鼠标拖拽转视角 滚轮缩放 电梯旁 Q/E 下楼/上楼 G 退出")
+		print("[belt_preview] 进入第一人称调试模式：WASD 移动 Shift 奔跑 鼠标拖拽转视角 滚轮缩放视野 电梯旁 Q/E 下楼/上楼 G 退出")
 		_refresh_toolbar()
 	else:
 		_walk_mode = false
@@ -374,7 +374,7 @@ func set_walk_mode(on: bool) -> void:
 				_mall.call("set_view_mode", back)
 		_last_view_mode = ""
 		_last_view_floor = -1
-		print("[belt_preview] 退出调试小人模式")
+		print("[belt_preview] 退出第一人称调试模式")
 		_refresh_toolbar()
 
 func _refresh_toolbar() -> void:
@@ -396,7 +396,7 @@ func _setup_walker() -> void:
 	if _walker.has_method("set_active"):
 		_walker.call("set_active", false)
 
-## 命令行（截图/调试）：--walk-cell=x,y[,floor] --walk-yaw=度 --walk-pitch=度 --walk-dist=米。
+## 命令行（截图/调试）：--walk-cell=x,y[,floor] --walk-yaw=度 --walk-pitch=度 --walk-fov=度。
 func _apply_walk_cli_args() -> void:
 	if _walker == null or not is_instance_valid(_walker):
 		return
@@ -404,7 +404,7 @@ func _apply_walk_cli_args() -> void:
 	var fl := 0
 	var yaw_deg := NAN
 	var pitch_deg := NAN
-	var dist := -1.0
+	var fov_deg := -1.0
 	for a in OS.get_cmdline_user_args():
 		var arg := String(a)
 		if arg.begins_with("--walk-cell="):
@@ -421,16 +421,16 @@ func _apply_walk_cli_args() -> void:
 			var pv := arg.substr(13).strip_edges()
 			if pv.is_valid_float():
 				pitch_deg = pv.to_float()
-		elif arg.begins_with("--walk-dist="):
-			var dv := arg.substr(12).strip_edges()
-			if dv.is_valid_float():
-				dist = dv.to_float()
+		elif arg.begins_with("--walk-fov="):
+			var fv := arg.substr(11).strip_edges()
+			if fv.is_valid_float():
+				fov_deg = fv.to_float()
 	if cell.x >= 0 and _walker.has_method("teleport_to_cell"):
 		_walker.call("teleport_to_cell", cell, fl)
-	if (not is_nan(yaw_deg) or not is_nan(pitch_deg) or dist > 0.0) and _walker.has_method("set_camera_orbit"):
+	if (not is_nan(yaw_deg) or not is_nan(pitch_deg) or fov_deg > 0.0) and _walker.has_method("set_camera_look"):
 		var yaw_rad := deg_to_rad(yaw_deg) if not is_nan(yaw_deg) else 0.0
 		var pitch_rad := deg_to_rad(pitch_deg) if not is_nan(pitch_deg) else NAN
-		_walker.call("set_camera_orbit", yaw_rad, pitch_rad, dist)
+		_walker.call("set_camera_look", yaw_rad, pitch_rad, fov_deg)
 
 func get_tile_count() -> int:
 	return _tiles.size()
@@ -1239,7 +1239,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 调试小人，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -2233,7 +2233,7 @@ func _notification(what: int) -> void:
 		if _walker != null and is_instance_valid(_walker) and _walker.has_method("cancel_input"):
 			_walker.call("cancel_input")
 
-## 小人模式下的输入：G 退出；鼠标事件转给小人（环绕镜头/缩放）；键盘事件转给小人（Q/E 电梯）并吞掉建造快捷键。
+## 第一人称调试模式下的输入：G 退出；鼠标事件转给小人（转视角/FOV 缩放）；键盘事件转给小人（Q/E 电梯）并吞掉建造快捷键。
 func _handle_walk_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke: InputEventKey = event

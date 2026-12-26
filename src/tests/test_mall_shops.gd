@@ -1812,7 +1812,7 @@ func test_stairs_double_grid_rotation_flow_and_tools() -> void:
 	inst.free()
 
 # ---------------------------------------------------------------------------
-# 调试小人（第三人称漫游）
+# 调试小人（第一人称调试视角）
 # ---------------------------------------------------------------------------
 
 func test_debug_walker_prefab_and_controller() -> void:
@@ -1854,16 +1854,22 @@ func test_debug_walker_prefab_and_controller() -> void:
 	mall.set_floor_index(0)
 	var tb = inst.get_node("Toolbar")
 	ok(tb.get_action_button("walk_mode") != null, "toolbar has walk_mode action button")
-	# 按 G 进入小人模式
+	# 按 G 进入第一人称调试模式
 	inst._input(_key_event(KEY_G))
 	ok(inst.is_walk_mode(), "G enters walk mode")
 	ok(walker.is_active() and walker.visible, "walker active + visible in walk mode")
 	eq(mall.get_view_mode(), "walk", "mall switches to walk view mode")
 	ok(walker.get_camera().current, "walk camera becomes current")
-	ok(tb.get_view_text().contains("调试小人"), "toolbar view label shows debug walker, got '%s'" % tb.get_view_text())
+	ok(not walker.get_node("Model").visible, "character model hidden in first-person mode")
+	var cam: Camera3D = walker.get_camera()
+	var eye0: Vector3 = cam.transform.origin
+	var feet0: Vector3 = walker.get_feet_position()
+	ok(eye0.distance_to(feet0 + Vector3(0.0, 0.70, 0.0)) < 0.03, "first-person camera sits at eye height, eye=%s feet=%s" % [str(eye0), str(feet0)])
+	ok((-cam.transform.basis.z).dot(Vector3(0.0, 0.0, -1.0)) > 0.99, "first-person camera starts looking north")
+	ok(tb.get_view_text().contains("第一人称调试"), "toolbar view label shows first-person debug, got '%s'" % tb.get_view_text())
 	ok(tb.get_help_text().contains("WASD"), "toolbar help explains walker controls")
 	ok(tb.get_action_button("walk_mode").text.contains("退出"), "walk button offers exit")
-	ok(tb.get_status_text().contains("调试小人"), "status shows walker position/floor")
+	ok(tb.get_status_text().contains("第一人称调试"), "status shows walker position/floor")
 	# 在小人模式下按建造快捷键不会选工具（输入被小人模式吞掉）
 	inst._input(_key_event(KEY_1))
 	eq(inst.get_tool_id(), "", "build hotkeys ignored while walking")
@@ -1875,8 +1881,7 @@ func test_debug_walker_prefab_and_controller() -> void:
 	var p1: Vector3 = walker.get_feet_position()
 	ok(p1.z < p0.z - 1.2, "WASD walk moves north, dz=%.2f" % (p1.z - p0.z))
 	ok(absf(p1.x - p0.x) < 0.05, "straight walk keeps x")
-	# 鼠标拖拽转视角 / 滚轮缩放
-	var cam: Camera3D = walker.get_camera()
+	# 第一人称鼠标拖拽转视角 / 滚轮缩放视野（FOV）
 	var fwd0: Vector3 = -cam.transform.basis.z
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_RIGHT
@@ -1886,21 +1891,28 @@ func test_debug_walker_prefab_and_controller() -> void:
 	mm.position = Vector2(400, 300)
 	mm.relative = Vector2(120, 0)
 	inst._input(mm)
+	var fwd_right: Vector3 = -cam.transform.basis.z
+	ok(fwd0.dot(fwd_right) < 0.98, "mouse drag turns first-person view")
+	ok(fwd_right.x > 0.15, "dragging right turns view toward east, fwd=%s" % str(fwd_right))
+	var mm_down := InputEventMouseMotion.new()
+	mm_down.position = Vector2(400, 360)
+	mm_down.relative = Vector2(0, 80)
+	inst._input(mm_down)
+	var fwd_down: Vector3 = -cam.transform.basis.z
+	ok(fwd_down.y < -0.1, "dragging down looks down, fwd=%s" % str(fwd_down))
 	var rel := InputEventMouseButton.new()
 	rel.button_index = MOUSE_BUTTON_RIGHT
 	rel.pressed = false
 	inst._input(rel)
-	var fwd1: Vector3 = -cam.transform.basis.z
-	ok(fwd0.dot(fwd1) < 0.98, "mouse drag orbits camera")
-	var cam_pos0: Vector3 = cam.transform.origin
+	var fov0: float = cam.fov
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.pressed = true
 	inst._input(wheel)
-	ok(cam.transform.origin.distance_to(cam_pos0) > 0.1, "mouse wheel zooms camera")
-	# 镜头遮挡平滑：走过柱列时镜头不会单帧猛跳（收近/拉回限速）
-	ok(walker.teleport_to_cell(Vector2i(40, 35), 0), "teleport for camera smoothness check")
-	walker.set_camera_orbit(0.0, 0.24, 2.8)
+	ok(cam.fov > fov0 + 1.0, "mouse wheel widens first-person FOV")
+	# 第一人称镜头位置平滑：沿走廊行走镜头不会单帧猛跳
+	ok(walker.teleport_to_cell(Vector2i(40, 35), 0), "teleport for first-person smoothness check")
+	walker.set_camera_look(0.0, 0.0, 70.0)
 	var cam_prev: Vector3 = walker.get_camera().transform.origin
 	var cam_max_jump := 0.0
 	for _i in 240:
@@ -1908,7 +1920,7 @@ func test_debug_walker_prefab_and_controller() -> void:
 		var cp: Vector3 = walker.get_camera().transform.origin
 		cam_max_jump = maxf(cam_max_jump, cp.distance_to(cam_prev))
 		cam_prev = cp
-	ok(cam_max_jump < 0.22, "camera occlusion does not snap (max per-frame jump %.3f)" % cam_max_jump)
+	ok(cam_max_jump < 0.12, "first-person camera does not snap while walking (max per-frame jump %.3f)" % cam_max_jump)
 	# 小人模式楼层可见性：室内只显示当前层与上下相邻层，室外/露台显示整栋；退出恢复全部
 	ok(inst.get_belt_root().get_node("Floor_1").visible, "walk mode keeps current floor visible")
 	ok(inst.get_belt_root().get_node("Floor_2").visible, "walk mode keeps next floor visible")
@@ -1961,6 +1973,7 @@ func test_debug_walker_prefab_and_controller() -> void:
 	ok(not inst.is_walk_mode(), "G exits walk mode")
 	ok(not walker.is_active() and not walker.visible, "walker hidden after exit")
 	ok(not walker.get_camera().current, "walk camera not current after exit")
+	ok(walker.get_node("Model").visible, "character model restored visible after exit")
 	ok(inst.get_belt_root().get_node("Floor_10").visible and (inst._mall.get_node("Map/Floors/Floor_10") as Node3D).visible, "exiting walk mode restores all floors visible")
 	eq(mall.get_view_mode(), "floor", "exits back to floor view")
 	eq(mall.get_floor_index(), 2, "exiting jumps overview to walker floor (3F)")

@@ -808,8 +808,8 @@ func _gen_elevator() -> void:
 	_box(r, "Lintel_N", Vector3(0.5, 1.42, -0.44), Vector3(1.52, 0.20, 0.12), COL_ELEVATOR_FRAME.lightened(0.12))
 	_save(r, "retail/elevator.tscn")
 
-# 调试小人（retail/debug_walker.tscn）：第三人称可操控角色。根节点挂 src/view/debug_walker.gd，
-# 子节点 Model 里是分件网格（腿/臂为独立枢轴节点供行走摆动），WalkCamera 为第三人称环绕相机（top_level）。
+# 调试小人（retail/debug_walker.tscn）：第一人称调试预制体（进入模式时模型隐藏，镜头放在眼睛高度）。
+# 根节点挂 src/view/debug_walker.gd；子节点 Model 是分件角色网格（可保留作第三人称/预览），WalkCamera 为相机（top_level）。
 # 尺寸：脚底 y=0，头顶约 0.79，天线顶约 0.87；碰撞圆柱由脚本参数给出（半径 0.17、高 0.82）。
 func _gen_debug_walker() -> void:
 	var r := _root("DebugWalker", DEBUG_WALKER_SCRIPT)
@@ -857,10 +857,10 @@ func _gen_debug_walker() -> void:
 	_box(model, "HelmetLamp", Vector3(0.0, 0.755, -0.15), Vector3(0.09, 0.045, 0.03), COL_DEBUG_VISOR, 0.8)
 	_box(model, "Antenna", Vector3(0.11, 0.80, 0.05), Vector3(0.025, 0.07, 0.025), COL_DEBUG_DARK)
 	_box(model, "AntennaTip", Vector3(0.11, 0.85, 0.05), Vector3(0.045, 0.045, 0.045), COL_DEBUG_VISOR, 0.9)
-	# 第三人称相机（脚本直接设置世界变换，top_level 使其不受角色/父节点变换影响）
+	# 第一人称调试相机（脚本直接设置世界变换，top_level 使其不受角色/父节点变换影响）
 	var cam := Camera3D.new()
 	cam.name = "WalkCamera"
-	cam.fov = 68.0
+	cam.fov = 70.0
 	cam.near = 0.05
 	cam.far = 800.0
 	cam.current = false

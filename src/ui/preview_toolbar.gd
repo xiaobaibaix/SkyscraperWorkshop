@@ -316,7 +316,7 @@ func _build_tool_buttons() -> void:
 func _build_action_buttons() -> void:
 	_add_action_button("rotate", "旋转 [R]", "旋转当前工具方向")
 	_add_action_button("shop_cycle", "切换店铺 [T]", "在四种店铺之间循环切换")
-	_add_action_button("walk_mode", "调试小人 [G]", "第三人称调试小人：WASD 行走 Shift 奔跑 鼠标拖拽转视角 滚轮缩放 电梯旁 Q/E 上下楼 G 退出")
+	_add_action_button("walk_mode", "第一人称调试 [G]", "第一人称调试：WASD 行走 Shift 奔跑 鼠标拖拽转视角 滚轮缩放视野 电梯旁 Q/E 上下楼 G 退出")
 	_add_action_button("free_cam", "自由视角 [V]", "调试自由视角：WASD 移动 Q/E 升降 右键拖拽转向 滚轮调速")
 	_add_action_button("view_toggle", "鸟瞰/俯视 [F]", "切换鸟瞰与楼层俯视")
 	_add_action_button("floor_down", "上一层 [Q]", "切换到上一楼层")
@@ -463,13 +463,13 @@ func _sync_state() -> void:
 	elif view_mode == "free":
 		view_cn = "调试自由视角"
 	elif view_mode == "walk":
-		view_cn = "调试小人"
+		view_cn = "第一人称调试"
 	_view_label.text = "楼层：%dF / %dF    视角：%s" % [floor_i + 1, floor_n, view_cn]
 	if view_mode == "walk" and _controller.has_method("get_walker_status"):
 		_status_label.text = String(_controller.call("get_walker_status"))
 
 	if view_mode == "walk":
-		_help_label.text = "小人漫游：WASD 移动  Shift 奔跑  左/右键拖拽转视角  滚轮缩放  电梯旁 Q 下楼 / E 上楼  G 退出"
+		_help_label.text = "第一人称：WASD 移动  Shift 奔跑  左/右键拖拽转视角  滚轮缩放视野  电梯旁 Q 下楼 / E 上楼  G 退出"
 	elif view_mode == "free":
 		var spd := 1.0
 		if mall != null and mall.has_method("get_free_speed_mul"):
@@ -492,7 +492,7 @@ func _sync_state() -> void:
 	var walk_btn := get_action_button("walk_mode")
 	if walk_btn != null:
 		var is_walk := view_mode == "walk"
-		walk_btn.text = "退出小人 [G]" if is_walk else "调试小人 [G]"
+		walk_btn.text = "退出调试 [G]" if is_walk else "第一人称调试 [G]"
 		walk_btn.add_theme_stylebox_override("normal", _style_btn_free if is_walk else _style_btn_normal)
 		walk_btn.add_theme_stylebox_override("hover", _style_btn_free if is_walk else _style_btn_hover)
 		walk_btn.add_theme_color_override("font_color", COL_ACTIVE_FONT if is_walk else COL_CYAN)
