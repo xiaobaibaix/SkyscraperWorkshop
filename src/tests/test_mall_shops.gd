@@ -189,6 +189,20 @@ func test_shop_data_and_prefabs() -> void:
 			var sign := shop.get_node_or_null("AccentSign") as Node3D
 			ok(ip != null and ip.position.x < -0.3, "input port on the back (-X)")
 			ok(sign != null and sign.position.x > 0.3, "storefront sign on the front (+X)")
+			# 商场店铺全高到天花板（墙/门头到 1.56，与商场墙柱同高、贴上一层楼板底）
+			var wall_top := 0.0
+			var header_found := false
+			for c in shop.get_children():
+				if not (c is MeshInstance3D) or not ((c as MeshInstance3D).mesh is BoxMesh):
+					continue
+				var nm_c := String(c.name)
+				if nm_c.begins_with("FrontHeader"):
+					header_found = true
+				if nm_c.begins_with("Body") or nm_c.begins_with("FrontHeader"):
+					var bm_c: BoxMesh = (c as MeshInstance3D).mesh
+					wall_top = maxf(wall_top, (c as Node3D).position.y + bm_c.size.y * 0.5)
+			ok(header_found, "shop has FrontHeader above the counter")
+			ok(absf(wall_top - 1.56) < 0.02, "shop walls/header reach ceiling height 1.56, got %.3f" % wall_top)
 			ok(_prefix_nodes_visible(shop, "Product_Bread").size() == 2, "bakery has bread displays on both front cells")
 			ok(_prefix_nodes_visible(shop, "Product_Cake").size() == 2, "bakery prefab also carries cake display nodes (hidden by configure)")
 			shop.call("configure", "bakery")

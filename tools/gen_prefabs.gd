@@ -612,17 +612,17 @@ func _gen_shop_prefab(root_name: String, file_name: String, shop_id: String, fp_
 		# 后墙（depth+1 不在 footprint）
 		if not member.has(Vector2i(pv2.x, pv2.y + 1)):
 			var wname := "Body" if wall_i == 0 else "Body_%d" % wall_i
-			_box(r, wname, Vector3(cx - 0.45, 0.42, cz), Vector3(0.10, 0.84, 0.92), COL_SHOP_BODY)
+			_box(r, wname, Vector3(cx - 0.45, 0.78, cz), Vector3(0.10, 1.56, 0.92), COL_SHOP_BODY)
 			wall_i += 1
 		# 右侧墙（side+1 不在 footprint）
 		if not member.has(Vector2i(pv2.x + 1, pv2.y)):
 			var rname := "Body" if wall_i == 0 else "Body_%d" % wall_i
-			_box(r, rname, Vector3(cx, 0.42, cz + 0.45), Vector3(0.92, 0.84, 0.10), COL_SHOP_BODY)
+			_box(r, rname, Vector3(cx, 0.78, cz + 0.45), Vector3(0.92, 1.56, 0.10), COL_SHOP_BODY)
 			wall_i += 1
 		# 左侧墙（side-1 不在 footprint）
 		if not member.has(Vector2i(pv2.x - 1, pv2.y)):
 			var lname := "Body" if wall_i == 0 else "Body_%d" % wall_i
-			_box(r, lname, Vector3(cx, 0.42, cz - 0.45), Vector3(0.92, 0.84, 0.10), COL_SHOP_BODY)
+			_box(r, lname, Vector3(cx, 0.78, cz - 0.45), Vector3(0.92, 1.56, 0.10), COL_SHOP_BODY)
 			wall_i += 1
 		# 临街格（前方 depth-1 不在 footprint）
 		if not member.has(Vector2i(pv2.x, pv2.y - 1)):
@@ -642,8 +642,10 @@ func _gen_shop_prefab(root_name: String, file_name: String, shop_id: String, fp_
 		_box(r, "AccentCounter" + suf, Vector3(fx + 0.16, 0.20, fz), Vector3(0.30, 0.40, 0.68), COL_SHOP_ACCENT.darkened(0.12))
 		_box(r, "CounterTop" + suf, Vector3(fx + 0.16, 0.405, fz), Vector3(0.36, 0.03, 0.72), COL_SHOP_ACCENT.lightened(0.16))
 		_box(r, "DisplayTray" + suf, Vector3(fx + 0.12, 0.43, fz), Vector3(0.32, 0.02, 0.60), COL_SHOP_ACCENT.darkened(0.22))
-		_box(r, "AccentAwning" + suf, Vector3(fx + 0.40, 0.86, fz), Vector3(0.18, 0.14, 0.90), COL_SHOP_ACCENT, 0.06)
-		_box(r, "AccentSign" + suf, Vector3(fx + 0.43, 0.62, fz), Vector3(0.06, 0.22, 0.72), COL_SHOP_ACCENT.lightened(0.18), 0.12)
+		# 临街门头：柜台以上（y 1.08..1.56）补齐到天花板/上一层楼板底（1.56），与两侧墙体同高
+		_box(r, "FrontHeader" + suf, Vector3(fx + 0.43, 1.32, fz), Vector3(0.12, 0.48, 0.92), COL_SHOP_BODY)
+		_box(r, "AccentAwning" + suf, Vector3(fx + 0.40, 0.98, fz), Vector3(0.18, 0.14, 0.90), COL_SHOP_ACCENT, 0.06)
+		_box(r, "AccentSign" + suf, Vector3(fx + 0.50, 1.32, fz), Vector3(0.04, 0.22, 0.72), COL_SHOP_ACCENT.lightened(0.18), 0.12)
 		_box(r, "Product_Bread" + suf, Vector3(fx + 0.12, 0.48, fz + 0.18), Vector3(0.16, 0.10, 0.16), COL_BREAD)
 		_box(r, "Product_Cake" + suf, Vector3(fx + 0.12, 0.49, fz - 0.18), Vector3(0.16, 0.12, 0.16), COL_CAKE)
 		fi += 1

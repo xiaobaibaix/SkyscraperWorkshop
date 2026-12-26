@@ -51,6 +51,7 @@ func _apply_shop() -> void:
 	var body: Color = style.get("body", Color(0.46, 0.48, 0.56))
 	var accent: Color = style.get("accent", Color(0.84, 0.86, 0.92))
 	_apply_prefix_color("Body", body, 0.0)
+	_apply_prefix_color("FrontHeader", body, 0.0)
 	_apply_prefix_color("SideWall", body.darkened(0.08), 0.0)
 	_apply_prefix_color("AccentCounter", accent.darkened(0.12), 0.0)
 	_apply_prefix_color("AccentAwning", accent, 0.06)
