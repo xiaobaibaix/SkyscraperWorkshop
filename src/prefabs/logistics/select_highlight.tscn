@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/prefabs/base/prefab_base.gd" id="1_eeuvq"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0jcrq"]
+albedo_color = Color(1, 0.8, 0.3, 0.55)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_2ipj2"]
+size = Vector3(0.94, 0.06, 0.94)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dd42d"]
+albedo_color = Color(1, 0.88, 0.45, 0.85)
+roughness = 0.82
+
+[sub_resource type="BoxMesh" id="BoxMesh_rs0i1"]
+size = Vector3(0.94, 0.03, 0.94)
+
+[node name="SelectHighlight" type="Node3D" unique_id=663430556]
+script = ExtResource("1_eeuvq")
+
+[node name="Body" type="MeshInstance3D" parent="." unique_id=1899137667]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0)
+material_override = SubResource("StandardMaterial3D_0jcrq")
+mesh = SubResource("BoxMesh_2ipj2")
+
+[node name="Accent" type="MeshInstance3D" parent="." unique_id=960059126]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+material_override = SubResource("StandardMaterial3D_dd42d")
+mesh = SubResource("BoxMesh_rs0i1")

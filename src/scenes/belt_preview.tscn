@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://src/view/belt_preview.gd" id="1_belt"]
 [ext_resource type="PackedScene" path="res://src/scenes/mall_map_preview.tscn" id="2_mall"]
 [ext_resource type="PackedScene" path="res://src/prefabs/ui/preview_toolbar.tscn" id="3_toolbar"]
+[ext_resource type="PackedScene" path="res://src/prefabs/ui/inspector_panel.tscn" id="4_inspector"]
 
 [node name="BeltPreview" type="Node3D"]
 script = ExtResource("1_belt")
@@ -10,3 +11,5 @@ script = ExtResource("1_belt")
 [node name="MallMap" parent="." instance=ExtResource("2_mall")]
 
 [node name="Toolbar" parent="." instance=ExtResource("3_toolbar")]
+
+[node name="Inspector" parent="." instance=ExtResource("4_inspector")]

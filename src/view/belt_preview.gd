@@ -21,7 +21,8 @@ extends Node3D
 ##   7 步行街地板  8 店铺（面包店；T 切换店铺类型：面包店→蛋糕店→甜品屋→吐司小铺）  9 楼梯间  L 电梯
 ##   进货口(J) / 农田(U, 2×2 多格机器) / 磨粉机(I) / 和面机(O) / 面包炉(Y) / 蛋糕炉(M)：走 S4 真实生产（进货口出麦种，1 币/颗）
 ##   跨带可用 [ / ]（或 - / =）调整跨越格数 1..12（跨过几条带都行，桥下每格都能走平面带）
-##   0/Esc 取消选中；选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
+##   0/Esc 取消选中（工具或建筑）；无工具时左键单击建筑 = 选中并显示右侧属性栏（旋转/拆除），点空地取消选中；
+##   选中工具后鼠标悬停显示绿/红预览，左键单击放置（按下后移动 ≤ 6px 算点击，拖拽仍是平移相机）；
 ##   选中步行街地板（7）时支持按住左键连续拖拽铺设：按下即开始铺，拖动时沿路径补间逐格放置（不会平移相机）；
 ##   选中拆除（5/X）时同样支持按住左键拖拽连续拆除（沿路径补间，遇到建筑即拆，不会平移相机）；
 ##   墙体/门/柱（Z 墙体1格 / C 墙体2格 / B 墙体4格 / H 门 / K 承重柱）：用商场既有预制体（mall_wall_1/2/4、mall_door、mall_column），
@@ -63,6 +64,8 @@ const PREFAB_MACHINE: PackedScene = preload("res://src/prefabs/logistics/machine
 const PREFAB_SOURCE: PackedScene = preload("res://src/prefabs/logistics/source.tscn")
 const PREFAB_FARM: PackedScene = preload("res://src/prefabs/logistics/farm.tscn")
 const PREFAB_HOVER_DEMOLISH: PackedScene = preload("res://src/prefabs/logistics/hover_demolish.tscn")
+const PREFAB_SELECT_HIGHLIGHT: PackedScene = preload("res://src/prefabs/logistics/select_highlight.tscn")
+const TileInspector = preload("res://src/view/tile_inspector.gd")
 const PREFAB_NPC_WALKWAY: PackedScene = preload("res://src/prefabs/retail/npc_walkway.tscn")
 const PREFAB_SHOP: PackedScene = preload("res://src/prefabs/retail/shop.tscn")
 const PREFAB_SHOP_TOAST: PackedScene = preload("res://src/prefabs/retail/shop_toast.tscn")
@@ -327,6 +330,14 @@ var _hover_valid: bool = false
 var _hover_mats: Dictionary = {}
 var _last_view_floor: int = -1
 var _last_view_mode: String = ""
+## 选中建筑（属性栏）：锚点格 + 所在楼层；-1 表示未选中。
+var _sel_floor: int = -1
+var _sel_cell: Vector2i = Vector2i(-1, -1)
+var _sel_root: Node3D = null
+var _sel_nodes: Array = []
+## 属性栏刷新节流累计时间（秒）。
+var _inspect_accum: float = 0.0
+const INSPECT_REFRESH_INTERVAL := 0.1
 ## 第一人称调试（漫游）：预制体实例 + 模式状态。
 var _walker: Node3D = null
 var _walk_mode: bool = false
@@ -339,6 +350,14 @@ func _ready() -> void:
 	var tb := get_node_or_null("Toolbar")
 	if tb != null and tb.has_method("setup"):
 		tb.call("setup", self)
+	var insp := get_node_or_null("Inspector")
+	if insp != null:
+		if insp.has_method("setup"):
+			insp.call("setup", self)
+		if insp.has_signal("action_requested") and not insp.is_connected("action_requested", _on_inspector_action):
+			insp.connect("action_requested", _on_inspector_action)
+		if insp.has_signal("closed") and not insp.is_connected("closed", clear_selection):
+			insp.connect("closed", clear_selection)
 	if _has_user_arg("--walk") and _built:
 		set_walk_mode(true)
 		_apply_walk_cli_args()
@@ -470,6 +489,7 @@ func set_walk_mode(on: bool) -> void:
 			return
 		if _current_tool != "":
 			select_tool("")
+		clear_selection()
 		_end_paint()
 		_end_demolish()
 		_clear_hover()
@@ -593,6 +613,7 @@ func select_tool(tool_id: String) -> void:
 	_end_paint()
 	_end_demolish()
 	if resolved != "":
+		clear_selection()
 		_tool_dir = int((TOOLS[resolved] as Dictionary).get("dir", Protocol.DIR_EAST))
 		_bridge_span = 1
 		if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_view_mode") and _mall.has_method("set_view_mode"):
@@ -690,11 +711,16 @@ func _tool_category_of(tool_id: String) -> String:
 		return ""
 	return String((TOOL_CATEGORIES[0] as Dictionary).get("id", ""))
 
-## 屏幕坐标是否落在工具栏 UI 上（_input 先于 GUI 执行，鼠标事件需要先避开 UI 面板）。
+## 屏幕坐标是否落在工具栏 / 属性栏 UI 上（_input 先于 GUI 执行，鼠标事件需要先避开 UI 面板）。
 func _is_mouse_over_ui(pos: Vector2) -> bool:
 	var tb := get_node_or_null("Toolbar")
 	if tb != null and tb.has_method("contains_screen_point"):
-		return bool(tb.call("contains_screen_point", pos))
+		if bool(tb.call("contains_screen_point", pos)):
+			return true
+	var insp := get_node_or_null("Inspector")
+	if insp != null and insp.has_method("contains_screen_point"):
+		if bool(insp.call("contains_screen_point", pos)):
+			return true
 	return false
 
 func get_tool_name() -> String:
@@ -846,6 +872,7 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		var a = _grid.get_anchor(f, cell)
 		if a is Vector2i:
 			anchor = a
+	var sel_match: bool = has_selection() and _sel_floor == f and _sel_cell == anchor
 	_world.queue_command(Protocol.CMD_REMOVE_TILE, {"floor": f, "cell": cell})
 	_step_sim()
 	if int(_grid.get_kind(f, cell)) != Protocol.TILE_EMPTY:
@@ -868,6 +895,8 @@ func demolish_at(cell: Vector2i, floor: int = -1) -> bool:
 		_remove_tile_visual(f, anchor)
 	if not entry.is_empty() and (int(entry["kind"]) == Protocol.TILE_STAIRS or int(entry["kind"]) == Protocol.TILE_STAIRS_DOUBLE or int(entry["kind"]) == Protocol.TILE_ELEVATOR):
 		_refresh_stair_openings()
+	if sel_match:
+		clear_selection()
 	_update_items()
 	return true
 
@@ -875,6 +904,188 @@ func _current_floor() -> int:
 	if _mall != null and is_instance_valid(_mall) and _mall.has_method("get_floor_index"):
 		return clampi(int(_mall.call("get_floor_index")), 0, maxi(0, _floors - 1))
 	return 0
+
+# ============================================================================
+# 选中建筑 + 属性栏（Inspector 节点 = src/prefabs/ui/inspector_panel.tscn）
+# ============================================================================
+
+func has_selection() -> bool:
+	return _sel_floor >= 0
+
+func get_selected_cell() -> Vector2i:
+	return _sel_cell
+
+func get_selected_floor() -> int:
+	return _sel_floor
+
+func get_inspector():
+	return get_node_or_null("Inspector")
+
+## 选中某格上的建筑（多格建筑自动归到锚点格）；空格 / 无效坐标取消选中并返回 false。
+func select_at(cell: Vector2i, floor: int = -1) -> bool:
+	if not _built or _grid == null:
+		return false
+	var f: int = floor if floor >= 0 else _current_floor()
+	if f < 0 or f >= _floors or not _grid.in_bounds(f, cell):
+		return false
+	if int(_grid.get_kind(f, cell)) == Protocol.TILE_EMPTY:
+		clear_selection()
+		return false
+	var anchor: Vector2i = cell
+	if _grid.has_method("get_anchor"):
+		var a = _grid.get_anchor(f, cell)
+		if a is Vector2i:
+			anchor = a
+	_sel_floor = f
+	_sel_cell = anchor
+	_inspect_accum = 0.0
+	_rebuild_selection_highlight()
+	_refresh_inspector(true)
+	return true
+
+## 取消选中并关闭属性栏。
+func clear_selection() -> void:
+	var had: bool = has_selection()
+	_sel_floor = -1
+	_sel_cell = Vector2i(-1, -1)
+	_inspect_accum = 0.0
+	_clear_selection_highlight()
+	var insp := get_node_or_null("Inspector")
+	if insp != null and insp.has_method("clear"):
+		insp.call("clear")
+	if had:
+		pass
+
+func get_selection_highlight_count() -> int:
+	var n := 0
+	for node in _sel_nodes:
+		if node != null and is_instance_valid(node):
+			n += 1
+	return n
+
+func _clear_selection_highlight() -> void:
+	for node in _sel_nodes:
+		if node != null and is_instance_valid(node):
+			var parent: Node = (node as Node).get_parent()
+			if parent != null:
+				parent.remove_child(node as Node)
+			(node as Node).queue_free()
+	_sel_nodes.clear()
+
+## 为选中建筑的每个占用格生成一个金色高亮框（select_highlight.tscn）。
+func _rebuild_selection_highlight() -> void:
+	_clear_selection_highlight()
+	if not has_selection() or _grid == null:
+		return
+	if _sel_root == null or not is_instance_valid(_sel_root):
+		_sel_root = Node3D.new()
+		_sel_root.name = "SelectionHighlight"
+		add_child(_sel_root)
+	var cells: Array = []
+	if _grid.has_method("get_cells"):
+		var raw = _grid.get_cells(_sel_floor, _sel_cell)
+		if raw is Array:
+			cells = raw
+	if cells.is_empty():
+		cells = [_sel_cell]
+	for c in cells:
+		var node := PREFAB_SELECT_HIGHLIGHT.instantiate() as Node3D
+		if node == null:
+			continue
+		var lp := _cell_local(c as Vector2i)
+		node.position = Vector3(lp.x, float(_sel_floor) * _story, lp.z)
+		_sel_root.add_child(node)
+		_sel_nodes.append(node)
+
+## 按当前选中建筑重建属性模型并推给属性栏；建筑已不存在则取消选中。
+func _refresh_inspector(force: bool = false) -> void:
+	if not has_selection():
+		return
+	if _grid == null or int(_grid.get_kind(_sel_floor, _sel_cell)) == Protocol.TILE_EMPTY:
+		clear_selection()
+		return
+	var insp := get_node_or_null("Inspector")
+	if insp == null or not insp.has_method("update_model"):
+		return
+	var model: Dictionary = TileInspector.build(_world, _sel_floor, _sel_cell)
+	if model.is_empty():
+		clear_selection()
+		return
+	insp.call("update_model", model)
+
+## 旋转当前选中的建筑（S1 grid.rotate 校验/执行）：成功后刷新预制体朝向、高亮与属性栏。
+func rotate_selected() -> bool:
+	if not has_selection() or _grid == null or not _grid.has_method("rotate"):
+		return false
+	var f: int = _sel_floor
+	var anchor: Vector2i = _sel_cell
+	var kind: int = int(_grid.get_kind(f, anchor))
+	if kind == Protocol.TILE_EMPTY:
+		clear_selection()
+		return false
+	if not bool(_grid.rotate(f, anchor)):
+		_refresh_inspector(true)
+		return false
+	_step_sim()
+	_apply_rotated_visual(f, anchor, kind)
+	_refresh_stair_openings()
+	_rebuild_selection_highlight()
+	_refresh_inspector(true)
+	return true
+
+## 旋转成功后重建该物体的预制体：移除旧视觉 → 按新 dir 重新生成；店铺旋转若腾出步行街格一并补上视觉。
+func _apply_rotated_visual(floor_i: int, anchor: Vector2i, kind: int) -> void:
+	var idx := _tile_entry_at(floor_i, anchor)
+	if idx < 0 and kind == Protocol.TILE_ELEVATOR:
+		for i in range(_tiles.size() - 1, -1, -1):
+			var ti: Dictionary = _tiles[i]
+			if int(ti.get("kind", -1)) == Protocol.TILE_ELEVATOR and ti.get("cell", Vector2i(-1, -1)) == anchor:
+				idx = i
+				break
+	if idx < 0:
+		return
+	var t: Dictionary = _tiles[idx]
+	var old_dir := int(t.get("dir", 0))
+	var new_dir: int = int(_grid.get_dir(floor_i, anchor))
+	if kind == Protocol.TILE_BRIDGE_BELT:
+		_remove_bridge_visual(floor_i, anchor, old_dir, int(t.get("span", 1)))
+	else:
+		_remove_tile_visual(floor_i, anchor)
+	t["dir"] = new_dir
+	_spawn_tile_visual(t)
+	if kind == Protocol.TILE_SHOP:
+		_sync_missing_walkway_tiles(floor_i)
+
+## 店铺旋转后旧 footprint 里被补成步行街的格子在 _tiles 中没有记录，这里补记录与视觉。
+func _sync_missing_walkway_tiles(floor_i: int) -> void:
+	if _grid == null or floor_i < 0 or floor_i >= _floors:
+		return
+	var have: Dictionary = {}
+	for t in _tiles:
+		if int(t.get("floor", -1)) == floor_i:
+			have[t.get("cell", Vector2i(-1, -1))] = true
+	for y in _h:
+		for x in _w:
+			var c := Vector2i(x, y)
+			if have.has(c):
+				continue
+			if int(_grid.get_kind(floor_i, c)) != Protocol.TILE_NPC_FLOOR:
+				continue
+			var nt := {"floor": floor_i, "cell": c, "kind": Protocol.TILE_NPC_FLOOR, "dir": Protocol.DIR_NONE}
+			_tiles.append(nt)
+			_spawn_tile_visual(nt)
+
+func _on_inspector_action(action_id: String) -> void:
+	match action_id:
+		"rotate":
+			rotate_selected()
+		"demolish":
+			if has_selection():
+				var f: int = _sel_floor
+				var c: Vector2i = _sel_cell
+				if demolish_at(c, f):
+					print("[belt_preview] 拆除 %dF (%d,%d)" % [f + 1, c.x, c.y])
+				clear_selection()
 
 ## 移除某格（该层）的预制体节点；垂直带的立柱/开口名字带该格所在楼层号，一并处理。
 ##   - 本层：平带/分流器/合流器、上行立柱（VerticalBeltUp_）、下行开口（VerticalBeltHole_）；
@@ -1513,7 +1724,7 @@ func _build() -> void:
 		_step_sim()
 	_update_items()
 	_built = true
-	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 J 进货口 U 农田 I 磨粉机 O 和面机 Y 面包炉 M 蛋糕炉 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试 P 购买NPC，左键单击放置（也可点底部工具栏按钮）" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
+	print("[belt_preview] 传送带演示：%d 层 %dx%d 格，%d 个格子（放置失败 %d），%d 个注入点；F=鸟瞰/俯视 V=自由视角 Q/E=切层 空格=暂停 | 建造：1 传送带 2 分流器 3 合流器 4 垂直带 6 跨带([ / ] 调跨越格数) 7 步行街地板 J 进货口 U 农田 I 磨粉机 O 和面机 Y 面包炉 M 蛋糕炉 8 店铺(T 切换类型) 9 楼梯间 N 双跑楼梯 L 电梯(2×3竖井) Z 墙体1 C 墙体2 B 墙体4 H 门 K 柱 5/X 拆除 R 旋转 0/Esc 取消，G 第一人称调试 P 购买NPC，左键单击放置（也可点底部工具栏按钮）；无工具时左键单击建筑查看属性栏" % [_floors, _w, _h, _tiles.size(), _place_failures, _feeds.size()])
 
 func _build_visuals() -> void:
 	if _belt_root != null and is_instance_valid(_belt_root):
@@ -2058,6 +2269,7 @@ func _process(delta: float) -> void:
 			_end_paint()
 			_end_demolish()
 			_clear_hover()
+			clear_selection()
 	# 相机每帧都可能被拖拽平移 / 滚轮缩放 / WASD 移动：悬停预览按当前相机重新拾取，始终对准光标下的格子
 	# （否则相机动过之后预览会停在旧格子上，看起来是绿的、点下去却落在另一个格子上放不了）
 	if not _walk_mode and _current_tool != "" and _mouse_seen:
@@ -2076,6 +2288,15 @@ func _process(delta: float) -> void:
 	if stepped:
 		_update_items()
 	_update_ai_npcs(delta)
+	# 选中建筑：被拆掉 / 失效则自动关闭属性栏；否则按节流间隔刷新模型
+	if has_selection():
+		if _grid == null or _sel_floor < 0 or _sel_floor >= _floors or not _grid.in_bounds(_sel_floor, _sel_cell) or int(_grid.get_kind(_sel_floor, _sel_cell)) == Protocol.TILE_EMPTY:
+			clear_selection()
+		else:
+			_inspect_accum += delta
+			if _inspect_accum >= INSPECT_REFRESH_INTERVAL:
+				_inspect_accum = 0.0
+				_refresh_inspector()
 
 func _step_sim() -> void:
 	_world.step()
@@ -2277,7 +2498,7 @@ func _item_world_pos(floor_i: int, cell: Vector2i, d: Dictionary) -> Vector3:
 	return base + Vector3(0.0, BELT_ITEM_Y, 0.0)
 
 ## 输入用 _input（先于 MallMap 的 _unhandled_input）：
-## - 键：1-6 / X 选工具，R 旋转，[ / ]（或 - / =）调跨带跨越格数，0/Esc 取消，空格暂停——这些标记为已处理；
+## - 键：1-6 / X 选工具，R 旋转，[ / ]（或 - / =）调跨带跨越格数，0/Esc 取消（工具或选中建筑），空格暂停——这些标记为已处理；
 ## - 鼠标：左键按下→抬起移动 ≤ CLICK_DRAG_TOLERANCE 像素算「单击放置/拆除」；
 ##   选中步行街地板时左键按下即进入连续铺设，拖动沿路径补间铺格，按下/拖动/抬起都标记为已处理，不让 MallMap 平移相机；
 ##   其它工具不消费鼠标事件，MallMap 照常收到按下/抬起做平移、环绕。
@@ -2381,6 +2602,9 @@ func _input(event: InputEvent) -> void:
 			KEY_0, KEY_ESCAPE:
 				if _current_tool != "":
 					select_tool("")
+					_mark_handled()
+				elif has_selection():
+					clear_selection()
 					_mark_handled()
 			KEY_SPACE:
 				_paused = not _paused
@@ -2591,9 +2815,16 @@ func _demolish_to_cell(cell: Vector2i) -> void:
 	_update_hover_from_mouse()
 
 func _on_left_click(screen_pos: Vector2) -> void:
-	if _current_tool == "":
-		return
 	var cell := _pick_cell(screen_pos)
+	if _current_tool == "":
+		# 无工具时左键：点建筑 = 选中并显示属性栏；点空地 = 取消选中
+		if cell.x < 0:
+			return
+		if int(_grid.get_kind(_current_floor(), cell)) == Protocol.TILE_EMPTY:
+			clear_selection()
+		else:
+			select_at(cell, _current_floor())
+		return
 	if cell.x < 0:
 		return
 	if _current_tool == "demolish":

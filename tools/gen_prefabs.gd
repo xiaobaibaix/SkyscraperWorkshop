@@ -149,6 +149,7 @@ func _initialize() -> void:
 	_gen_elevator_car()
 	_gen_elevator_machine_room()
 	_gen_hover_demolish()
+	_gen_select_highlight()
 	_gen_item()
 	_gen_customer()
 	_gen_debug_walker()
@@ -1037,6 +1038,14 @@ func _gen_hover_demolish() -> void:
 	_box(r, "Body", Vector3(0.0, 0.42, 0.0), Vector3(0.92, 0.84, 0.92), col)
 	_box(r, "Accent", Vector3(0.0, 0.87, 0.0), Vector3(0.92, 0.06, 0.92), col.lightened(0.45))
 	_save(r, "logistics/hover_demolish.tscn")
+
+## 选中建筑的高亮框（每格一个）：半透明金色薄板 + 顶部亮边，贴地显示，不投影。
+func _gen_select_highlight() -> void:
+	var r := _root("SelectHighlight")
+	var col: Color = Color(1.0, 0.80, 0.30, 0.55)
+	_box(r, "Body", Vector3(0.0, 0.04, 0.0), Vector3(0.94, 0.06, 0.94), col)
+	_box(r, "Accent", Vector3(0.0, 0.08, 0.0), Vector3(0.94, 0.03, 0.94), Color(1.0, 0.88, 0.45, 0.85))
+	_save(r, "logistics/select_highlight.tscn")
 
 func _gen_item() -> void:
 	var mi := MeshInstance3D.new()
