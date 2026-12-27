@@ -1498,6 +1498,14 @@ func test_preview_free_camera() -> void:
 # 工具栏 UI：全部建筑按钮 + 动作按钮 + 与键盘选择同步
 # ---------------------------------------------------------------------------
 
+## 工具按钮所在分类页是否显示（离树测试不能用 is_visible_in_tree）。
+func _tool_page_visible(tb, tool_id: String) -> bool:
+	var btn = tb.get_tool_button(tool_id)
+	if btn == null:
+		return false
+	var p = btn.get_parent()
+	return p is Control and (p as Control).visible
+
 func test_preview_toolbar_ui() -> void:
 	var inst = _new_preview_ready()
 	if inst == null:
@@ -1523,6 +1531,33 @@ func test_preview_toolbar_ui() -> void:
 			ok(btn.text.contains(String(inst.TOOL_HOTKEYS[id])), "button %s shows hotkey %s, got '%s'" % [id, String(inst.TOOL_HOTKEYS[id]), btn.text])
 	for aid in ["rotate", "shop_cycle", "free_cam", "view_toggle", "floor_down", "floor_up", "pause"]:
 		ok(tb.get_action_button(aid) != null, "toolbar has action button %s" % aid)
+
+	# 分类页签：每个分类一个页签；只显示当前分类的工具按钮；点页签切换；快捷键选到别的分类的工具时自动切页
+	var expected_cats := ["logistics", "production", "retail", "traffic", "building", "other"]
+	eq(tb.get_category_button_ids().size(), expected_cats.size(), "toolbar has a tab for every tool category")
+	for cid in expected_cats:
+		ok(tb.get_category_button(cid) != null, "toolbar has category tab %s" % cid)
+	eq(tb.get_active_category(), "logistics", "logistics tab active by default")
+	ok(_tool_page_visible(tb, "belt"), "belt button visible on logistics tab")
+	ok(not _tool_page_visible(tb, "farm"), "farm button hidden on logistics tab")
+	ok(tb.press_category("production"), "press production category tab")
+	eq(tb.get_active_category(), "production", "production tab active after click")
+	ok(_tool_page_visible(tb, "farm"), "farm button visible on production tab")
+	ok(not _tool_page_visible(tb, "belt"), "belt button hidden on production tab")
+	ok(tb.get_category_button("production").button_pressed, "production tab highlighted")
+	ok(tb.press_tool("farm"), "press farm tool button")
+	eq(inst.get_tool_id(), "farm", "farm selected from production tab")
+	# 快捷键选到别的分类的工具 → 自动切到对应页签
+	inst._input(_key_event(KEY_1))
+	eq(inst.get_tool_id(), "belt", "key 1 selects belt")
+	tb.refresh()
+	eq(tb.get_active_category(), "logistics", "hotkey auto-switches to the tool's category tab")
+	ok(_tool_page_visible(tb, "belt") and tb.get_tool_button("belt").button_pressed, "belt button visible and highlighted")
+	inst._input(_key_event(KEY_U))
+	eq(inst.get_tool_id(), "farm", "key U selects farm")
+	tb.refresh()
+	eq(tb.get_active_category(), "production", "hotkey U auto-switches to production tab")
+	ok(_tool_page_visible(tb, "farm") and tb.get_tool_button("farm").button_pressed, "farm button visible and highlighted")
 
 	# 点击工具按钮 = 选择工具，状态文本与高亮同步
 	ok(tb.press_tool("stairs"), "press stairs tool button")

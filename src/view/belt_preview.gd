@@ -119,8 +119,17 @@ const TOOLS := {
 }
 ## 店铺工具循环顺序（按 T 切换）。
 const SHOP_TOOL_ORDER := ["shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]
-## 工具栏 UI 里的工具顺序与每个按钮上标注的快捷键。
-const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "npc_floor", "source", "farm", "mill", "kneader", "bread_oven", "cake_oven", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
+## 工具栏分类（每个分类一个页签，只显示该分类的工具按钮；按快捷键选到别的分类的工具时自动切到对应页签）。
+const TOOL_CATEGORIES := [
+	{"id": "logistics", "name": "物流", "tools": ["belt", "splitter", "merger", "vertical_belt", "bridge_belt"]},
+	{"id": "production", "name": "生产", "tools": ["source", "farm", "mill", "kneader", "bread_oven", "cake_oven"]},
+	{"id": "retail", "name": "零售", "tools": ["npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast"]},
+	{"id": "traffic", "name": "交通", "tools": ["stairs", "stairs_double", "elevator"]},
+	{"id": "building", "name": "建筑", "tools": ["wall", "wall_2", "wall_4", "door", "column"]},
+	{"id": "other", "name": "其他", "tools": ["demolish"]},
+]
+## 工具栏 UI 里的工具顺序（按分类顺序展开）与每个按钮上标注的快捷键。
+const TOOL_UI_ORDER := ["belt", "splitter", "merger", "vertical_belt", "bridge_belt", "source", "farm", "mill", "kneader", "bread_oven", "cake_oven", "npc_floor", "shop_bakery", "shop_cake", "shop_dessert", "shop_toast", "stairs", "stairs_double", "elevator", "wall", "wall_2", "wall_4", "door", "column", "demolish"]
 const TOOL_HOTKEYS := {
 	"belt": "1",
 	"splitter": "2",
@@ -638,7 +647,7 @@ func cycle_shop_type() -> void:
 func get_tool_id() -> String:
 	return _current_tool
 
-## 工具栏 UI 用：按 TOOL_UI_ORDER 返回全部工具（含显示名与快捷键）。
+## 工具栏 UI 用：按 TOOL_UI_ORDER 返回全部工具（含显示名、快捷键与所属分类 id）。
 func get_tools_for_ui() -> Array:
 	var out: Array = []
 	for id in TOOL_UI_ORDER:
@@ -651,8 +660,35 @@ func get_tools_for_ui() -> Array:
 			"hotkey": String(TOOL_HOTKEYS.get(id, "")),
 			"kind": int(t.get("kind", -1)),
 			"shop": String(t.get("shop", "")),
+			"category": _tool_category_of(String(id)),
 		})
 	return out
+
+## 工具栏 UI 用：按顺序返回分类列表 [{id, name, tools}]。
+func get_tool_categories_for_ui() -> Array:
+	var out: Array = []
+	for c in TOOL_CATEGORIES:
+		if not (c is Dictionary):
+			continue
+		var cd: Dictionary = c
+		out.append({
+			"id": String(cd.get("id", "")),
+			"name": String(cd.get("name", "")),
+			"tools": (cd.get("tools", []) as Array).duplicate(),
+		})
+	return out
+
+## 工具所属分类 id（未知工具返回第一个分类）。
+func _tool_category_of(tool_id: String) -> String:
+	for c in TOOL_CATEGORIES:
+		if not (c is Dictionary):
+			continue
+		var tools_arr = (c as Dictionary).get("tools", [])
+		if tools_arr is Array and (tools_arr as Array).has(tool_id):
+			return String((c as Dictionary).get("id", ""))
+	if TOOL_CATEGORIES.is_empty():
+		return ""
+	return String((TOOL_CATEGORIES[0] as Dictionary).get("id", ""))
 
 ## 屏幕坐标是否落在工具栏 UI 上（_input 先于 GUI 执行，鼠标事件需要先避开 UI 面板）。
 func _is_mouse_over_ui(pos: Vector2) -> bool:

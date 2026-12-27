@@ -1,14 +1,14 @@
 extends CanvasLayer
 ## 传送带演示场景（belt_preview）的建造工具栏 UI。
 ##
-## 作用：把全部可建造物体（传送带 / 分流器 / 合流器 / 垂直带 / 跨带 / 步行街地板 / 四种店铺 /
-## 楼梯间 / 电梯 / 拆除）做成可点击按钮，按钮上同时标出键盘快捷键；点击按钮与按键盘走同一个
-## belt_preview.select_tool(id)，按钮高亮实时跟随键盘选择。底部动作行提供旋转、切换店铺类型、
-## 调试自由视角（V）、鸟瞰/楼层俯视（F）、切层（Q/E）、暂停（空格）。
+## 作用：把全部可建造物体按分类做成可点击按钮，按钮上同时标出键盘快捷键；点击按钮与按键盘走同一个
+## belt_preview.select_tool(id)，按钮高亮实时跟随键盘选择。分类（物流 / 生产 / 零售 / 交通 / 建筑 / 其他）
+## 以页签形式排在工具行上方：点击页签切换显示该分类的工具按钮；用快捷键选到别的分类的工具时自动切到对应页签。
+## 底部动作行提供旋转、切换店铺类型、购买 NPC、调试自由视角（V）、鸟瞰/楼层俯视（F）、切层（Q/E）、暂停（空格）。
 ##
 ## 结构：CanvasLayer（本节点，预制体 src/prefabs/ui/preview_toolbar.tscn）→ Root(Control) →
 ##   StatusPanel（左上：当前工具 / 方向 / 楼层 / 视角 / 操作提示）
-##   BottomPanel（底部居中：ToolFlow 工具按钮 + ActionFlow 动作按钮）
+##   BottomPanel（底部居中：CategoryFlow 分类页签 + ToolPages 当前分类的工具按钮 + ActionFlow 动作按钮）
 ## 只有面板本身拦截鼠标；根 Control 为 IGNORE，面板外点击穿透到 3D 场景。
 
 const REFRESH_INTERVAL := 0.08
@@ -36,7 +36,14 @@ var _status_label: Label = null
 var _view_label: Label = null
 var _help_label: Label = null
 var _bottom_panel: PanelContainer = null
-var _tool_flow: HFlowContainer = null
+var _category_flow: HFlowContainer = null
+var _tool_pages_box: VBoxContainer = null
+var _tool_pages: Dictionary = {}        # 分类 id -> HFlowContainer（该分类的工具按钮页）
+var _category_buttons: Dictionary = {}  # 分类 id -> Button（页签）
+var _category_group: ButtonGroup = null
+var _tool_cat_of: Dictionary = {}       # 工具 id -> 分类 id
+var _active_category: String = ""
+var _last_synced_tool: String = ""
 var _action_flow: HFlowContainer = null
 var _tool_buttons: Dictionary = {}
 var _action_buttons: Dictionary = {}
@@ -85,6 +92,23 @@ func get_action_button(action_id: String) -> Button:
 
 func get_tool_button_ids() -> Array:
 	return _tool_buttons.keys()
+
+func get_category_button(category_id: String) -> Button:
+	return _category_buttons.get(category_id, null) as Button
+
+func get_category_button_ids() -> Array:
+	return _category_buttons.keys()
+
+func get_active_category() -> String:
+	return _active_category
+
+## 测试/脚本用：模拟点击分类页签。
+func press_category(category_id: String) -> bool:
+	var btn := get_category_button(category_id)
+	if btn == null:
+		return false
+	btn.emit_signal("pressed")
+	return true
 
 func get_action_button_ids() -> Array:
 	return _action_buttons.keys()
@@ -167,7 +191,14 @@ func _teardown() -> void:
 	_status_label = null
 	_view_label = null
 	_help_label = null
-	_tool_flow = null
+	_category_flow = null
+	_tool_pages_box = null
+	_tool_pages.clear()
+	_category_buttons.clear()
+	_category_group = null
+	_tool_cat_of.clear()
+	_active_category = ""
+	_last_synced_tool = ""
 	_action_flow = null
 	_tool_group = null
 
@@ -264,14 +295,20 @@ func _build_ui() -> void:
 	content.add_theme_constant_override("separation", 6)
 	_bottom_panel.add_child(content)
 
-	_tool_flow = HFlowContainer.new()
-	_tool_flow.name = "ToolFlow"
-	_tool_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tool_flow.alignment = FlowContainer.ALIGNMENT_CENTER
-	_tool_flow.add_theme_constant_override("h_separation", 5)
-	_tool_flow.add_theme_constant_override("v_separation", 5)
-	_tool_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_child(_tool_flow)
+	_category_flow = HFlowContainer.new()
+	_category_flow.name = "CategoryFlow"
+	_category_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_category_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_category_flow.add_theme_constant_override("h_separation", 4)
+	_category_flow.add_theme_constant_override("v_separation", 4)
+	_category_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(_category_flow)
+
+	_tool_pages_box = VBoxContainer.new()
+	_tool_pages_box.name = "ToolPages"
+	_tool_pages_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tool_pages_box.add_theme_constant_override("separation", 5)
+	content.add_child(_tool_pages_box)
 
 	_action_flow = HFlowContainer.new()
 	_action_flow.name = "ActionFlow"
@@ -289,11 +326,48 @@ func _build_ui() -> void:
 func _build_tool_buttons() -> void:
 	_tool_group = ButtonGroup.new()
 	_tool_group.allow_unpress = true
+	_category_group = ButtonGroup.new()
+	_category_group.allow_unpress = false
 	var tools: Array = []
 	if _controller != null and _controller.has_method("get_tools_for_ui"):
 		var raw = _controller.call("get_tools_for_ui")
 		if raw is Array:
 			tools = raw
+	var cats: Array = []
+	if _controller != null and _controller.has_method("get_tool_categories_for_ui"):
+		var rawc = _controller.call("get_tool_categories_for_ui")
+		if rawc is Array:
+			cats = rawc
+	# 1) 分类页签 + 每个分类一页工具容器
+	for c in cats:
+		if not (c is Dictionary):
+			continue
+		var cid := String((c as Dictionary).get("id", ""))
+		var cname := String((c as Dictionary).get("name", cid))
+		if cid == "":
+			continue
+		var cbtn := _make_button(cname, 0.0, 12)
+		cbtn.name = "Category_%s" % cid
+		cbtn.toggle_mode = true
+		cbtn.button_group = _category_group
+		cbtn.tooltip_text = "分类：%s" % cname
+		cbtn.pressed.connect(_on_category_pressed.bind(cid))
+		_category_flow.add_child(cbtn)
+		_category_buttons[cid] = cbtn
+		var page := HFlowContainer.new()
+		page.name = "ToolPage_%s" % cid
+		page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		page.alignment = FlowContainer.ALIGNMENT_CENTER
+		page.add_theme_constant_override("h_separation", 5)
+		page.add_theme_constant_override("v_separation", 5)
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.visible = false
+		_tool_pages_box.add_child(page)
+		_tool_pages[cid] = page
+	# 2) 工具按钮放进所属分类页
+	var fallback_cat := ""
+	if not _tool_pages.is_empty():
+		fallback_cat = String(_tool_pages.keys()[0])
 	for t in tools:
 		if not (t is Dictionary):
 			continue
@@ -303,6 +377,9 @@ func _build_tool_buttons() -> void:
 		var hk := String(item.get("hotkey", ""))
 		if id == "":
 			continue
+		var cat := String(item.get("category", ""))
+		if cat == "" or not _tool_pages.has(cat):
+			cat = fallback_cat
 		var text := nm if hk == "" else "%s [%s]" % [nm, hk]
 		var btn := _make_button(text, 0.0, 13)
 		btn.name = "Tool_%s" % id
@@ -310,8 +387,35 @@ func _build_tool_buttons() -> void:
 		btn.button_group = _tool_group
 		btn.tooltip_text = "选择：%s（快捷键 %s）" % [nm, hk if hk != "" else "—"]
 		btn.pressed.connect(_on_tool_pressed.bind(id))
-		_tool_flow.add_child(btn)
+		if _tool_pages.has(cat):
+			(_tool_pages[cat] as HFlowContainer).add_child(btn)
+			_tool_cat_of[id] = cat
+		else:
+			_tool_pages_box.add_child(btn)
 		_tool_buttons[id] = btn
+	# 3) 默认选中第一个分类页
+	if not _tool_pages.is_empty():
+		_set_active_category(String(_tool_pages.keys()[0]))
+
+## 切换当前显示的分类页（只显示该分类的工具按钮，并高亮对应页签）。
+func _set_active_category(category_id: String) -> void:
+	if category_id == "" or not _tool_pages.has(category_id):
+		return
+	_active_category = category_id
+	for cid in _tool_pages.keys():
+		var page: HFlowContainer = _tool_pages[cid]
+		if page != null and is_instance_valid(page):
+			page.visible = String(cid) == category_id
+	for cid2 in _category_buttons.keys():
+		var cb: Button = _category_buttons[cid2]
+		if cb != null and is_instance_valid(cb):
+			var on: bool = String(cid2) == category_id
+			cb.set_pressed_no_signal(on)
+			cb.add_theme_color_override("font_color", COL_ACCENT if on else COL_DIM)
+
+func _on_category_pressed(category_id: String) -> void:
+	_set_active_category(category_id)
+	refresh()
 
 func _build_action_buttons() -> void:
 	_add_action_button("rotate", "旋转 [R]", "旋转当前工具方向")
@@ -430,6 +534,12 @@ func _sync_state() -> void:
 	var dir_name := "—"
 	if _controller.has_method("get_tool_dir_name"):
 		dir_name = String(_controller.call("get_tool_dir_name"))
+
+	# 当前工具变了：自动切到该工具所属分类页（快捷键选到别的分类的工具时也能看到高亮）
+	if tool_id != _last_synced_tool:
+		_last_synced_tool = tool_id
+		if tool_id != "" and _tool_cat_of.has(tool_id):
+			_set_active_category(String(_tool_cat_of[tool_id]))
 
 	# 工具按钮高亮跟随当前工具（键盘 / 按钮选择都会同步）。
 	for id in _tool_buttons.keys():
