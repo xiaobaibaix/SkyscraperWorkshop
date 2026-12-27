@@ -104,6 +104,7 @@ var _target_is_exit: bool = false
 var _spawn_nodes: PackedInt32Array = PackedInt32Array()
 var _layout_sig: String = ""
 var _last_kinds_sig: int = 0
+var _seen_layout_version: int = -1
 
 # ---------------------------------------------------------------------------
 # SystemBase 生命周期
@@ -1245,6 +1246,14 @@ func _sync_layout_dirty() -> void:
 		if _flow_built:
 			_flow_dirty = true
 		return
+	if s1.has_method("get_layout_version"):
+		# 快速路径：S1 布局版本号 O(1) 判断是否有变化（避免每步扫描整层/整楼）
+		if int(s1.get_layout_version()) != _seen_layout_version:
+			_flow_dirty = true
+		if s1.has_method("get_floor_count") and s1.has_method("get_floor_size"):
+			if _geom_sig(s1) != _layout_sig:
+				_flow_dirty = true
+		return
 	if s1.has_method("is_floor_dirty") and s1.has_method("get_floor_count"):
 		var fc := int(s1.get_floor_count())
 		for f in fc:
@@ -1316,11 +1325,35 @@ func _rebuild_flow() -> void:
 	_node_floor.resize(total)
 	_dist.resize(total)
 	_dist.fill(-1)
+	# 可走格查表：kind → 0/1（避免每格线性遍历 WALK_KINDS）
+	var walk_lut := PackedByteArray()
+	walk_lut.resize(256)
+	walk_lut.fill(0)
+	for wk in WALK_KINDS:
+		if int(wk) >= 0 and int(wk) < 256:
+			walk_lut[int(wk)] = 1
+	var bulk_kinds: bool = s1.has_method("get_floor_kinds")
+	var bulk_openings: bool = s1.has_method("get_floor_openings")
 	for f in fc:
 		var sz2: Vector2i = _floor_sizes[f]
 		var w := sz2.x
 		var h := sz2.y
 		var off := int(offsets[f])
+		var n := w * h
+		if bulk_kinds:
+			# 批量路径：整层一次取 kind / openings 的 PackedByteArray，紧密循环填充（逐格调 S1 方法在 10 层大楼上会卡 ~300ms）
+			var fk: PackedByteArray = s1.get_floor_kinds(f)
+			if fk.size() == n:
+				var fo: PackedByteArray = s1.get_floor_openings(f) if bulk_openings else PackedByteArray()
+				var has_fo: bool = fo.size() == n
+				for i in n:
+					var k := int(fk[i])
+					var gi := off + i
+					_kinds[gi] = k
+					var open_cell: bool = has_fo and fo[i] != 0
+					_walkable[gi] = 1 if (walk_lut[k] != 0 or open_cell) else 0
+					_node_floor[gi] = f
+				continue
 		for y in h:
 			for x in w:
 				var k := int(s1.get_kind(f, Vector2i(x, y)))
@@ -1332,9 +1365,13 @@ func _rebuild_flow() -> void:
 				if s1.has_method("is_stairwell_opening"):
 					var op = s1.is_stairwell_opening(f, Vector2i(x, y))
 					open_cell = bool(op) if op != null else false
-				_walkable[gi] = 1 if (_is_walk_kind(k) or open_cell) else 0
+				_walkable[gi] = 1 if (walk_lut[k] != 0 or open_cell) else 0
 				_node_floor[gi] = f
-	_last_kinds_sig = _compute_kinds_sig(s1)
+	if s1.has_method("get_layout_version"):
+		_seen_layout_version = int(s1.get_layout_version())
+		_last_kinds_sig = 0
+	else:
+		_last_kinds_sig = _compute_kinds_sig(s1)
 
 	# 种子：所有出口；无出口时所有入口
 	var has_exit := false

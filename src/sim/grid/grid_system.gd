@@ -92,6 +92,8 @@ var floors: Array = []
 var _world = null
 var _next_occupant: int = 1
 var _dirty_floors: Dictionary = {}
+## 布局版本号：任何格子变化（放置/拆除/旋转/扩层/重置/读档）都会递增，供其它系统 O(1) 判断布局是否变化。
+var _layout_version: int = 0
 
 func module_id() -> String:
 	return MODULE_ID
@@ -609,6 +611,31 @@ func get_cells(floor: int, cell: Vector2i) -> Array[Vector2i]:
 func is_floor_dirty(floor: int) -> bool:
 	return _dirty_floors.has(floor)
 
+## 布局版本号（单调递增；布局有任何变化即变）。
+func get_layout_version() -> int:
+	return _layout_version
+
+## 某层格子类型数组的副本（长度 w*h，行优先 idx = y*w + x；非法楼层返回空数组）。
+## 供其它系统批量读取整层布局，避免逐格调用 get_kind。
+func get_floor_kinds(floor: int) -> PackedByteArray:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return PackedByteArray()
+	var f: Dictionary = floors[floor]
+	var kind_p: PackedByteArray = f["kind"]
+	return kind_p.duplicate()
+
+## 某层楼板开口（楼梯间/电梯井挖洞）掩码的副本（长度 w*h；无开口/非法楼层返回空数组）。
+func get_floor_openings(floor: int) -> PackedByteArray:
+	_ensure_init()
+	if not _valid_floor(floor):
+		return PackedByteArray()
+	var f: Dictionary = floors[floor]
+	var op: PackedByteArray = f.get("openings", PackedByteArray())
+	if op.size() != int(f["w"]) * int(f["h"]):
+		return PackedByteArray()
+	return op.duplicate()
+
 ## 取出并清空自上次调用以来的脏楼层列表（升序）。
 func consume_dirty_floors() -> Array[int]:
 	var out: Array[int] = []
@@ -879,6 +906,7 @@ func reset_layout(floor_sizes: Array, buildable_masks: Array = []) -> bool:
 		parsed.append(nf)
 	floors = parsed
 	_dirty_floors.clear()
+	_layout_version += 1
 	_next_occupant = 1
 	return true
 
@@ -1116,6 +1144,7 @@ func from_dict(d: Dictionary) -> bool:
 	floors = parsed_floors
 	_next_occupant = next_occ
 	_dirty_floors.clear()
+	_layout_version += 1
 	return true
 
 # ---------------------------------------------------------------------------
@@ -1861,6 +1890,7 @@ func _stored_meta(floor: int, anchor: Vector2i) -> Dictionary:
 
 func _mark_dirty(floor: int) -> void:
 	_dirty_floors[floor] = true
+	_layout_version += 1
 
 func _balance() -> Dictionary:
 	var data = _data()
